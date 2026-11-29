@@ -4,11 +4,13 @@ FRONTEND - READ THIS FIRST (Week 4 backend changes: accounting / الحسابا�
 >>> This file is updated with every Week 4 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 4 Task 1 (setup: the accounts table with the default chart
-of accounts, new enum values, 2 new error codes). No new endpoint yet.
+Last update: Week 4 Task 2 (the accounts screen: GET / POST / PATCH / DELETE
+/accounts, and PATCH /branch/:id takes cashAccountId).
+Previous: Task 1 (the accounts table with the default chart, new enum values,
+2 new error codes).
 Changes to screens you already built (Week 1 / 2 / 3): PART 0 - check it first.
-New enum values: PART 1. The default chart of accounts: PART 2.
-New error codes: PART 3.
+New enum values: PART 1. Accounts (the chart, the 7 endpoints, the branch's
+cash box): PART 2. New error codes: PART 3.
 The Week 3 file (doc/FRONTEND_WEEK3_READ_FIRST.txt) is still valid for the
 Week 3 screens.
 
@@ -19,7 +21,10 @@ PART 0 - CHANGES TO SCREENS YOU ALREADY BUILT (Week 1 / Week 2 / Week 3)
 Every Week 4 change to OLD behavior is listed here (one entry each, newest
 last). The new Week 4 screens are in PART 1 onwards.
 
-(nothing yet)
+0.1 Branch screen (PATCH /branch/:id): NEW optional field "cashAccountId"
+    (خزنة الفرع: a dropdown from GET /accounts/cash; null = the main cash box
+    1101). Nothing you send today changes. Details: PART 2 "The branch's cash
+    box".
 
 
 Get the new backend
@@ -41,10 +46,11 @@ How to read the docs
   The Week 3 flow is in doc/week3/week3flow.txt, the Week 2 flow in
   doc/week2/week2flow.txt.
 
-Small note (no screen change): GET /branch (and every branch object) now has
-one more key, "cashAccountId": null (the branch's cash box account; null =
-the main cash box acc-1101). You can ignore it for now. It can't be sent in
-POST / PATCH /branch yet (400 "property cashAccountId should not exist").
+Small note: GET /branch (and every branch object) has one more key,
+"cashAccountId" (the branch's cash box account; null = the main cash box
+acc-1101). Since Task 2 it can be sent in PATCH /branch/:id (PART 0 entry
+0.1); POST /branch still refuses it (400 "property cashAccountId should not
+exist").
 
 
 =====================================================================
@@ -69,11 +75,58 @@ Add these labels now; the accounts screen (Task 2) and the journal entries
 
 
 =====================================================================
-PART 2 - THE DEFAULT CHART OF ACCOUNTS (دليل الحسابات الافتراضي)
+PART 2 - ACCOUNTS (دليل الحسابات)
 =====================================================================
+Full details (every body, response and error): doc/week4/accounts.txt.
+Samples: requests.http "WEEK 4 - SAMPLES (task 2)".
+
+The accounts screen (شاشة دليل الحسابات)
+-----------------------------------------
+  GET    /accounts                 the tree: 5 roots with nested "children", by code
+  GET    /accounts?flat=true       a flat array for a dropdown (filters: type,
+                                   leafOnly=true, search = code or name)
+  GET    /accounts/cash            leaf accounts with isCash (cash boxes / banks)
+  GET    /accounts/:id             the account + "parent" + "children"
+  POST   /accounts                 { name, parentId, isCash? } -> the server
+                                   makes the code and copies the parent's type
+  PATCH  /accounts/:id             { name?, isCash? } only
+  DELETE /accounts/:id             soft delete
+  All return { message, data }; lists are plain arrays (no pagination).
+
+What the screen must know:
+  - Codes are made by the SERVER: parent code + the next number (1 digit
+    under a root: 12; 2 digits elsewhere: 110201). Never send code / type /
+    isGroup / systemKey. A deleted account's code is never reused.
+  - Adding a child turns the parent into a group (رئيسي); deleting its last
+    child turns it back into a leaf (فرعي). Refresh the tree after add /
+    delete.
+  - parentId is required (you can't add a root). An account never moves
+    (PATCH parentId -> 400).
+  - Hide "add child" on system accounts (systemKey not null) and "delete" on
+    system accounts: the server refuses both (400). Also refused: adding
+    under / deleting / un-cashing a branch's cash box, deleting an account
+    with sub-accounts (or, from Task 3, with entries).
+  - isCash (خزنة / بنك) can only be changed on a leaf.
+  Example: POST { "name": "بنك مصر", "parentId": "acc-1102", "isCash": true }
+    -> code "110201", type "ASSET"; 1102 البنك becomes a group and leaves
+    the cash list; a second bank -> 110202.
+
+The branch's cash box (خزنة الفرع)
+----------------------------------
+  PATCH /branch/:id { "cashAccountId": "<id from GET /accounts/cash>" } or
+  { "cashAccountId": null } (back to 1101). Not accepted by POST /branch.
+  Errors (field "cashAccountId"): not a leaf cash account -> 400 BAD_REQUEST
+  "cashAccountId must be a cash account (a leaf account with isCash)";
+  missing / deleted -> 400 DOES_NOT_EXIST.
+  Arabic label: خزنة الفرع. Suggested message: خزنة الفرع لازم تكون حساب
+  فرعي من نوع خزنة / بنك.
+
+Suggested Arabic messages: the list at the end of doc/week4/accounts.txt.
+
+The default chart (دليل الحسابات الافتراضي)
+--------------------------------------------
 Every database has these 25 accounts (the migration inserts them). The ids are
-FIXED, so you can point to them (acc-1101 = the main cash box). The API to
-read / add accounts comes in Task 2.
+FIXED, so you can point to them (acc-1101 = the main cash box).
 
   - isGroup (رئيسي) = a folder: it has children and no entries.
     Entries go on the other accounts (فرعي) only.
@@ -109,7 +162,7 @@ read / add accounts comes in Task 2.
   acc-52    52      مصروفات التشغيل              EXPENSE    acc-5     ✔
   acc-5201  5201      مصروفات عامة               EXPENSE    acc-52                 GENERAL_EXPENSES
 
-Arabic labels for the new keys (for the accounts screen in Task 2):
+Arabic labels for the keys of the accounts screen:
   code = كود الحساب, name = اسم الحساب, type = نوع الحساب,
   parentId = الحساب الرئيسي, isGroup = رئيسي, isCash = خزنة / بنك,
   systemKey = حساب نظام, cashAccountId (branch) = خزنة الفرع

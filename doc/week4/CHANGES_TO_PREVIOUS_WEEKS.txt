@@ -20,7 +20,7 @@ One section per task. Each entry says:
 
 Every Week 4 task updates this file in the same commit.
 
-Last update: Week 4 Task 1 (commit 2f6b42a).
+Last update: Week 4 Task 2 (commit "week4 task 2: accounts - chart of accounts").
 
 
 =====================================================================
@@ -111,3 +111,55 @@ Task 1 - setup: accounts table, default chart, error codes  (commit 2f6b42a)
 Not changed by Task 1: no old module's code (services, controllers, DTOs), no
 old doc of doc/week2 or doc/week3, requests.http, the Week 2 / Week 3 big
 tests (still green: Maadi 145 / Nasr City 24).
+
+
+=====================================================================
+Task 2 - accounts: chart of accounts  (commit "week4 task 2: accounts - chart of accounts")
+=====================================================================
+
+2.1 File / module : src/branch/dto/update-branch.dto.ts, src/branch/branch.service.ts,
+                    src/branch/branch.module.ts
+    Week          : Week 1 (branch)
+    Change        : BEFORE: PATCH /branch/:id accepted name / address only;
+                    cashAccountId -> 400 "property cashAccountId should not
+                    exist".
+                    AFTER:  PATCH also accepts cashAccountId (optional; null
+                    clears it): an active LEAF account with isCash, else 400
+                    BAD_REQUEST field cashAccountId (missing / deleted -> 400
+                    DOES_NOT_EXIST). Checked under the chart lock
+                    (AccountsService.lockedTransaction; BranchModule imports
+                    AccountsModule). POST /branch unchanged (still refuses it).
+                    name / address updates work exactly as before.
+    Why           : Task 2 (decision 8: the branch's cash box).
+    Frontend      : yes, additive (a new optional field): see PART 0 entry 0.1.
+
+2.2 File / module : doc/week1/branch.txt
+    Week          : Week 1
+    Change        : BEFORE: cashAccountId "read-only for now (sending it in
+                    POST / PATCH -> 400)".
+                    AFTER:  "Update Branch" documents cashAccountId and its two
+                    400 errors; the branch object comment says PATCH sets it.
+    Why           : the docs must show the real behavior (see 2.1).
+    Frontend      : see 2.1.
+
+2.3 File / module : src/app.module.ts
+    Week          : all weeks (project file)
+    Change        : BEFORE: no AccountsModule. AFTER: AccountsModule imported
+                    (routes /accounts ...). Nothing else changed.
+    Why           : register the new module.
+    Frontend      : no (new endpoints only).
+
+2.4 File / module : CLAUDE.md
+    Week          : all weeks (project file)
+    Change        : - Feature modules list: + accounts (routes, exports,
+                      the chart lock); branch: PATCH takes cashAccountId.
+                    - src/utils list: + validation/boolean.ts (ToBoolean, for
+                      boolean query parameters).
+                    - Week 4 progress: Task 2 done.
+    Why           : keep CLAUDE.md true.
+    Frontend      : no.
+
+Not changed by Task 2: no other old module, DTO or response, no Prisma model
+or migration, no doc of doc/week2 or doc/week3. requests.http: only a new
+section "WEEK 4 - SAMPLES (task 2)" appended at the end; the Week 2 / Week 3
+big tests are untouched and still green (Maadi 145 / Nasr City 24).

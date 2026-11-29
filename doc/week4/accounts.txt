@@ -1,0 +1,289 @@
+Accounts API Documentation (دليل الحسابات - Chart of Accounts)
+==============================================================
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+Authentication & access
+-----------------------
+All endpoints require:  Authorization: Bearer <access_token>   (see doc/week1/auth.txt)
+Only SUPERADMIN can call them:
+  - no / invalid token  -> 401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
+  - other roles         -> 403 { "statusCode": 403, "message": "You do not have the required roles to access this resource", "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+
+Response shape: every success is { "message": "...", "data": ... }
+Every error has { statusCode, message, error, code, field } (see doc/week1/00-overview.txt)
+Unknown fields in a body or in the query -> 400 "property <name> should not exist"
+Delete is a SOFT delete (record hidden, kept in the database).
+
+What is it?
+-----------
+The accountant's tree of accounts (شجرة الحسابات). Every database starts with
+the 25 default accounts (doc/week4/00-overview.txt, fixed ids acc-1 ...
+acc-5201). On this screen the accountant:
+  - sees the tree (5 roots: 1 الأصول, 2 الخصوم, 3 حقوق الملكية, 4 الإيرادات,
+    5 المصروفات),
+  - adds accounts under any account (e.g. "بنك مصر" under 1102 البنك, or
+    "إيجار" under 52 مصروفات التشغيل),
+  - renames accounts and marks a leaf as a cash box / bank (isCash),
+  - deletes accounts that were added (never the system ones).
+The balance of each account is added to the tree in Task 8.
+
+Two kinds of accounts:
+  - group (رئيسي, isGroup true) = a folder: it has children and takes NO
+    journal entries.
+  - leaf  (فرعي, isGroup false) = entries go here.
+  A leaf becomes a group as soon as you add a child under it, and a group goes
+  back to a leaf when its last child is deleted.
+
+Account fields (Arabic label = what the screen shows)
+-----------------------------------------------------
+  field      Arabic           who              notes
+  ---------  ---------------  ---------------  -------------------------------------------------
+  id         -                server           the default accounts have fixed ids (acc-1101 ...)
+  code       كود الحساب        server           parent code + the next number (see "Codes")
+  name       اسم الحساب        user             required, max 150 characters (trimmed)
+  type       نوع الحساب        server           = the parent's type (ASSET / LIABILITY / EQUITY / REVENUE / EXPENSE)
+  parentId   الحساب الرئيسي     user (create)    required on create; never changes
+  isGroup    رئيسي             server           true = has children (folder)
+  isCash     خزنة / بنك         user, optional   default false; shown in the vouchers' cash list
+  systemKey  حساب نظام          server           CASH, CUSTOMERS ... (13 default accounts), else null;
+                                               a system account can't be deleted or get children
+  createdAt / updatedAt / deletedAt            server
+
+AccountType labels:
+  ASSET = أصول, LIABILITY = خصوم, EQUITY = حقوق الملكية, REVENUE = إيرادات, EXPENSE = مصروفات
+
+Account object (create / update / flat list / cash list)
+---------------------------------------------------------
+{
+  "id": "cmx26gntg001k2envezi6rgnu",
+  "code": "110201",
+  "name": "بنك مصر",
+  "type": "ASSET",
+  "parentId": "acc-1102",
+  "isGroup": false,
+  "isCash": true,
+  "systemKey": null,
+  "createdAt": "2026-11-29T18:33:10.540Z",
+  "updatedAt": "2026-11-29T18:33:10.540Z",
+  "deletedAt": null
+}
+
+Codes (كود الحساب) - made by the server, never sent
+---------------------------------------------------
+  code = the parent's code + the next number:
+    - under a level-1 account (a root, code of 1 digit): ONE digit
+        under 1 الأصول -> 12, 13 ... 19
+    - under any other account: TWO digits
+        under 1102 البنك -> 110201, 110202 ... 110299
+        under 52 مصروفات التشغيل -> 5202, 5203 ...
+  next number = the biggest number already used under that parent + 1,
+  DELETED children included: a code is never reused (delete 110201 and the
+  next one is still 110203, not 110201).
+  When the numbers run out (9 under a root, 99 elsewhere) -> 400 (field parentId).
+  Two accounts added at the same moment never get the same code.
+
+---------------------------------------------------------
+ACCOUNT APIs
+---------------------------------------------------------
+
+1) The tree (شجرة الحسابات)
+   Method: GET
+   URL: /accounts
+   Description: The 5 roots, each with "children" (nested, any depth), all in
+                code order. Deleted accounts are not shown. The query filters
+                of 2) are IGNORED here (they only work with ?flat=true).
+   Response (200):
+   {
+     "message": "Chart of accounts returned successfully",
+     "data": [
+       { ...account "1" الأصول, "children": [ { ...account "11", "children": [ { ...account "1101", "children": [] }, ... ] } ] },
+       { ...account "2" ... },
+       { ...account "3" ... },
+       { ...account "4" ... },
+       { ...account "5" ... }
+     ]
+   }
+   Real example of one root:
+   {
+     "id": "acc-3", "code": "3", "name": "حقوق الملكية", "type": "EQUITY", "parentId": null,
+     "isGroup": true, "isCash": false, "systemKey": null,
+     "createdAt": "2026-11-29T18:32:04.489Z", "updatedAt": "2026-11-29T18:32:04.489Z", "deletedAt": null,
+     "children": [
+       {
+         "id": "acc-31", "code": "31", "name": "رأس المال والأرصدة", "type": "EQUITY", "parentId": "acc-3",
+         "isGroup": true, "isCash": false, "systemKey": null, ...,
+         "children": [
+           { "id": "acc-3101", "code": "3101", "name": "رأس المال", "type": "EQUITY", "parentId": "acc-31",
+             "isGroup": false, "isCash": false, "systemKey": "CAPITAL", ..., "children": [] },
+           { "id": "acc-3102", "code": "3102", "name": "أرصدة افتتاحية", "type": "EQUITY", "parentId": "acc-31",
+             "isGroup": false, "isCash": false, "systemKey": "OPENING_BALANCE", ..., "children": [] }
+         ]
+       }
+     ]
+   }
+
+2) Flat list (for a dropdown)
+   Method: GET
+   URL: /accounts?flat=true
+   Description: A plain array (NOT paginated) of account objects, in code
+                order (which is also the tree order: 1, 11, 1101, 1102 ...),
+                no "children". Deleted accounts are not shown.
+   Query (all optional, only with flat=true):
+     - flat      true / false (false or missing = the tree of 1)
+     - type      ASSET / LIABILITY / EQUITY / REVENUE / EXPENSE
+     - leafOnly  true = leaf accounts only (the ones an entry can use)
+     - search    part of the code or of the name (name: case-insensitive)
+   Examples:
+     /accounts?flat=true                               -> 25 accounts (fresh chart)
+     /accounts?flat=true&type=ASSET&leafOnly=true      -> 1101, 1102, 1103, 1104, 1105
+     /accounts?flat=true&search=خزنة                   -> 1101 الخزنة الرئيسية
+   Response (200): { "message": "All accounts returned successfully", "data": [ { ...account object }, ... ] }
+   Errors:
+   - 400 flat / leafOnly not "true" / "false"
+     { "statusCode": 400, "message": ["flat must be a boolean value"], "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "flat" }
+   - 400 unknown type
+     { "statusCode": 400, "message": ["type must be one of the following values: ASSET, LIABILITY, EQUITY, REVENUE, EXPENSE"], "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "type" }
+
+3) Cash accounts (الخزن والبنوك)
+   Method: GET
+   URL: /accounts/cash
+   Description: The LEAF accounts with isCash true, in code order (the cash
+                list of the vouchers in Task 7, and of the branch's cash box).
+                A group is never in it, even when its isCash is true (e.g.
+                1102 البنك after you add "بنك مصر" under it).
+   Fresh chart -> 1101 الخزنة الرئيسية, 1102 البنك.
+   After adding 110201 / 110202 under 1102 -> 1101, 110201, 110202.
+   Response (200): { "message": "Cash accounts returned successfully", "data": [ { ...account object }, ... ] }
+
+4) Get one
+   Method: GET
+   URL: /accounts/:id
+   Description: The account + "parent" (the parent account object, null for a
+                root) + "children" (its active children, code order; no
+                grand-children).
+   Response (200):
+   {
+     "message": "Account returned successfully",
+     "data": {
+       "id": "acc-1101", "code": "1101", "name": "الخزنة الرئيسية", "type": "ASSET", "parentId": "acc-11",
+       "isGroup": false, "isCash": true, "systemKey": "CASH",
+       "createdAt": "2026-11-29T18:32:04.489Z", "updatedAt": "2026-11-29T18:32:04.489Z", "deletedAt": null,
+       "parent": { "id": "acc-11", "code": "11", "name": "الأصول المتداولة", "type": "ASSET", "parentId": "acc-1",
+                   "isGroup": true, "isCash": false, "systemKey": null, ... },
+       "children": []
+     }
+   }
+   Error (404 - missing or deleted):
+   { "statusCode": 404, "message": "Account with id xxx not found", "error": "Not Found", "code": "NOT_FOUND", "field": null }
+
+5) Create (add an account under another one)
+   Method: POST
+   URL: /accounts
+   Body:
+     - name      required string, max 150 (trimmed)
+     - parentId  required: an active account
+     - isCash    optional boolean (default false; null -> 400)
+   Do NOT send code / type / isGroup / systemKey (400 "property X should not
+   exist"): the server sets them. type = the parent's type.
+   The parent becomes a group (isGroup true) in the same step.
+   Request Example:
+   { "name": "بنك مصر", "parentId": "acc-1102", "isCash": true }
+   Response (201): { "message": "Account created successfully", "data": { ...account object, "code": "110201", "type": "ASSET" } }
+   (GET /accounts/acc-1102 then shows isGroup true and children [110201].)
+   Errors:
+   - 400 the parent is a system account (1101, 1103 ...) or a leaf that already
+     has journal entries (from Task 3)
+     { "statusCode": 400, "message": "An account can't be added under an account that has journal entries or under a system account", "error": "Bad Request", "code": "BAD_REQUEST", "field": "parentId" }
+   - 400 the parent is the cash box of a branch (Branch.cashAccountId, or the
+     main cash box 1101): it must stay a leaf
+     { "statusCode": 400, "message": "This account is the cash box of a branch; change the branch's cash box first", "error": "Bad Request", "code": "BAD_REQUEST", "field": "parentId" }
+   - 400 no more codes under the parent (9 under a root, 99 elsewhere)
+     { "statusCode": 400, "message": "No more codes under this account", "error": "Bad Request", "code": "BAD_REQUEST", "field": "parentId" }
+   - 400 parent missing or deleted
+     { "statusCode": 400, "message": "parentId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "parentId" }
+   - 400 parentId not sent (the 5 roots are fixed: you can't add a root)
+     { "statusCode": 400, "message": ["parentId should not be empty", "parentId must be a string"], "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "parentId" }
+   - 400 name missing / empty / longer than 150
+     { "statusCode": 400, "message": ["name must be shorter than or equal to 150 characters", "name should not be empty", "name must be a string"], "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "name" }
+
+6) Update
+   Method: PATCH
+   URL: /accounts/:id
+   Description: Partial update of name and / or isCash ONLY. The code, the
+                parent and the type never change (an account never moves):
+                sending parentId / code / type -> 400 "property X should not
+                exist". null on name or isCash -> 400 (VALIDATION_FAILED).
+                System accounts can be renamed.
+   Request Example: { "name": "بنك مصر - فرع المعادي" }
+   Response (200): { "message": "Account updated successfully", "data": { ...account object } }
+   Errors:
+   - 400 changing isCash on a GROUP (sending the value it already has is
+     accepted and changes nothing)
+     { "statusCode": 400, "message": "isCash can only be changed on a leaf account (not on a group)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "isCash" }
+   - 400 isCash false on a branch's cash box (or on 1101 الخزنة الرئيسية, the
+     cash box of every branch without its own)
+     { "statusCode": 400, "message": "This account is the cash box of a branch; change the branch's cash box first", "error": "Bad Request", "code": "BAD_REQUEST", "field": "isCash" }
+   - 404 missing or deleted (same body as 4)
+
+7) Delete
+   Method: DELETE
+   URL: /accounts/:id
+   Description: Soft delete. When the parent has no active child left, it
+                goes back to a leaf (isGroup false). Its code stays taken.
+   Response (200): { "message": "Account deleted successfully", "data": null }
+   Errors (all 400 BAD_REQUEST, field "id"):
+   - a system account (1101, 1103 ... any account with a systemKey)
+     { "statusCode": 400, "message": "A system account can't be deleted", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+   - it has active sub-accounts (delete them first)
+     { "statusCode": 400, "message": "This account has 2 sub-account(s) and can't be deleted", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+   - it has journal entries (from Task 3)
+     { "statusCode": 400, "message": "This account has journal entries and can't be deleted", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+   - it is the cash box of a branch (change the branch's cashAccountId first)
+     { "statusCode": 400, "message": "This account is the cash box of 1 branch(es) and can't be deleted", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+   - 404 missing or deleted (same body as 4)
+
+---------------------------------------------------------
+THE BRANCH'S CASH BOX (خزنة الفرع) - PATCH /branch/:id
+---------------------------------------------------------
+Branch.cashAccountId = the cash box account of the branch (Week 4 decision 8:
+the money paid with an invoice goes to the cash box of the invoice's branch,
+from Task 4). null = the main cash box 1101 الخزنة الرئيسية.
+
+  PATCH /branch/:id   { "cashAccountId": "cmx26gntg001k2envezi6rgnu" }
+    - optional; must be an active LEAF account with isCash true (pick it from
+      GET /accounts/cash)
+    - "cashAccountId": null clears it (back to 1101)
+    - POST /branch does NOT accept it (400 "property cashAccountId should not
+      exist"): create the branch, then PATCH it.
+  Response (200): { "message": "Branch updated successfully", "data": { ...branch object, "cashAccountId": "cmx26gntg001k2envezi6rgnu" } }
+  GET /branch and GET /branch/:id return it (see doc/week1/branch.txt).
+  Errors:
+  - 400 not a cash account, or a group
+    { "statusCode": 400, "message": "cashAccountId must be a cash account (a leaf account with isCash)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "cashAccountId" }
+  - 400 missing or deleted
+    { "statusCode": 400, "message": "cashAccountId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "cashAccountId" }
+  While an account is a branch's cash box it can't get a child, lose isCash
+  or be deleted (errors of 5, 6, 7 above).
+
+Suggested Arabic messages
+-------------------------
+  BAD_REQUEST + parentId (system / has entries)  لا يمكن إضافة حساب تحت حساب عليه قيود أو حساب نظام
+  BAD_REQUEST + parentId (branch cash box)       هذا الحساب خزنة فرع؛ غيّر خزنة الفرع أولاً
+  BAD_REQUEST + parentId (no more codes)         لا توجد أكواد متاحة تحت هذا الحساب
+  DOES_NOT_EXIST + parentId                      الحساب الرئيسي غير موجود أو محذوف
+  VALIDATION_FAILED + parentId                   اختر الحساب الرئيسي
+  VALIDATION_FAILED + name                       اسم الحساب مطلوب (150 حرف بحد أقصى)
+  BAD_REQUEST + isCash (group)                   لا يمكن تعديل "خزنة / بنك" على حساب رئيسي
+  BAD_REQUEST + isCash (branch cash box)         هذا الحساب خزنة فرع؛ غيّر خزنة الفرع أولاً
+  BAD_REQUEST + id (system account)              لا يمكن حذف حساب نظام
+  BAD_REQUEST + id (sub-accounts)                لا يمكن حذف حساب تحته حسابات فرعية
+  BAD_REQUEST + id (journal entries)             لا يمكن حذف حساب عليه قيود
+  BAD_REQUEST + id (branch cash box)             لا يمكن حذف حساب مستخدم كخزنة فرع
+  BAD_REQUEST + cashAccountId                    خزنة الفرع لازم تكون حساب فرعي من نوع خزنة / بنك
+  DOES_NOT_EXIST + cashAccountId                 الحساب غير موجود أو محذوف
+  NOT_FOUND                                      الحساب غير موجود
+
+Samples: requests.http, section "WEEK 4 - SAMPLES (task 2)".

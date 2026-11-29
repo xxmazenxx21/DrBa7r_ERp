@@ -1503,3 +1503,314 @@ Authorization: Bearer {{w3token}}
 ### Item card Maadi at the end: quantity 145, avgCost 10.6818 (the 9 big-test movements + 6 from these samples)
 GET {{baseUrl}}/stock-movements/item-card?productId={{w2brush.response.body.$.data.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
 Authorization: Bearer {{w3token}}
+
+### =====================================================================
+### WEEK 4 - SAMPLES (task 2): the chart of accounts (دليل الحسابات)
+### =====================================================================
+# Self-contained (own login, own branch); runs on any database that has the
+# 25 default accounts. The codes in the comments (110201, 110202, 5202, 12)
+# are the ones you get the FIRST time on a fresh chart: deleted accounts keep
+# their code, so a second run gives 110203, 110204, 5203 ... and code 12 is
+# then used (13).
+# Everything added here is deleted again at the end (the branch too), so the
+# chart is back to its 25 accounts. Request names start with ex4.
+
+### Login -> @ex4token
+# @name ex4login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin123"
+}
+
+###
+@ex4token = {{ex4login.response.body.$.data.access_token}}
+
+### The tree -> 5 roots (1 الأصول ... 5 المصروفات), each with nested "children", by code
+GET {{baseUrl}}/accounts
+Authorization: Bearer {{ex4token}}
+
+### Flat list (for a dropdown) -> the 25 accounts, by code
+GET {{baseUrl}}/accounts?flat=true
+Authorization: Bearer {{ex4token}}
+
+### Flat, leaf ASSET accounts only -> 5 (1101 ... 1105)
+GET {{baseUrl}}/accounts?flat=true&type=ASSET&leafOnly=true
+Authorization: Bearer {{ex4token}}
+
+### Flat, search in code / name -> "خزنة" finds 1101 الخزنة الرئيسية
+GET {{baseUrl}}/accounts?flat=true&search=خزنة
+Authorization: Bearer {{ex4token}}
+
+### flat must be true / false -> 400 VALIDATION_FAILED, field flat
+GET {{baseUrl}}/accounts?flat=yes
+Authorization: Bearer {{ex4token}}
+
+### Cash accounts (leaf + isCash; the vouchers' list) -> 1101, 1102
+GET {{baseUrl}}/accounts/cash
+Authorization: Bearer {{ex4token}}
+
+### One account + parent + children -> 1102 البنك: parent 11, children [], isGroup false
+GET {{baseUrl}}/accounts/acc-1102
+Authorization: Bearer {{ex4token}}
+
+### Add "بنك مصر" under 1102 -> 201, code 110201, type ASSET (from the parent); 1102 becomes a group
+# @name ex4bankMisr
+POST {{baseUrl}}/accounts
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "name": "بنك مصر",
+  "parentId": "acc-1102",
+  "isCash": true
+}
+
+### A second bank -> 201, code 110202
+# @name ex4bankAhly
+POST {{baseUrl}}/accounts
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "name": "البنك الأهلي",
+  "parentId": "acc-1102",
+  "isCash": true
+}
+
+### 1102 now -> isGroup true, children [110201, 110202]
+GET {{baseUrl}}/accounts/acc-1102
+Authorization: Bearer {{ex4token}}
+
+### Cash accounts now -> 1101, 110201, 110202 (1102 is a group, so not in the list)
+GET {{baseUrl}}/accounts/cash
+Authorization: Bearer {{ex4token}}
+
+### Under a level-1 account the code has ONE digit: under 1 الأصول -> 201, code 12
+# @name ex4fixed
+POST {{baseUrl}}/accounts
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "name": "الأصول الثابتة",
+  "parentId": "acc-1"
+}
+
+### "إيجار" under 52 مصروفات التشغيل -> 201, code 5202, type EXPENSE
+# @name ex4rent
+POST {{baseUrl}}/accounts
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "name": "إيجار",
+  "parentId": "acc-52"
+}
+
+### Under a system account (1101 CASH) -> 400 BAD_REQUEST, field parentId
+POST {{baseUrl}}/accounts
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "name": "خزنة فرعية",
+  "parentId": "acc-1101"
+}
+
+### Parent that doesn't exist -> 400 DOES_NOT_EXIST, field parentId
+POST {{baseUrl}}/accounts
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "name": "حساب",
+  "parentId": "no-such-account"
+}
+
+### No parentId -> 400 VALIDATION_FAILED, field parentId (the 5 roots are fixed)
+POST {{baseUrl}}/accounts
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "name": "حساب جذر"
+}
+
+### Rename -> 200
+PATCH {{baseUrl}}/accounts/{{ex4bankMisr.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "name": "بنك مصر - فرع المعادي"
+}
+
+### isCash on a group -> 400 BAD_REQUEST, field isCash
+PATCH {{baseUrl}}/accounts/acc-11
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "isCash": true
+}
+
+### An account never moves -> 400 VALIDATION_FAILED ("property parentId should not exist")
+PATCH {{baseUrl}}/accounts/{{ex4rent.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "parentId": "acc-51"
+}
+
+### The main cash box must stay cash -> 400 BAD_REQUEST, field isCash
+PATCH {{baseUrl}}/accounts/acc-1101
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "isCash": false
+}
+
+### Delete a system account (1101) -> 400 BAD_REQUEST, field id
+DELETE {{baseUrl}}/accounts/acc-1101
+Authorization: Bearer {{ex4token}}
+
+### Delete an account with sub-accounts (1102) -> 400 BAD_REQUEST, field id
+DELETE {{baseUrl}}/accounts/acc-1102
+Authorization: Bearer {{ex4token}}
+
+### ---------------------------------------------------------------------
+### The branch's cash box (Branch.cashAccountId, خزنة الفرع)
+### ---------------------------------------------------------------------
+
+### A branch for these samples
+# @name ex4branch
+POST {{baseUrl}}/branch
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "name": "فرع التجمع"
+}
+
+### POST /branch doesn't take cashAccountId -> 400 VALIDATION_FAILED ("property cashAccountId should not exist")
+POST {{baseUrl}}/branch
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "name": "فرع تجربة",
+  "cashAccountId": "acc-1101"
+}
+
+### Its cash box = بنك مصر -> 200, cashAccountId = 110201's id
+PATCH {{baseUrl}}/branch/{{ex4branch.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "cashAccountId": "{{ex4bankMisr.response.body.$.data.id}}"
+}
+
+### GET returns it
+GET {{baseUrl}}/branch/{{ex4branch.response.body.$.data.id}}
+Authorization: Bearer {{ex4token}}
+
+### Not a cash account (1103 العملاء) -> 400 BAD_REQUEST, field cashAccountId
+PATCH {{baseUrl}}/branch/{{ex4branch.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "cashAccountId": "acc-1103"
+}
+
+### A group (1102 البنك, now a folder) -> 400 BAD_REQUEST, field cashAccountId
+PATCH {{baseUrl}}/branch/{{ex4branch.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "cashAccountId": "acc-1102"
+}
+
+### An account that doesn't exist -> 400 DOES_NOT_EXIST, field cashAccountId
+PATCH {{baseUrl}}/branch/{{ex4branch.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "cashAccountId": "no-such-account"
+}
+
+### A branch's cash box can't get a child -> 400 BAD_REQUEST, field parentId
+POST {{baseUrl}}/accounts
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "name": "حساب فرعي",
+  "parentId": "{{ex4bankMisr.response.body.$.data.id}}"
+}
+
+### ... can't stop being cash -> 400 BAD_REQUEST, field isCash
+PATCH {{baseUrl}}/accounts/{{ex4bankMisr.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "isCash": false
+}
+
+### ... and can't be deleted -> 400 BAD_REQUEST, field id ("... cash box of 1 branch(es) ...")
+DELETE {{baseUrl}}/accounts/{{ex4bankMisr.response.body.$.data.id}}
+Authorization: Bearer {{ex4token}}
+
+### null clears it (back to the main cash box 1101) -> 200, cashAccountId null
+PATCH {{baseUrl}}/branch/{{ex4branch.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4token}}
+
+{
+  "cashAccountId": null
+}
+
+### ---------------------------------------------------------------------
+### Clean up: the chart goes back to its 25 accounts
+### ---------------------------------------------------------------------
+
+### Delete بنك مصر -> 200 (soft delete; its code 110201 is never reused)
+DELETE {{baseUrl}}/accounts/{{ex4bankMisr.response.body.$.data.id}}
+Authorization: Bearer {{ex4token}}
+
+### Delete البنك الأهلي -> 200; 1102 has no child left -> isGroup false again
+DELETE {{baseUrl}}/accounts/{{ex4bankAhly.response.body.$.data.id}}
+Authorization: Bearer {{ex4token}}
+
+### 1102 -> isGroup false, children []; it is back in GET /accounts/cash
+GET {{baseUrl}}/accounts/acc-1102
+Authorization: Bearer {{ex4token}}
+
+### Delete 12 and 5202 -> 200 (1 and 52 keep other children, so they stay groups)
+DELETE {{baseUrl}}/accounts/{{ex4fixed.response.body.$.data.id}}
+Authorization: Bearer {{ex4token}}
+
+###
+DELETE {{baseUrl}}/accounts/{{ex4rent.response.body.$.data.id}}
+Authorization: Bearer {{ex4token}}
+
+### A deleted account -> 404 NOT_FOUND
+GET {{baseUrl}}/accounts/{{ex4rent.response.body.$.data.id}}
+Authorization: Bearer {{ex4token}}
+
+### Delete the sample branch -> 200
+DELETE {{baseUrl}}/branch/{{ex4branch.response.body.$.data.id}}
+Authorization: Bearer {{ex4token}}
+
+### The flat list -> 25 accounts again
+GET {{baseUrl}}/accounts?flat=true
+Authorization: Bearer {{ex4token}}

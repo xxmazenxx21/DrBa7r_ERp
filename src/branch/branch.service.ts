@@ -4,10 +4,14 @@ import { UpdateBranchDto } from './dto/update-branch.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { generateUniqueCode } from '../utils/code-generator/code.generator';
 import { ok } from '../utils/response/response';
+import { AccountsService } from '../accounts/accounts.service';
 
 @Injectable()
 export class BranchService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly accounts: AccountsService,
+  ) {}
 
   async create(createBranchDto: CreateBranchDto) {
     const branch = await this.prisma.branch.create({
@@ -40,10 +44,23 @@ export class BranchService {
 
   async update(id: string, updateBranchDto: UpdateBranchDto) {
     await this.findOne(id);
-    const branch = await this.prisma.branch.update({
-      where: { id },
-      data: { name: updateBranchDto.name, address: updateBranchDto.address },
-    });
+    const { cashAccountId } = updateBranchDto;
+    const data = {
+      name: updateBranchDto.name,
+      address: updateBranchDto.address,
+      cashAccountId, // undefined = unchanged, null = back to acc-1101
+    };
+    // A new cash box is checked under the chart lock, so the account can't be
+    // deleted / lose isCash / get a child while the branch starts using it.
+    const branch =
+      cashAccountId === undefined
+        ? await this.prisma.branch.update({ where: { id }, data })
+        : await this.accounts.lockedTransaction(async (tx) => {
+            if (cashAccountId !== null) {
+              await this.accounts.assertCashAccount(tx, cashAccountId);
+            }
+            return tx.branch.update({ where: { id }, data });
+          });
     return ok('Branch updated successfully', branch);
   }
 

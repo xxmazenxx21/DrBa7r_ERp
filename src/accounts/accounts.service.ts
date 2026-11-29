@@ -1,0 +1,290 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { Account, Prisma } from '../../generated/prisma/client.js';
+import { ok } from '../utils/response/response';
+import { ErrorCode, errorBody } from '../utils/errors/error-codes';
+import { assertExists } from '../utils/exists/assert-exists';
+import {
+  SYSTEM_ACCOUNT_IDS,
+  SystemAccount,
+} from '../utils/accounting/system-accounts';
+import { buildTree } from './account-tree';
+import { CreateAccountDto } from './dto/create-account.dto';
+import { UpdateAccountDto } from './dto/update-account.dto';
+import { AccountQueryDto } from './dto/account-query.dto';
+
+type Tx = Prisma.TransactionClient;
+
+/** 400 BAD_REQUEST on `field`. */
+function badRequest(message: string, field: string) {
+  return new BadRequestException(
+    errorBody(400, message, ErrorCode.BAD_REQUEST, field),
+  );
+}
+
+const IS_BRANCH_CASH =
+  "This account is the cash box of a branch; change the branch's cash box first";
+
+@Injectable()
+export class AccountsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Runs `work` in ONE transaction that first takes the chart lock, so changes
+   * to the tree (add / delete an account, isCash, a branch's cash box) happen
+   * one after the other. Two "add under 1102" at the same moment would
+   * otherwise both read 110201 as free; a delete and an add under the same
+   * parent could leave a wrong isGroup. Same pattern as the default currency.
+   * The lock is released automatically when the transaction ends.
+   */
+  lockedTransaction<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('account_code'))`;
+      return work(tx);
+    });
+  }
+
+  /** GET /accounts: the 5 roots, each with its children (nested), by code. */
+  async findTree() {
+    const rows = await this.prisma.account.findMany({
+      where: { deletedAt: null },
+      orderBy: { code: 'asc' },
+    });
+    return ok('Chart of accounts returned successfully', buildTree(rows));
+  }
+
+  /** GET /accounts?flat=true: a flat list for a dropdown, by code. */
+  async findAll(query: AccountQueryDto) {
+    const where: Prisma.AccountWhereInput = {
+      deletedAt: null,
+      ...(query.type && { type: query.type }),
+      ...(query.leafOnly && { isGroup: false }),
+      ...(query.search && {
+        OR: [
+          { code: { contains: query.search } },
+          { name: { contains: query.search, mode: 'insensitive' } },
+        ],
+      }),
+    };
+    const accounts = await this.prisma.account.findMany({
+      where,
+      orderBy: { code: 'asc' },
+    });
+    return ok('All accounts returned successfully', accounts);
+  }
+
+  /** GET /accounts/cash: the leaf accounts with isCash (the vouchers' list). */
+  async findCash() {
+    const accounts = await this.prisma.account.findMany({
+      where: { deletedAt: null, isCash: true, isGroup: false },
+      orderBy: { code: 'asc' },
+    });
+    return ok('Cash accounts returned successfully', accounts);
+  }
+
+  /** GET /accounts/:id: the account + its parent + its active children. */
+  async findOne(id: string) {
+    const account = await this.prisma.account.findFirst({
+      where: { id, deletedAt: null },
+      include: {
+        parent: true,
+        children: { where: { deletedAt: null }, orderBy: { code: 'asc' } },
+      },
+    });
+    if (!account) {
+      throw new NotFoundException(`Account with id ${id} not found`);
+    }
+    return ok('Account returned successfully', account);
+  }
+
+  async create(dto: CreateAccountDto) {
+    const account = await this.lockedTransaction(async (tx) => {
+      // Read under the lock: nobody can delete the parent meanwhile.
+      const parent = await assertExists(tx.account, 'parentId', dto.parentId);
+      // A system account is used by the automatic entries: it must stay a
+      // leaf. A leaf with entries can't become a folder (entries go on leaves).
+      if (parent.systemKey || (await this.hasEntries(tx, parent.id))) {
+        throw badRequest(
+          "An account can't be added under an account that has journal entries or under a system account",
+          'parentId',
+        );
+      }
+      // A branch's cash box must stay a leaf (entries go to it).
+      if (await this.isBranchCash(tx, parent.id)) {
+        throw badRequest(IS_BRANCH_CASH, 'parentId');
+      }
+      const created = await tx.account.create({
+        data: {
+          code: await this.nextCode(tx, parent),
+          name: dto.name,
+          type: parent.type,
+          parentId: parent.id,
+          isCash: dto.isCash ?? false,
+        },
+      });
+      if (!parent.isGroup) {
+        await tx.account.update({
+          where: { id: parent.id },
+          data: { isGroup: true },
+        });
+      }
+      return created;
+    });
+    return ok('Account created successfully', account);
+  }
+
+  async update(id: string, dto: UpdateAccountDto) {
+    const account = await this.lockedTransaction(async (tx) => {
+      const current = await this.getActive(id, tx);
+      const changesCash =
+        dto.isCash !== undefined && dto.isCash !== current.isCash;
+      // isCash only means something on a leaf (the cash list shows leaves).
+      // The same value on a group is accepted and changes nothing.
+      if (changesCash && current.isGroup) {
+        throw badRequest(
+          'isCash can only be changed on a leaf account (not on a group)',
+          'isCash',
+        );
+      }
+      if (
+        changesCash &&
+        dto.isCash === false &&
+        (await this.isBranchCash(tx, id))
+      ) {
+        throw badRequest(IS_BRANCH_CASH, 'isCash');
+      }
+      return tx.account.update({
+        where: { id },
+        data: { name: dto.name, isCash: dto.isCash },
+      });
+    });
+    return ok('Account updated successfully', account);
+  }
+
+  async remove(id: string) {
+    await this.lockedTransaction(async (tx) => {
+      const account = await this.getActive(id, tx);
+      if (account.systemKey) {
+        throw badRequest("A system account can't be deleted", 'id');
+      }
+      const children = await tx.account.count({
+        where: { parentId: id, deletedAt: null },
+      });
+      if (children > 0) {
+        throw badRequest(
+          `This account has ${children} sub-account(s) and can't be deleted`,
+          'id',
+        );
+      }
+      if (await this.hasEntries(tx, id)) {
+        throw badRequest(
+          "This account has journal entries and can't be deleted",
+          'id',
+        );
+      }
+      const branches = await tx.branch.count({
+        where: { cashAccountId: id, deletedAt: null },
+      });
+      if (branches > 0) {
+        throw badRequest(
+          `This account is the cash box of ${branches} branch(es) and can't be deleted`,
+          'id',
+        );
+      }
+      await tx.account.update({
+        where: { id },
+        data: { deletedAt: new Date() },
+      });
+      // The parent goes back to a leaf when its last active child is deleted.
+      if (account.parentId) {
+        const left = await tx.account.count({
+          where: { parentId: account.parentId, deletedAt: null },
+        });
+        if (left === 0) {
+          await tx.account.update({
+            where: { id: account.parentId },
+            data: { isGroup: false },
+          });
+        }
+      }
+    });
+    return ok('Account deleted successfully', null);
+  }
+
+  /**
+   * For PATCH /branch/:id cashAccountId: an active LEAF account with isCash.
+   * Missing / deleted -> 400 DOES_NOT_EXIST; a group or not cash -> 400
+   * BAD_REQUEST, both on field cashAccountId. Call it inside
+   * lockedTransaction(), so the account can't change meanwhile.
+   */
+  async assertCashAccount(tx: Tx, id: string): Promise<Account> {
+    const account = await assertExists(tx.account, 'cashAccountId', id);
+    if (account.isGroup || !account.isCash) {
+      throw badRequest(
+        'cashAccountId must be a cash account (a leaf account with isCash)',
+        'cashAccountId',
+      );
+    }
+    return account;
+  }
+
+  /** The active account or 404. Pass `tx` to read inside a transaction. */
+  private async getActive(id: string, db: Tx = this.prisma): Promise<Account> {
+    const account = await db.account.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!account) {
+      throw new NotFoundException(`Account with id ${id} not found`);
+    }
+    return account;
+  }
+
+  /**
+   * The code of a new child: the parent code + the next number. 1 digit under
+   * a level-1 account (1 -> 12), else 2 digits (1102 -> 110201). Deleted
+   * children count too, so a code is never reused.
+   */
+  private async nextCode(tx: Tx, parent: Account): Promise<string> {
+    const width = parent.code.length === 1 ? 1 : 2;
+    const siblings = await tx.account.findMany({
+      where: { parentId: parent.id },
+      select: { code: true },
+    });
+    const max = Math.max(
+      0,
+      ...siblings.map((s) => Number(s.code.slice(parent.code.length))),
+    );
+    if (max + 1 >= 10 ** width) {
+      throw badRequest('No more codes under this account', 'parentId');
+    }
+    return parent.code + String(max + 1).padStart(width, '0');
+  }
+
+  /**
+   * Does any journal line use this account?
+   * TODO(Task 3): the JournalLine table comes in Task 3; then:
+   *   return (await tx.journalLine.count({ where: { accountId } })) > 0;
+   */
+  private hasEntries(tx: Tx, accountId: string): Promise<boolean> {
+    void tx;
+    void accountId;
+    return Promise.resolve(false);
+  }
+
+  /**
+   * Is this account the cash box of a branch? acc-1101 always is (a branch
+   * without cashAccountId uses it), any other one when an active branch
+   * points to it.
+   */
+  private async isBranchCash(tx: Tx, accountId: string): Promise<boolean> {
+    if (accountId === SYSTEM_ACCOUNT_IDS[SystemAccount.CASH]) return true;
+    const branches = await tx.branch.count({
+      where: { cashAccountId: accountId, deletedAt: null },
+    });
+    return branches > 0;
+  }
+}

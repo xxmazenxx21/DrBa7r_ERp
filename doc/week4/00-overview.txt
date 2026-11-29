@@ -115,8 +115,10 @@ Modules (task number = the order they are built in)
   9     (small changes)                     the client's requests (decisions 16, 17, 18)     -
   10    docs + the big test                 week4flow.txt + requests.http W4-0 ... W4-24     -
 
-  Done so far: Task 1 (no endpoint yet: the Account table with the default
-  chart below, Branch.cashAccountId, the new enum values and error codes).
+  Done so far: Task 1 (the Account table with the default chart below,
+  Branch.cashAccountId, the new enum values and error codes) and Task 2 (the
+  accounts module: tree, flat list, cash list, add / rename / delete accounts,
+  and PATCH /branch/:id cashAccountId; doc/week4/accounts.txt).
 
 
 New enum values
@@ -173,8 +175,9 @@ account the automatic entries use; system accounts are never deleted.
   (acc-1101 = the main cash box).
 
 Branch.cashAccountId (new column, optional): the cash box of the branch.
-null = acc-1101. GET /branch returns it ("cashAccountId": null); it can't be
-sent in a request yet.
+null = acc-1101. GET /branch returns it; PATCH /branch/:id sets it (an active
+leaf account with isCash, null clears it; Task 2, doc/week4/accounts.txt).
+POST /branch doesn't accept it.
 
 
 New error codes (Week 4)
@@ -199,5 +202,6 @@ codes in doc/week2/00-overview.txt + these two).
 Files in this folder
 --------------------
   00-overview.txt                 this file (more module files come with each task)
+  accounts.txt                    دليل الحسابات: the 7 /accounts endpoints + the branch's cash box (Task 2)
   CHANGES_TO_PREVIOUS_WEEKS.txt   every change Week 4 makes to Week 1 / 2 / 3 things (old docs,
                                   README, old modules, models, rules, responses), task by task
