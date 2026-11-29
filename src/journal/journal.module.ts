@@ -9,8 +9,9 @@ import { JournalEntriesController } from './journal-entries.controller';
   imports: [PrismaModule, NumberingModule],
   controllers: [JournalEntriesController],
   providers: [JournalService, JournalEntriesService],
-  // Documents (Task 4 ...) call JournalService.record / reverseBySource in
-  // their own post / cancel transaction.
+  // Documents call JournalService in their own post / cancel transaction:
+  // purchase / sales invoices and returns use recordDocument /
+  // reverseDocument (Task 4).
   exports: [JournalService],
 })
 export class JournalModule {}

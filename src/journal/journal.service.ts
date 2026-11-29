@@ -6,12 +6,23 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { JournalEntry, Prisma } from '../../generated/prisma/client.js';
-import { DocumentStatus, JournalSource } from '../../generated/prisma/enums.js';
+import {
+  DocumentStatus,
+  ItemType,
+  JournalSource,
+  StockMovementType,
+} from '../../generated/prisma/enums.js';
 import { NumberingService } from '../numbering/numbering.service';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { DecimalInput } from '../utils/document/document-totals';
 import { invalidStatus } from '../utils/document/document-lines';
 import { SystemAccount } from '../utils/accounting/system-accounts';
+import {
+  buildPurchaseInvoiceEntry,
+  buildPurchaseReturnEntry,
+  buildSalesInvoiceEntry,
+  buildSalesReturnEntry,
+} from './document-entries';
 
 type Tx = Prisma.TransactionClient;
 const ZERO = new Prisma.Decimal(0);
@@ -85,6 +96,27 @@ const KEYED_SOURCES: ReadonlySet<JournalSource> = new Set<JournalSource>([
 
 const SYSTEM_KEYS: ReadonlySet<string> = new Set(Object.values(SystemAccount));
 
+/** The documents that recordDocument() / reverseDocument() handle (Task 4). */
+export type EntryDocumentType = 'PI' | 'PR' | 'SI' | 'SR';
+
+/** The stock movements that carry the value of each document's goods. */
+const DOCUMENT_MOVEMENT: Record<EntryDocumentType, StockMovementType> = {
+  PI: StockMovementType.PURCHASE,
+  PR: StockMovementType.PURCHASE_RETURN,
+  SI: StockMovementType.SALE,
+  SR: StockMovementType.SALE_RETURN,
+};
+
+/** A document that has (or had) an effect: POSTED, or POSTED then CANCELLED. */
+const HAS_EFFECT: ReadonlySet<DocumentStatus> = new Set<DocumentStatus>([
+  DocumentStatus.POSTED,
+  DocumentStatus.CANCELLED,
+]);
+
+const ONE = new Prisma.Decimal(1);
+const isService = (l: { product: { itemType: ItemType } }) =>
+  l.product.itemType === ItemType.SERVICE;
+
 /** "<sourceType>:<sourceId>" for a keyed source, else null. */
 export function sourceKeyOf(
   sourceType: JournalSource,
@@ -108,6 +140,9 @@ const fail = (message: string, code: ErrorCode, field: string) =>
  *   and a reversing entry (same date, debit <-> credit) is POSTED (rule 4).
  * - reverseBySource(tx, sourceType, sourceId, userId): the same, found by the
  *   document; nothing to do for an old document that has no entry.
+ * - recordDocument(tx, 'PI' | 'PR' | 'SI' | 'SR', id, userId) /
+ *   reverseDocument(...): the entry of a purchase / sales invoice or return,
+ *   built by document-entries.ts from what is stored in the db (Task 4).
  * - createDraft / updateDraft / deleteDraft / postDraft: the manual entry
  *   (JournalEntriesService checks the request, then calls these).
  * None of them opens its own transaction: they take `tx` from the caller.
@@ -443,6 +478,149 @@ export class JournalService {
     });
     if (done) return done;
     return this.reverse(tx, original.id, userId);
+  }
+
+  // ------------------------------------------------------------ document entries
+
+  /**
+   * The automatic entry of a purchase / sales invoice or return (Task 4).
+   * Called as the LAST step of the document's post(), in the same
+   * transaction (after its stock movements), and by the backfill (Task 6)
+   * for old documents. It loads everything from the db with `tx` (the
+   * document, its lines + product.itemType, its stock movements, the linked
+   * invoice's exchangeRate for a return, the branch's cash box), builds the
+   * entry with the pure builders of document-entries.ts and writes it with
+   * record() (idempotent: a document that already has its entry gets it back).
+   * Works for any POSTED or CANCELLED document (a CANCELLED one keeps its
+   * original movements; the backfill then reverses the entry).
+   * A document where every amount is 0 has nothing to record: returns null.
+   */
+  async recordDocument(
+    tx: Tx,
+    type: EntryDocumentType,
+    id: string,
+    userId: string,
+  ): Promise<JournalEntry | null> {
+    const movements = await tx.stockMovement.findMany({
+      where: { sourceType: type, sourceId: id, type: DOCUMENT_MOVEMENT[type] },
+      select: { totalCost: true },
+      orderBy: { id: 'asc' },
+    });
+    const lineSelect = {
+      select: { lineTotal: true, product: { select: { itemType: true } } },
+      orderBy: { id: 'asc' as const },
+    };
+    const party = { select: { id: true, name: true } };
+    let input: RecordEntryInput;
+
+    if (type === 'PI') {
+      const doc = await tx.purchaseInvoice.findUniqueOrThrow({
+        where: { id },
+        include: { supplier: party, lines: lineSelect },
+      });
+      this.assertHasEffect(type, doc);
+      input = buildPurchaseInvoiceEntry({
+        ...doc,
+        date: doc.invoiceDate,
+        rate: doc.exchangeRate,
+        cashAccountId: await this.branchCashAccountId(tx, doc.branchId),
+        userId,
+        lines: doc.lines.map((l) => ({
+          lineTotal: l.lineTotal,
+          isService: isService(l),
+        })),
+        movements,
+      });
+    } else if (type === 'PR') {
+      const doc = await tx.purchaseReturn.findUniqueOrThrow({
+        where: { id },
+        include: {
+          supplier: party,
+          lines: lineSelect,
+          purchaseInvoice: { select: { exchangeRate: true } },
+        },
+      });
+      this.assertHasEffect(type, doc);
+      input = buildPurchaseReturnEntry({
+        ...doc,
+        date: doc.returnDate,
+        // decision 15: the linked invoice's rate, not linked = 1
+        rate: doc.purchaseInvoice?.exchangeRate ?? ONE,
+        cashAccountId: await this.branchCashAccountId(tx, doc.branchId),
+        userId,
+        lines: doc.lines.map((l) => ({
+          lineTotal: l.lineTotal,
+          isService: isService(l),
+        })),
+        movements,
+      });
+    } else if (type === 'SI') {
+      const doc = await tx.salesInvoice.findUniqueOrThrow({
+        where: { id },
+        include: { customer: party },
+      });
+      this.assertHasEffect(type, doc);
+      input = buildSalesInvoiceEntry({
+        ...doc,
+        date: doc.invoiceDate,
+        rate: doc.exchangeRate,
+        cashAccountId: await this.branchCashAccountId(tx, doc.branchId),
+        userId,
+        movements,
+      });
+    } else {
+      const doc = await tx.salesReturn.findUniqueOrThrow({
+        where: { id },
+        include: {
+          customer: party,
+          salesInvoice: { select: { exchangeRate: true } },
+        },
+      });
+      this.assertHasEffect(type, doc);
+      input = buildSalesReturnEntry({
+        ...doc,
+        date: doc.returnDate,
+        rate: doc.salesInvoice.exchangeRate, // always linked
+        cashAccountId: await this.branchCashAccountId(tx, doc.branchId),
+        userId,
+        movements,
+      });
+    }
+
+    const hasAmount = input.lines.some(
+      (l) =>
+        !new Prisma.Decimal(l.debit ?? 0).isZero() ||
+        !new Prisma.Decimal(l.credit ?? 0).isZero(),
+    );
+    if (!hasAmount) return null; // e.g. an invoice of free goods: nothing to record
+    return this.record(tx, input);
+  }
+
+  /**
+   * Cancels the automatic entry of a document: the LAST step of its cancel(),
+   * in the same transaction. = reverseBySource(): the entry becomes CANCELLED
+   * and a reversing entry with the same date is POSTED. A document with no
+   * entry (posted before Task 4 and not backfilled yet) -> nothing, null.
+   */
+  async reverseDocument(
+    tx: Tx,
+    type: EntryDocumentType,
+    id: string,
+    userId: string,
+  ): Promise<JournalEntry | null> {
+    return this.reverseBySource(tx, type, id, userId);
+  }
+
+  /** Only a document that was posted has an entry (a bug otherwise: 500). */
+  private assertHasEffect(
+    type: EntryDocumentType,
+    doc: { code: string; status: DocumentStatus; deletedAt: Date | null },
+  ) {
+    if (!HAS_EFFECT.has(doc.status) || doc.deletedAt) {
+      throw new InternalServerErrorException(
+        `${type} ${doc.code} is ${doc.status}: only a POSTED or CANCELLED document has an entry`,
+      );
+    }
   }
 
   // ------------------------------------------------------------ manual entries

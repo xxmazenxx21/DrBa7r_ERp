@@ -12,6 +12,7 @@ import {
 } from '../../generated/prisma/enums.js';
 import { NumberingService } from '../numbering/numbering.service';
 import { StockService } from '../stock/stock.service';
+import { JournalService } from '../journal/journal.service';
 import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists, doesNotExist } from '../utils/exists/assert-exists';
@@ -127,6 +128,7 @@ export class SalesReturnsService {
     private readonly prisma: PrismaService,
     private readonly numbering: NumberingService,
     private readonly stock: StockService,
+    private readonly journal: JournalService,
   ) {}
 
   // ------------------------------------------------------------ helpers
@@ -494,6 +496,7 @@ export class SalesReturnsService {
    *    SERVICE lines: no stock, lineCost 0.
    * Example: 1 carton (12 brushes) of SI-2026-000001 -> SALE_RETURN +12 at
    * 10.6818, lineCost = totalCost = 128.18.
+   * Last step: the journal entry (JournalService.recordDocument, Week 4).
    */
   async post(id: string, userId: string) {
     await this.prisma.$transaction(async (tx) => {
@@ -564,6 +567,8 @@ export class SalesReturnsService {
         where: { id },
         data: { totalCost },
       });
+      // Week 4: the entry, last step, same transaction (rule 3).
+      await this.journal.recordDocument(tx, 'SR', id, userId);
     });
     return ok('Sales return posted successfully', await this.getDetail(id));
   }
@@ -576,6 +581,7 @@ export class SalesReturnsService {
    *    goods were sold again in the meantime -> 400 INSUFFICIENT_STOCK
    *    (field lines.N.quantity) and NOTHING changes.
    * Totals, lineCost and totalCost stay as they were (history).
+   * Last step: the entry is reversed (JournalService.reverseDocument, Week 4).
    */
   async cancel(id: string, userId: string) {
     await this.prisma.$transaction(async (tx) => {
@@ -623,6 +629,8 @@ export class SalesReturnsService {
           }),
         );
       }
+      // Week 4: reverse the entry, last step, same transaction (rule 4).
+      await this.journal.reverseDocument(tx, 'SR', id, userId);
     });
     return ok('Sales return cancelled successfully', await this.getDetail(id));
   }

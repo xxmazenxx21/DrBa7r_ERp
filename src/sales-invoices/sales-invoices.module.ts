@@ -5,9 +5,16 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { NumberingModule } from '../numbering/numbering.module';
 import { ProductUnitsModule } from '../product-units/product-units.module';
 import { StockModule } from '../stock/stock.module';
+import { JournalModule } from '../journal/journal.module';
 
 @Module({
-  imports: [PrismaModule, NumberingModule, ProductUnitsModule, StockModule],
+  imports: [
+    PrismaModule,
+    NumberingModule,
+    ProductUnitsModule,
+    StockModule,
+    JournalModule,
+  ],
   controllers: [SalesInvoicesController],
   providers: [SalesInvoicesService],
   // sales-quotations (convert-to-invoice) uses createFromQuotation().

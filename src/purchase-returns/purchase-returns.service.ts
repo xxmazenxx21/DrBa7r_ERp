@@ -13,6 +13,7 @@ import {
 import { NumberingService } from '../numbering/numbering.service';
 import { ProductUnitsService } from '../product-units/product-units.service';
 import { StockService } from '../stock/stock.service';
+import { JournalService } from '../journal/journal.service';
 import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists, doesNotExist } from '../utils/exists/assert-exists';
@@ -123,6 +124,7 @@ export class PurchaseReturnsService {
     private readonly numbering: NumberingService,
     private readonly productUnits: ProductUnitsService,
     private readonly stock: StockService,
+    private readonly journal: JournalService,
   ) {}
 
   // ------------------------------------------------------------ helpers
@@ -606,6 +608,7 @@ export class PurchaseReturnsService {
    *    (PURCHASE_RETURN) - the goods leave at the CURRENT average cost and
    *    the average does not change. Not enough stock -> 400 INSUFFICIENT_STOCK
    *    and nothing is posted.
+   * Last step: the journal entry (JournalService.recordDocument, Week 4).
    */
   async post(id: string, userId: string) {
     await this.prisma.$transaction(async (tx) => {
@@ -670,6 +673,8 @@ export class PurchaseReturnsService {
           }),
         );
       }
+      // Week 4: the entry, last step, same transaction (rule 3).
+      await this.journal.recordDocument(tx, 'PR', id, userId);
     });
     return ok('Purchase return posted successfully', await this.getDetail(id));
   }
@@ -680,6 +685,7 @@ export class PurchaseReturnsService {
    * 2. Every PURCHASE_RETURN movement of this return is put back with
    *    StockService.stockIn (PURCHASE_RETURN_CANCEL) at the SAME cost it left
    *    with (from the StockMovement).
+   * Last step: the entry is reversed (JournalService.reverseDocument, Week 4).
    */
   async cancel(id: string, userId: string) {
     await this.prisma.$transaction(async (tx) => {
@@ -728,6 +734,8 @@ export class PurchaseReturnsService {
           }),
         );
       }
+      // Week 4: reverse the entry, last step, same transaction (rule 4).
+      await this.journal.reverseDocument(tx, 'PR', id, userId);
     });
     return ok(
       'Purchase return cancelled successfully',

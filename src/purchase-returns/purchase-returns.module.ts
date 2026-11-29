@@ -5,11 +5,18 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { NumberingModule } from '../numbering/numbering.module';
 import { ProductUnitsModule } from '../product-units/product-units.module';
 import { StockModule } from '../stock/stock.module';
+import { JournalModule } from '../journal/journal.module';
 
 // Reads the purchase-invoice tables directly; does NOT import the
 // purchase-invoices module and never writes invoices.
 @Module({
-  imports: [PrismaModule, NumberingModule, ProductUnitsModule, StockModule],
+  imports: [
+    PrismaModule,
+    NumberingModule,
+    ProductUnitsModule,
+    StockModule,
+    JournalModule,
+  ],
   controllers: [PurchaseReturnsController],
   providers: [PurchaseReturnsService],
 })

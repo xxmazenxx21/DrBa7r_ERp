@@ -2045,3 +2045,58 @@ Authorization: Bearer {{ex4jetoken}}
 ### Unknown filter value -> 400 VALIDATION_FAILED, field sourceType
 GET {{baseUrl}}/journal-entries?sourceType=XX
 Authorization: Bearer {{ex4jetoken}}
+
+### =====================================================================
+### WEEK 4 - SAMPLES (task 4): the journal entry of every invoice / return
+### =====================================================================
+# Read-only (own login). Posting / cancelling a purchase or sales invoice or
+# return writes / reverses its entry (doc/week4/00-overview.txt "The journal
+# entry of every document"). The numbers in the comments are the ones after
+# W2-0 ... W3-22 on an empty database. Names start with ex4doc.
+
+### Login -> @ex4doctoken
+# @name ex4doclogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin123"
+}
+
+###
+@ex4doctoken = {{ex4doclogin.response.body.$.data.access_token}}
+
+### PI-2026-000001 -> 1 entry JE-2026-000001 POSTED, totalDebit 2039 (5 lines: 1104 Dr 1350, 1105 Dr 189, 2101 Cr 1539, 2101 Dr 500, 1101 Cr 500)
+# @name ex4docPI
+GET {{baseUrl}}/journal-entries?sourceType=PI&sourceCode=PI-2026-000001
+Authorization: Bearer {{ex4doctoken}}
+
+### Its lines (account, supplier, warehouse, debit, credit)
+GET {{baseUrl}}/journal-entries/{{ex4docPI.response.body.$.data.items[0].id}}
+Authorization: Bearer {{ex4doctoken}}
+
+### PR-2026-000001 (posted in W2-12, cancelled in W2-14) -> 2 entries: JE-2026-000003 = the reversal (isReversal true), JE-2026-000002 CANCELLED (307.80 with 5102 Cr 13.64)
+GET {{baseUrl}}/journal-entries?sourceType=PR&sourceCode=PR-2026-000001
+Authorization: Bearer {{ex4doctoken}}
+
+### SI-2026-000001 -> JE-2026-000004 POSTED, totalDebit 2015.61, 7 lines (no difference line)
+GET {{baseUrl}}/journal-entries?sourceType=SI&sourceCode=SI-2026-000001
+Authorization: Bearer {{ex4doctoken}}
+
+### SI-2026-000002 (W3-9 was refused for stock, then deleted) -> no entry (items [])
+GET {{baseUrl}}/journal-entries?sourceType=SI&sourceCode=SI-2026-000002
+Authorization: Bearer {{ex4doctoken}}
+
+### SR-2026-000001 -> JE-2026-000005 POSTED, totalDebit 323.12
+# @name ex4docSR
+GET {{baseUrl}}/journal-entries?sourceType=SR&sourceCode=SR-2026-000001
+Authorization: Bearer {{ex4doctoken}}
+
+### Every entry with a line for the customer صيدلية الشفاء (SI, SR ...)
+GET {{baseUrl}}/journal-entries?customerId={{w3customer.response.body.$.data.id}}
+Authorization: Bearer {{ex4doctoken}}
+
+### An automatic entry can't be cancelled here -> 400 BAD_REQUEST, field sourceType ("This is an automatic entry (SR SR-2026-000001): cancel the document itself")
+POST {{baseUrl}}/journal-entries/{{ex4docSR.response.body.$.data.items[0].id}}/cancel
+Authorization: Bearer {{ex4doctoken}}

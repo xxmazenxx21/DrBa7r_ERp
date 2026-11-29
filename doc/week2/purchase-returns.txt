@@ -258,6 +258,13 @@ PURCHASE RETURN APIs
                 average; the average does not change). SERVICE lines don't
                 touch stock. Linked: the quantity rule is checked again.
                 All or nothing.
+   Journal (since Week 4 Task 4): the same transaction also writes the
+                return's journal entry (قيد, POSTED, sourceType PR, sourceCode =
+                the return code, entryDate = the return date). If the entry can't
+                be written, nothing is posted. The response doesn't change; the
+                entry is read with GET /journal-entries?sourceType=PR&sourceCode=...
+                (the lines: doc/week4/00-overview.txt "The journal entry of every
+                document").
    Response (201): { "message": "Purchase return posted successfully", "data": { ...return object, "status": "POSTED" } }
    Errors:
    - 409 not DRAFT: { "statusCode": 409, "message": "This return is POSTED: only a DRAFT return can be posted", "error": "Conflict", "code": "INVALID_STATUS", "field": "status" }
@@ -275,6 +282,11 @@ PURCHASE RETURN APIs
                 back at the SAME cost it left with (a PURCHASE_RETURN_CANCEL
                 line in the item card). Its quantities count as returnable
                 again on the invoice.
+   Journal (since Week 4 Task 4): the same transaction also cancels the
+                return's entry: it becomes CANCELLED and a reversing entry (عكس
+                قيد, same date, debit <-> credit) is POSTED. A return posted
+                before Week 4 has no entry yet: nothing to reverse. The
+                response doesn't change.
    Response (201): { "message": "Purchase return cancelled successfully", "data": { ...return object, "status": "CANCELLED" } }
    Error (409): { "statusCode": 409, "message": "This return is DRAFT: only a POSTED return can be cancelled", "error": "Conflict", "code": "INVALID_STATUS", "field": "status" }
 

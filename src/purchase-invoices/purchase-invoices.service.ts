@@ -15,6 +15,7 @@ import {
 import { NumberingService } from '../numbering/numbering.service';
 import { ProductUnitsService } from '../product-units/product-units.service';
 import { StockService } from '../stock/stock.service';
+import { JournalService } from '../journal/journal.service';
 import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists, doesNotExist } from '../utils/exists/assert-exists';
@@ -161,6 +162,7 @@ export class PurchaseInvoicesService {
     private readonly numbering: NumberingService,
     private readonly productUnits: ProductUnitsService,
     private readonly stock: StockService,
+    private readonly journal: JournalService,
   ) {}
 
   // ------------------------------------------------------------ helpers
@@ -632,6 +634,7 @@ export class PurchaseInvoicesService {
    *      saved on the line, then StockService.stockIn (PURCHASE movement).
    *    Example: 1500 x (1 - 150/1500) x 1 / 120 = 11.25
    * Tax is not part of the stock cost.
+   * Last step: the journal entry (JournalService.recordDocument, Week 4).
    */
   async post(id: string, userId: string) {
     await this.prisma.$transaction(async (tx) => {
@@ -707,6 +710,8 @@ export class PurchaseInvoicesService {
           });
         });
       }
+      // Week 4: the entry, last step, same transaction (rule 3).
+      await this.journal.recordDocument(tx, 'PI', id, userId);
     });
     return ok('Purchase invoice posted successfully', await this.getDetail(id));
   }
@@ -722,6 +727,7 @@ export class PurchaseInvoicesService {
    * Refused (400) while a POSTED purchase return points to the invoice:
    * cancel the return first. (A return being posted locks the invoice row,
    * so the two can't happen at the same moment.)
+   * Last step: the entry is reversed (JournalService.reverseDocument, Week 4).
    */
   async cancel(id: string, userId: string) {
     await this.prisma.$transaction(async (tx) => {
@@ -785,6 +791,8 @@ export class PurchaseInvoicesService {
           }),
         );
       }
+      // Week 4: reverse the entry, last step, same transaction (rule 4).
+      await this.journal.reverseDocument(tx, 'PI', id, userId);
     });
     return ok(
       'Purchase invoice cancelled successfully',

@@ -120,7 +120,114 @@ Modules (task number = the order they are built in)
   accounts module: tree, flat list, cash list, add / rename / delete accounts,
   and PATCH /branch/:id cashAccountId; doc/week4/accounts.txt) and Task 3
   (JournalEntry + JournalLine, JournalService, the manual entry and the list
-  of all entries; doc/week4/journal-entries.txt).
+  of all entries; doc/week4/journal-entries.txt) and Task 4 (the automatic
+  entry of every purchase / sales invoice and return: see the next section).
+
+
+The journal entry of every document (القيد) - Task 4
+------------------------------------------------------
+Posting a purchase invoice (PI), purchase return (PR), sales invoice (SI) or
+sales return (SR) writes its entry; cancelling it reverses the entry. Both
+happen in the SAME transaction as the post / cancel, after the stock
+movements (rule 3): if the entry can't be written, nothing is posted /
+cancelled. The responses of post / cancel don't change.
+
+  post()    ends with  JournalService.recordDocument(tx, 'SI', id, userId)
+  cancel()  ends with  JournalService.reverseDocument(tx, 'SI', id, userId)
+            = the entry becomes CANCELLED + a reversing entry "عكس قيد JE-..."
+              (same date, debit <-> credit; rule 4, decision 11)
+
+The entry is POSTED, number JE-<year of the document date>-NNNNNN, and has:
+  entryDate   = the document date (invoiceDate / returnDate)
+  branchId    = the document's branch
+  sourceType  = PI / PR / SI / SR, sourceId = the document id,
+  sourceCode  = the document number (SI-2026-000001)
+  description = "<document> <number> - <supplier / customer name>", e.g.
+                "فاتورة بيع SI-2026-000001 - صيدلية الشفاء"
+Find it with GET /journal-entries?sourceType=SI&sourceCode=SI-2026-000001
+(the original and, after a cancel, its reversal).
+
+How the amounts are made (the code: src/journal/document-entries.ts):
+  - m2 = round to 2 decimals, half-up. Every amount of the document is
+    turned into the base currency: m2(amount x rate). rate = the invoice's
+    exchangeRate; a return uses its linked invoice's rate; a purchase return
+    without an invoice uses 1 (decision 15).
+  - Inventory and cost lines come ONLY from the document's stock movements
+    (the sum of movement.totalCost, already in the base currency; rule 7).
+    Nothing is recomputed.
+  - discountValue / subTotal: when subTotal = 0 the share is 0.
+  - A line with amount 0 is not written (no tax -> no tax line; a credit
+    invoice with nothing paid -> no paid lines).
+  - "the difference" (الفرق) = what the other lines need to balance -> ONE
+    line on 5102 فروق وتسويات المخزون: a debit when the credits are bigger, a
+    credit when the debits are bigger. So the entry always balances.
+  - "branch cash" = the cash box of the document's branch:
+    Branch.cashAccountId, else 1101 (decision 8).
+  - A document where every amount is 0 (free goods at price 0) has no entry.
+
+PI فاتورة الشراء
+  #  account                 side    amount (base currency)                          on the line   line description
+  1  1104 INVENTORY          debit   sum(totalCost) of its PURCHASE movements        warehouseId   فاتورة شراء PI-...
+  2  5201 GENERAL_EXPENSES   debit   m2(sum(lineTotal of the SERVICE lines)                        خدمات في فاتورة شراء
+                                        x (1 - discountValue / subTotal) x rate)
+  3  1105 VAT_INPUT          debit   m2(taxValue x rate)                                           ضريبة مشتريات
+  4  2101 SUPPLIERS          credit  m2(netTotal x rate)                             supplierId    فاتورة شراء PI-...
+  5  5102 INVENTORY_VARIANCE diff.   4 - (1 + 2 + 3), if != 0 (rounding)                           فرق تقريب
+  6  2101 SUPPLIERS          debit   m2(paidAmount x rate)                           supplierId    مدفوع مع الفاتورة
+  7  branch cash             credit  = 6                                                           مدفوع مع الفاتورة PI-...
+
+PR مرتجع الشراء
+  #  account                 side    amount (base currency)                          on the line   line description
+  1  2101 SUPPLIERS          debit   m2(netTotal x rate)                             supplierId    مرتجع شراء PR-...
+  2  1104 INVENTORY          credit  sum(-totalCost) of its PURCHASE_RETURN          warehouseId   مرتجع شراء PR-...
+                                     movements (the goods leave at the CURRENT average)
+  3  5201 GENERAL_EXPENSES   credit  the SERVICE lines, like the invoice (row 2)                   خدمات في مرتجع شراء
+  4  1105 VAT_INPUT          credit  m2(taxValue x rate)                                           ضريبة مشتريات مرتجعة
+  5  5102 INVENTORY_VARIANCE diff.   1 - (2 + 3 + 4) (purchase price vs average cost)              فرق تكلفة مرتجع الشراء
+  6  branch cash             debit   m2(refundAmount x rate)                                       مبلغ مسترد من المورد
+  7  2101 SUPPLIERS          credit  = 6                                             supplierId    مبلغ مسترد
+
+SI فاتورة البيع
+  #  account                 side    amount (base currency)                          on the line   line description
+  1  1103 CUSTOMERS          debit   m2(netTotal x rate)                             customerId    فاتورة بيع SI-...
+  2  4101 SALES              credit  m2((subTotal - discountValue) x rate)                         مبيعات SI-...
+  3  2102 VAT_OUTPUT         credit  m2(taxValue x rate)                                           ضريبة مبيعات
+  4  5102 INVENTORY_VARIANCE diff.   1 - (2 + 3), if != 0 (rounding)                               فرق تقريب
+  5  branch cash             debit   m2(paidAmount x rate)                                         مقبوض مع الفاتورة SI-...
+  6  1103 CUSTOMERS          credit  = 5                                             customerId    مدفوع مع الفاتورة
+  7  5101 COGS               debit   sum(-totalCost) of its SALE movements                         تكلفة مبيعات SI-...
+                                     (= the invoice's totalCost)
+  8  1104 INVENTORY          credit  = 7                                             warehouseId   تكلفة مبيعات SI-...
+
+SR مرتجع البيع
+  #  account                 side    amount (base currency)                          on the line   line description
+  1  4102 SALES_RETURNS      debit   m2((subTotal - discountValue) x rate)                         مرتجع بيع SR-...
+  2  2102 VAT_OUTPUT         debit   m2(taxValue x rate)                                           ضريبة مبيعات مرتجعة
+  3  1103 CUSTOMERS          credit  m2(netTotal x rate)                             customerId    مرتجع بيع SR-...
+  4  5102 INVENTORY_VARIANCE diff.   3 - (1 + 2), if != 0 (rounding)                               فرق تقريب
+  5  1103 CUSTOMERS          debit   m2(refundAmount x rate)                         customerId    مبلغ مردود للعميل
+  6  branch cash             credit  = 5                                                           مبلغ مردود SR-...
+  7  1104 INVENTORY          debit   sum(totalCost) of its SALE_RETURN movements     warehouseId   بضاعة راجعة SR-...
+  8  5101 COGS               credit  = 7                                                           بضاعة راجعة SR-...
+
+The story's numbers (checked on an empty database after W2-0 ... W3-22):
+  PI-2026-000001  JE-2026-000001  total 2,039.00, 5 lines: 1104 Dr 1,350 ·
+                  1105 Dr 189 · 2101 Cr 1,539 · 2101 Dr 500 · 1101 Cr 500
+                  (no service line and no difference: their amount is 0)
+  PR-2026-000001  JE-2026-000002  total 307.80: 2101 Dr 307.80 · 1104 Cr
+                  256.36 · 1105 Cr 37.80 · 5102 Cr 13.64. W2-14 cancels the
+                  return -> JE-2026-000002 CANCELLED + JE-2026-000003 "عكس قيد
+                  JE-2026-000002" (2026-11-25, the same date)
+  SI-2026-000001  JE-2026-000004  total 2,015.61, 7 lines: 1103 Dr 974.70 ·
+                  4101 Cr 855 · 2102 Cr 119.70 · 1101 Dr 400 · 1103 Cr 400 ·
+                  5101 Dr 640.91 · 1104 Cr 640.91 (no difference line)
+  SR-2026-000001  JE-2026-000005  total 323.12: 4102 Dr 171 · 2102 Dr 23.94 ·
+                  1103 Cr 194.94 · 1104 Dr 128.18 · 5101 Cr 128.18
+  SI-2026-000002 (W3-9, refused for stock) has no entry.
+  SELECT SUM(debit) - SUM(credit) FROM "JournalLine" = 0.
+
+Documents posted BEFORE Task 4 have no entry: cancelling one reverses nothing
+(the retroactive backfill of Task 6 writes their entries).
 
 
 New enum values

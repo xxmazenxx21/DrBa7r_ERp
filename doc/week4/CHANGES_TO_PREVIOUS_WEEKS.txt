@@ -20,7 +20,7 @@ One section per task. Each entry says:
 
 Every Week 4 task updates this file in the same commit.
 
-Last update: Week 4 Task 3 (commit "week4 task 3: journal entries - JournalService + manual entries").
+Last update: Week 4 Task 4 (commit "week4 task 4: automatic entries - purchase/sales invoices and returns").
 
 
 =====================================================================
@@ -215,3 +215,70 @@ updated for it.
 Not changed by Task 3: no old module's code, DTO or response, no doc of
 doc/week1 ... doc/week3. The Week 2 / Week 3 big tests are untouched and still
 green (Maadi 145 / Nasr City 24).
+
+
+=====================================================================
+Task 4 - automatic entries: purchase / sales invoices and returns  (commit "week4 task 4: automatic entries - purchase/sales invoices and returns")
+=====================================================================
+
+4.1 File / module : src/purchase-invoices/purchase-invoices.service.ts + .module.ts,
+                    src/purchase-returns/purchase-returns.service.ts + .module.ts
+    Week          : Week 2 (purchase invoices, purchase returns)
+    Change        : BEFORE: post() / cancel() wrote the stock movements only.
+                    AFTER:  the LAST step inside the same $transaction is
+                    JournalService.recordDocument(tx, 'PI' | 'PR', id, userId)
+                    in post() and reverseDocument(...) in cancel(). Both
+                    modules import JournalModule (the service gets
+                    JournalService). A journal error rolls back the whole post
+                    / cancel. Requests, responses, status codes and the stock
+                    effect are unchanged.
+    Why           : Task 4 (rule 3: the automatic entry is made inside the
+                    post / cancel transaction, after the stock movements).
+    Frontend      : no change needed (same request and response): see PART 0
+                    entry 0.2.
+
+4.2 File / module : src/sales-invoices/sales-invoices.service.ts + .module.ts,
+                    src/sales-returns/sales-returns.service.ts + .module.ts
+    Week          : Week 3 (sales invoices, sales returns)
+    Change        : the same as 4.1 with 'SI' / 'SR': post() ends with
+                    recordDocument, cancel() ends with reverseDocument, in the
+                    same transaction; both modules import JournalModule.
+                    Responses unchanged (totalCost, grossProfit ... as before).
+    Why           : Task 4.
+    Frontend      : see PART 0 entry 0.2.
+
+4.3 File / module : doc/week2/purchase-invoices.txt, doc/week2/purchase-returns.txt,
+                    doc/week3/sales-invoices.txt, doc/week3/sales-returns.txt
+    Week          : Week 2 / Week 3
+    Change        : BEFORE: "6) Post" and "7) Cancel" described the stock only.
+                    AFTER:  each has a "Journal (since Week 4 Task 4)" note:
+                    post writes the entry (sourceType, sourceCode, entryDate,
+                    GET /journal-entries?sourceType=..&sourceCode=..), cancel
+                    reverses it; nothing posted if the entry fails; response
+                    unchanged. Nothing else in these files changed.
+    Why           : the docs must describe the real behavior (see 4.1, 4.2).
+    Frontend      : see PART 0 entry 0.2.
+
+4.4 File / module : CLAUDE.md
+    Week          : all weeks (project file)
+    Change        : - Feature modules list: purchase-invoices, purchase-returns,
+                      sales-invoices, sales-returns import JournalModule.
+                    - Conventions / Journal: new rule "Document entries":
+                      post / cancel end with recordDocument / reverseDocument
+                      in the same transaction; document-entries.ts builders.
+                    - Week 4 progress: Task 4 done (+ the story's entry
+                      numbers), requests.http layout + "WEEK 4 - SAMPLES (task 4)",
+                      the big tests now also write JE-2026-000001 ... 000005.
+    Why           : keep CLAUDE.md true.
+    Frontend      : no.
+
+Not changed by Task 4: no DTO, no response shape, no Prisma model or
+migration, no route. requests.http: only a new read-only section "WEEK 4 -
+SAMPLES (task 4)" appended at the end; the Week 2 / Week 3 big tests are
+untouched and still green on an empty database (W2-16: 218 @ 10.6818; W3-21:
+Maadi 145 @ 10.6818; W3-22: Nasr City 24). Their documents now also write the
+journal entries JE-2026-000001 ... 000005 (all balanced).
+Not logged here (Week 4 things): src/journal/document-entries.ts (new),
+JournalService.recordDocument / reverseDocument, doc/week4/00-overview.txt
+(new section "The journal entry of every document"), doc/week4/journal-entries.txt
+(the sourceTypes that exist since Task 4), FRONTEND PART 4.

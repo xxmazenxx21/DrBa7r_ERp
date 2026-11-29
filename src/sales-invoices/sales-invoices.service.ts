@@ -15,6 +15,7 @@ import {
 import { NumberingService } from '../numbering/numbering.service';
 import { ProductUnitsService } from '../product-units/product-units.service';
 import { StockService } from '../stock/stock.service';
+import { JournalService } from '../journal/journal.service';
 import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists, doesNotExist } from '../utils/exists/assert-exists';
@@ -178,6 +179,7 @@ export class SalesInvoicesService {
     private readonly numbering: NumberingService,
     private readonly productUnits: ProductUnitsService,
     private readonly stock: StockService,
+    private readonly journal: JournalService,
   ) {}
 
   // ------------------------------------------------------------ helpers
@@ -606,6 +608,7 @@ export class SalesInvoicesService {
    *      stockUnitCost = movement.unitCost
    *      lineCost      = -movement.totalCost (the movement is negative)
    *    and the header totalCost = the sum of lineCost.
+   * Last step: the journal entry (JournalService.recordDocument, Week 4).
    */
   async post(id: string, userId: string) {
     await this.prisma.$transaction(async (tx) => {
@@ -665,6 +668,8 @@ export class SalesInvoicesService {
         });
       }
       await tx.salesInvoice.update({ where: { id }, data: { totalCost } });
+      // Week 4: the entry, last step, same transaction (rule 3).
+      await this.journal.recordDocument(tx, 'SI', id, userId);
     });
     return ok('Sales invoice posted successfully', await this.getDetail(id));
   }
@@ -680,6 +685,7 @@ export class SalesInvoicesService {
    * Nothing else changes (totals, totalCost, line costs stay as they were).
    * Refused (400, field status) while a POSTED sales return points to the
    * invoice: cancel the return first.
+   * Last step: the entry is reversed (JournalService.reverseDocument, Week 4).
    */
   async cancel(id: string, userId: string) {
     await this.prisma.$transaction(async (tx) => {
@@ -743,6 +749,8 @@ export class SalesInvoicesService {
           }),
         );
       }
+      // Week 4: reverse the entry, last step, same transaction (rule 4).
+      await this.journal.reverseDocument(tx, 'SI', id, userId);
     });
     return ok('Sales invoice cancelled successfully', await this.getDetail(id));
   }

@@ -316,6 +316,13 @@ SALES INVOICE APIs
                 cost (stockUnitCost, lineCost, header totalCost). SERVICE lines
                 don't move stock (cost 0). All or nothing: if one line fails,
                 nothing is posted. Pressing it twice can't post twice.
+   Journal (since Week 4 Task 4): the same transaction also writes the
+                invoice's journal entry (قيد, POSTED, sourceType SI, sourceCode =
+                the invoice code, entryDate = the invoice date). If the entry can't
+                be written, nothing is posted. The response doesn't change; the
+                entry is read with GET /journal-entries?sourceType=SI&sourceCode=...
+                (the lines: doc/week4/00-overview.txt "The journal entry of every
+                document").
    Response (201): { "message": "Sales invoice posted successfully", "data": { ...invoice object, "status": "POSTED", "totalCost": "640.91", "grossProfit": "214.09" } }
 
    Effect on the item card (GET /stock-movements/item-card), brush in Maadi:
@@ -341,6 +348,11 @@ SALES INVOICE APIs
                 back at the SAME cost it left with (the SALE movement's
                 unitCost), NOT at today's average. Nothing else changes
                 (totals, totalCost, line costs and grossProfit stay).
+   Journal (since Week 4 Task 4): the same transaction also cancels the
+                invoice's entry: it becomes CANCELLED and a reversing entry (عكس
+                قيد, same date, debit <-> credit) is POSTED. A invoice posted
+                before Week 4 has no entry yet: nothing to reverse. The
+                response doesn't change.
    Response (201): { "message": "Sales invoice cancelled successfully", "data": { ...invoice object, "status": "CANCELLED" } }
 
    Effect on the item card, brush in Maadi:

@@ -280,6 +280,13 @@ PURCHASE INVOICE APIs
                 card, sourceCode = the invoice code). All or nothing: if one
                 line fails, nothing is posted. Pressing it twice can't post
                 twice (the second gets 409).
+   Journal (since Week 4 Task 4): the same transaction also writes the
+                invoice's journal entry (قيد, POSTED, sourceType PI, sourceCode =
+                the invoice code, entryDate = the invoice date). If the entry can't
+                be written, nothing is posted. The response doesn't change; the
+                entry is read with GET /journal-entries?sourceType=PI&sourceCode=...
+                (the lines: doc/week4/00-overview.txt "The journal entry of every
+                document").
    Response (201): { "message": "Purchase invoice posted successfully", "data": { ...invoice object, "status": "POSTED" } }
    Errors:
    - 409 not DRAFT
@@ -298,6 +305,11 @@ PURCHASE INVOICE APIs
                 average cost does not change. Nothing else changes (totals
                 stay). If some of the goods were already used, the whole
                 cancel is refused and NOTHING changes.
+   Journal (since Week 4 Task 4): the same transaction also cancels the
+                invoice's entry: it becomes CANCELLED and a reversing entry (عكس
+                قيد, same date, debit <-> credit) is POSTED. A invoice posted
+                before Week 4 has no entry yet: nothing to reverse. The
+                response doesn't change.
    Response (201): { "message": "Purchase invoice cancelled successfully", "data": { ...invoice object, "status": "CANCELLED" } }
    Errors:
    - 409 not POSTED

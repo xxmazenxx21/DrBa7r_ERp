@@ -291,6 +291,13 @@ SALES RETURN APIs
                 warehouse at the line's stockUnitCost (the cost they left
                 with) and saves lineCost; the header gets totalCost. Pressing
                 it twice can't post twice.
+   Journal (since Week 4 Task 4): the same transaction also writes the
+                return's journal entry (قيد, POSTED, sourceType SR, sourceCode =
+                the return code, entryDate = the return date). If the entry can't
+                be written, nothing is posted. The response doesn't change; the
+                entry is read with GET /journal-entries?sourceType=SR&sourceCode=...
+                (the lines: doc/week4/00-overview.txt "The journal entry of every
+                document").
    Response (201): { "message": "Sales return posted successfully", "data": { ...return object, "status": "POSTED", "totalCost": "128.18" } }
 
    Effect on the item card (GET /stock-movements/item-card), brush in Maadi:
@@ -317,6 +324,11 @@ SALES RETURN APIs
                 changes (totals, lineCost, totalCost stay). After this the
                 invoice can be cancelled again, and the quantity can be
                 returned again.
+   Journal (since Week 4 Task 4): the same transaction also cancels the
+                return's entry: it becomes CANCELLED and a reversing entry (عكس
+                قيد, same date, debit <-> credit) is POSTED. A return posted
+                before Week 4 has no entry yet: nothing to reverse. The
+                response doesn't change.
    Response (201): { "message": "Sales return cancelled successfully", "data": { ...return object, "status": "CANCELLED" } }
 
    Effect on the item card, brush in Maadi:
