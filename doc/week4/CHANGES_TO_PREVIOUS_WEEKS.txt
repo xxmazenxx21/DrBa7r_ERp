@@ -20,7 +20,7 @@ One section per task. Each entry says:
 
 Every Week 4 task updates this file in the same commit.
 
-Last update: Week 4 Task 2 (commit "week4 task 2: accounts - chart of accounts").
+Last update: Week 4 Task 3 (commit "week4 task 3: journal entries - JournalService + manual entries").
 
 
 =====================================================================
@@ -163,3 +163,55 @@ Not changed by Task 2: no other old module, DTO or response, no Prisma model
 or migration, no doc of doc/week2 or doc/week3. requests.http: only a new
 section "WEEK 4 - SAMPLES (task 2)" appended at the end; the Week 2 / Week 3
 big tests are untouched and still green (Maadi 145 / Nasr City 24).
+
+
+=====================================================================
+Task 3 - journal entries: JournalService + manual entries  (commit "week4 task 3: journal entries - JournalService + manual entries")
+=====================================================================
+
+3.1 File / module : prisma/models/branch.prisma, customer.prisma, supplier.prisma,
+                    inventory.prisma, user.prisma  (+ migration journal_entries)
+    Week          : Week 1 (Branch, Customer, Supplier, Inventory = warehouse, User)
+    Change        : BEFORE: no link to journal entries.
+                    AFTER:  back-relation fields only (no column, no data change):
+                    Branch.journalEntries / journalLines, Customer.journalLines,
+                    Supplier.journalLines, Inventory.journalLines, and on User
+                    createdJournalEntries / modifiedJournalEntries /
+                    postedJournalEntries / cancelledJournalEntries. The
+                    migration only CREATEs the enum JournalSource, the tables
+                    JournalEntry / JournalLine, their indexes and their foreign
+                    keys TO these tables (nothing dropped or altered on them).
+    Why           : JournalEntry.branchId, JournalLine.customerId / supplierId /
+                    warehouseId / branchId and the user columns of the entry.
+    Frontend      : no (no response of these modules changes).
+
+3.2 File / module : src/app.module.ts
+    Week          : all weeks (project file)
+    Change        : BEFORE: no JournalModule. AFTER: JournalModule imported
+                    (routes /journal-entries ...). Nothing else changed.
+    Why           : register the new module.
+    Frontend      : no (new endpoints only).
+
+3.3 File / module : CLAUDE.md
+    Week          : all weeks (project file)
+    Change        : - Feature modules list: + journal (routes, JournalService
+                      API, the manual entry); accounts: hasEntries is real, the
+                      isCash rule for system accounts.
+                    - Database: models line + JournalEntry, JournalLine; enums
+                      line + JournalSource.
+                    - Conventions: new rule "JournalService - THE ONLY code
+                      that writes JournalEntry / JournalLine" (like the
+                      StockService rule).
+                    - Week 4 progress: Task 3 done.
+    Why           : keep CLAUDE.md true.
+    Frontend      : no.
+
+Not logged here (Week 4 things, not an earlier week): the accounts module
+(Task 2) - hasEntries() now counts JournalLine rows (any status; lines of a
+deleted draft don't count) and PATCH /accounts/:id refuses an isCash change on
+a system account (400 BAD_REQUEST field isCash "isCash can't change on a system
+account"); doc/week4/accounts.txt and the Task 2 samples of requests.http were
+updated for it.
+Not changed by Task 3: no old module's code, DTO or response, no doc of
+doc/week1 ... doc/week3. The Week 2 / Week 3 big tests are untouched and still
+green (Maadi 145 / Nasr City 24).

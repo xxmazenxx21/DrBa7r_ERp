@@ -195,7 +195,7 @@ ACCOUNT APIs
    (GET /accounts/acc-1102 then shows isGroup true and children [110201].)
    Errors:
    - 400 the parent is a system account (1101, 1103 ...) or a leaf that already
-     has journal entries (from Task 3)
+     has journal lines (any status; the lines of a deleted draft don't count)
      { "statusCode": 400, "message": "An account can't be added under an account that has journal entries or under a system account", "error": "Bad Request", "code": "BAD_REQUEST", "field": "parentId" }
    - 400 the parent is the cash box of a branch (Branch.cashAccountId, or the
      main cash box 1101): it must stay a leaf
@@ -216,15 +216,18 @@ ACCOUNT APIs
                 parent and the type never change (an account never moves):
                 sending parentId / code / type -> 400 "property X should not
                 exist". null on name or isCash -> 400 (VALIDATION_FAILED).
-                System accounts can be renamed.
+                System accounts can be renamed (but their isCash never
+                changes).
    Request Example: { "name": "بنك مصر - فرع المعادي" }
    Response (200): { "message": "Account updated successfully", "data": { ...account object } }
    Errors:
+   - 400 changing isCash on a SYSTEM account (1101, 1103 ...; renaming it is
+     fine). Sending the value it already has is accepted.
+     { "statusCode": 400, "message": "isCash can't change on a system account", "error": "Bad Request", "code": "BAD_REQUEST", "field": "isCash" }
    - 400 changing isCash on a GROUP (sending the value it already has is
      accepted and changes nothing)
      { "statusCode": 400, "message": "isCash can only be changed on a leaf account (not on a group)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "isCash" }
-   - 400 isCash false on a branch's cash box (or on 1101 الخزنة الرئيسية, the
-     cash box of every branch without its own)
+   - 400 isCash false on a branch's cash box
      { "statusCode": 400, "message": "This account is the cash box of a branch; change the branch's cash box first", "error": "Bad Request", "code": "BAD_REQUEST", "field": "isCash" }
    - 404 missing or deleted (same body as 4)
 
@@ -239,7 +242,8 @@ ACCOUNT APIs
      { "statusCode": 400, "message": "A system account can't be deleted", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
    - it has active sub-accounts (delete them first)
      { "statusCode": 400, "message": "This account has 2 sub-account(s) and can't be deleted", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
-   - it has journal entries (from Task 3)
+   - it has journal lines (any status: DRAFT, POSTED, CANCELLED; the lines of
+     a deleted manual draft don't count)
      { "statusCode": 400, "message": "This account has journal entries and can't be deleted", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
    - it is the cash box of a branch (change the branch's cashAccountId first)
      { "statusCode": 400, "message": "This account is the cash box of 1 branch(es) and can't be deleted", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
@@ -276,6 +280,7 @@ Suggested Arabic messages
   DOES_NOT_EXIST + parentId                      الحساب الرئيسي غير موجود أو محذوف
   VALIDATION_FAILED + parentId                   اختر الحساب الرئيسي
   VALIDATION_FAILED + name                       اسم الحساب مطلوب (150 حرف بحد أقصى)
+  BAD_REQUEST + isCash (system account)          لا يمكن تعديل "خزنة / بنك" على حساب نظام
   BAD_REQUEST + isCash (group)                   لا يمكن تعديل "خزنة / بنك" على حساب رئيسي
   BAD_REQUEST + isCash (branch cash box)         هذا الحساب خزنة فرع؛ غيّر خزنة الفرع أولاً
   BAD_REQUEST + id (system account)              لا يمكن حذف حساب نظام

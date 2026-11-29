@@ -4,13 +4,14 @@ FRONTEND - READ THIS FIRST (Week 4 backend changes: accounting / الحسابا�
 >>> This file is updated with every Week 4 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 4 Task 2 (the accounts screen: GET / POST / PATCH / DELETE
-/accounts, and PATCH /branch/:id takes cashAccountId).
-Previous: Task 1 (the accounts table with the default chart, new enum values,
-2 new error codes).
+Last update: Week 4 Task 3 (journal entries: the manual entry screen, the
+list of all entries, UNBALANCED_ENTRY is now returned; accounts: isCash can't
+change on a system account).
+Previous: Task 2 (the accounts screen + the branch's cash box), Task 1 (the
+accounts table with the default chart, new enum values, 2 new error codes).
 Changes to screens you already built (Week 1 / 2 / 3): PART 0 - check it first.
 New enum values: PART 1. Accounts (the chart, the 7 endpoints, the branch's
-cash box): PART 2. New error codes: PART 3.
+cash box): PART 2. Journal entries (القيود) + the new error codes: PART 3.
 The Week 3 file (doc/FRONTEND_WEEK3_READ_FIRST.txt) is still valid for the
 Week 3 screens.
 
@@ -105,8 +106,13 @@ What the screen must know:
   - Hide "add child" on system accounts (systemKey not null) and "delete" on
     system accounts: the server refuses both (400). Also refused: adding
     under / deleting / un-cashing a branch's cash box, deleting an account
-    with sub-accounts (or, from Task 3, with entries).
-  - isCash (خزنة / بنك) can only be changed on a leaf.
+    with sub-accounts or with journal entries.
+  - isCash (خزنة / بنك) can only be changed on a leaf, and never on a system
+    account (Task 3: 400 BAD_REQUEST field isCash "isCash can't change on a
+    system account"; hide the checkbox when systemKey is not null). Renaming
+    a system account is allowed.
+  - Since Task 3 "has entries" is real: an account with journal lines (any
+    status, except deleted drafts) can't be deleted or get a child.
   Example: POST { "name": "بنك مصر", "parentId": "acc-1102", "isCash": true }
     -> code "110201", type "ASSET"; 1102 البنك becomes a group and leaves
     the cash list; a second bank -> 110202.
@@ -169,18 +175,79 @@ Arabic labels for the keys of the accounts screen:
 
 
 =====================================================================
-PART 3 - NEW ERROR CODES
+PART 3 - JOURNAL ENTRIES (القيود) + THE NEW ERROR CODES
 =====================================================================
+Full details (every body, response and error): doc/week4/journal-entries.txt.
+Samples: requests.http "WEEK 4 - SAMPLES (task 3)".
+
+Two kinds of entries, one list:
+  - AUTOMATIC (قيد آلي): made by the server when a document is posted /
+    cancelled (from Task 4). Read-only here; edit / delete / post / cancel
+    -> 400 BAD_REQUEST field sourceType ("cancel the document itself").
+  - MANUAL (قيد يدوي, sourceType MANUAL): this screen.
+    DRAFT (مسودة) -> POSTED (مُرحّل) -> CANCELLED (ملغي).
+
+  GET    /journal-entries            paginated; filters dateFrom, dateTo,
+                                     sourceType, sourceCode, accountId,
+                                     customerId, supplierId, status, search;
+                                     items have _count.lines, no lines
+  GET    /journal-entries/:id        header + lines (account, customer,
+                                     supplier, warehouse) + reversalOf / reversedBy
+  POST   /journal-entries            { entryDate, description, branchId?,
+                                       lines: [{ accountId, debit?, credit?,
+                                       customerId?, supplierId?, description? }] }
+                                     -> DRAFT, number JE-2026-000001
+  PATCH  /journal-entries/:id        MANUAL DRAFT; "lines" REPLACES all lines
+  DELETE /journal-entries/:id        MANUAL DRAFT (soft)
+  POST   /journal-entries/:id/post   MANUAL DRAFT -> POSTED
+  POST   /journal-entries/:id/cancel MANUAL POSTED -> CANCELLED + a reversing
+                                     entry (same date, debit <-> credit)
+
+The rules the screen must follow (the server checks them all, also when a
+DRAFT is SAVED: an unbalanced draft is not saved):
+  - every line: a debit OR a credit (> 0, max 2 decimals); lines with no
+    amount are dropped; at least 2 lines left
+  - total debit = total credit
+  - only LEAF accounts (GET /accounts?flat=true&leafOnly=true), never 1104
+    المخزون in a manual entry
+  - 1103 العملاء needs customerId, 2101 الموردين needs supplierId; no
+    customer / supplier on any other account
+  - Buttons: Edit / Delete / Post only for MANUAL + DRAFT; Cancel only for
+    MANUAL + POSTED + isReversal false (a reversing entry can't be
+    cancelled: 400 field isReversal).
+  Example: the capital, 2026-11-01: 1101 debit 10,000 / 3101 credit 10,000
+    -> JE-2026-000001 DRAFT -> post -> POSTED -> cancel -> CANCELLED, and
+    JE-2026-000003 "عكس قيد JE-2026-000001" (POSTED, 2026-11-01, 1101 credit
+    10,000 / 3101 debit 10,000).
+
+New enum JournalSource (sourceType, نوع المصدر) - labels:
+  PI فاتورة مشتريات · PR مرتجع مشتريات · SI فاتورة مبيعات · SR مرتجع مبيعات ·
+  ST تحويل مخزني · SC جرد · RV سند قبض · PV سند صرف · MANUAL قيد يدوي ·
+  OPENING_STOCK رصيد افتتاحي لصنف · STOCK_ADJUSTMENT تسوية مخزن يدوي ·
+  CUSTOMER_OPENING رصيد افتتاحي لعميل · SUPPLIER_OPENING رصيد افتتاحي لمورد
+
+Arabic labels for the keys: code = رقم القيد, entryDate = تاريخ القيد,
+description = البيان, status = الحالة, sourceType = نوع المصدر, sourceCode =
+رقم المستند, isReversal = قيد عكسي, reversalOf = عكس قيد رقم, totalDebit =
+إجمالي المدين, totalCredit = إجمالي الدائن, lines = السطور, debit = مدين,
+credit = دائن, accountId = الحساب, customerId = العميل, supplierId = المورد,
+warehouseId = المخزن, description (line) = بيان السطر.
+
+New error codes
+---------------
 Same error shape as always: { statusCode, message, error, code, field }.
 Translate with "code" (+ "field").
 
   UNBALANCED_ENTRY       400  a journal entry is not balanced (fewer than 2
-                              lines, a line that is not a debit OR a credit,
-                              or total debit != total credit). Nothing saved.
+                              lines with an amount, a line that is a debit AND
+                              a credit, or total debit != total credit).
+                              Nothing saved. Returned since Task 3, e.g.
+      { "statusCode": 400, "message": "The entry is not balanced: total debit 10000.00 != total credit 9000.00", "error": "Bad Request", "code": "UNBALANCED_ENTRY", "field": "lines" }
       Arabic: القيد غير متوازن: مجموع المدين لا يساوي مجموع الدائن
   CREDIT_LIMIT_EXCEEDED  400  posting a sales invoice with a remaining amount
                               would take the customer over its creditLimit.
       Arabic: تجاوز الحد الائتماني للعميل
+      No endpoint returns it yet (Task 8 will, with the exact body).
 
-No endpoint returns them yet: the journal entries (Task 3) and the credit
-limit check (Task 8) will, with the exact bodies in their module files.
+All suggested Arabic messages of the journal screen: the end of
+doc/week4/journal-entries.txt.

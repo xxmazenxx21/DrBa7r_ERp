@@ -1,0 +1,84 @@
+// Week 4: journal entries (قيود اليومية). Only JournalService writes these two
+// tables. An entry is a header + at least 2 lines; every line is a debit OR a
+// credit, and total debit = total credit (else 400 UNBALANCED_ENTRY).
+
+// نوع مصدر القيد
+enum JournalSource {
+  PI // فاتورة مشتريات
+  PR // مرتجع مشتريات
+  SI // فاتورة مبيعات
+  SR // مرتجع مبيعات
+  ST // تحويل مخزني
+  SC // جرد
+  RV // سند قبض
+  PV // سند صرف
+  MANUAL // قيد يدوي
+  OPENING_STOCK // رصيد افتتاحي لصنف (POST product-inventory)
+  STOCK_ADJUSTMENT // تسوية مخزن يدوي (PATCH / DELETE product-inventory)
+  CUSTOMER_OPENING // رصيد افتتاحي لعميل
+  SUPPLIER_OPENING // رصيد افتتاحي لمورد
+}
+
+// الرأس
+model JournalEntry {
+  id              String         @id @default(cuid())
+  code            String         @unique // رقم القيد: JE-2026-000001 (NumberingService, entryDate)
+  entryDate       DateTime       @db.Date // تاريخ القيد (= the document date)
+  description     String         @db.VarChar(500) // البيان
+  status          DocumentStatus @default(DRAFT) // الحالة. Automatic entries are created POSTED
+  sourceType      JournalSource // نوع المصدر
+  sourceId        String? // document / movement / customer / supplier id
+  sourceCode      String? // رقم المستند: SI-2026-000001
+  sourceKey       String?        @unique // "SI:<id>" / "SI:<id>:REVERSAL": one entry per source (idempotent)
+  isReversal      Boolean        @default(false) // قيد عكسي؟
+  reversalOfId    String?        @unique // عكس قيد رقم (one reversal per entry)
+  reversalOf      JournalEntry?  @relation("Reversal", fields: [reversalOfId], references: [id])
+  reversedBy      JournalEntry?  @relation("Reversal")
+  branchId        String? // الفرع
+  branch          Branch?        @relation(fields: [branchId], references: [id])
+  totalDebit      Decimal        @default(0) @db.Decimal(18, 2) // إجمالي المدين
+  totalCredit     Decimal        @default(0) @db.Decimal(18, 2) // إجمالي الدائن (always = totalDebit)
+  postedDate      DateTime? // تاريخ الترحيل
+  postedBy        String? // رحّله
+  postedByUser    User?          @relation("PostedJournalEntries", fields: [postedBy], references: [id])
+  cancelledDate   DateTime? // تاريخ الإلغاء
+  cancelledBy     String? // ألغاه
+  cancelledByUser User?          @relation("CancelledJournalEntries", fields: [cancelledBy], references: [id])
+  createdBy       String // أنشأه (from the token)
+  createdByUser   User           @relation("CreatedJournalEntries", fields: [createdBy], references: [id])
+  createdDate     DateTime       @default(now()) // تاريخ الإنشاء
+  modifiedBy      String? // عدّله
+  modifiedByUser  User?          @relation("ModifiedJournalEntries", fields: [modifiedBy], references: [id])
+  modifiedDate    DateTime?      @updatedAt // تاريخ التعديل
+  deletedAt       DateTime? // تاريخ المسح: only a MANUAL DRAFT can be deleted
+  lines           JournalLine[]
+
+  @@index([entryDate])
+  @@index([sourceType, sourceId])
+}
+
+// السطور (no deletedAt: a DRAFT's lines are replaced on edit; posted lines never change)
+model JournalLine {
+  id             String       @id @default(cuid())
+  journalEntryId String
+  journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  lineNo         Int // ترتيب السطر (1, 2, 3 ...)
+  accountId      String // الحساب (an active LEAF account)
+  account        Account      @relation(fields: [accountId], references: [id])
+  debit          Decimal      @default(0) @db.Decimal(18, 2) // مدين
+  credit         Decimal      @default(0) @db.Decimal(18, 2) // دائن (exactly one of the two > 0)
+  customerId     String? // العميل (required on CUSTOMERS, else null)
+  customer       Customer?    @relation(fields: [customerId], references: [id])
+  supplierId     String? // المورد (required on SUPPLIERS, else null)
+  supplier       Supplier?    @relation(fields: [supplierId], references: [id])
+  warehouseId    String? // المخزن (required on INVENTORY, else null)
+  warehouse      Inventory?   @relation(fields: [warehouseId], references: [id])
+  branchId       String? // الفرع
+  branch         Branch?      @relation(fields: [branchId], references: [id])
+  description    String?      @db.VarChar(250) // بيان السطر
+
+  @@index([journalEntryId])
+  @@index([accountId])
+  @@index([customerId])
+  @@index([supplierId])
+}

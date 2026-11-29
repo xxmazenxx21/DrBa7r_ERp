@@ -1666,7 +1666,7 @@ Authorization: Bearer {{ex4token}}
   "parentId": "acc-51"
 }
 
-### The main cash box must stay cash -> 400 BAD_REQUEST, field isCash
+### isCash can't change on a system account (1101) -> 400 BAD_REQUEST, field isCash (Task 3)
 PATCH {{baseUrl}}/accounts/acc-1101
 Content-Type: application/json
 Authorization: Bearer {{ex4token}}
@@ -1814,3 +1814,234 @@ Authorization: Bearer {{ex4token}}
 ### The flat list -> 25 accounts again
 GET {{baseUrl}}/accounts?flat=true
 Authorization: Bearer {{ex4token}}
+
+### =====================================================================
+### WEEK 4 - SAMPLES (task 3): journal entries (القيود) and the manual entry
+### =====================================================================
+# Self-contained (own login). The numbers in the comments (JE-2026-000001 ...)
+# are the ones of a database with no journal entry yet; otherwise they are
+# the next free ones. The capital entry is posted and then cancelled, so every
+# balance is back to 0 at the end (original + its reversal). Names start with
+# ex4je.
+
+### Login -> @ex4jetoken
+# @name ex4jelogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin123"
+}
+
+###
+@ex4jetoken = {{ex4jelogin.response.body.$.data.access_token}}
+
+### Capital 10,000 on 2026-11-01: cash 1101 debit / capital 3101 credit -> 201, JE-2026-000001 DRAFT, sourceType MANUAL
+# @name ex4jeCapital
+POST {{baseUrl}}/journal-entries
+Content-Type: application/json
+Authorization: Bearer {{ex4jetoken}}
+
+{
+  "entryDate": "2026-11-01",
+  "description": "رأس المال",
+  "lines": [
+    { "accountId": "acc-1101", "debit": 10000, "description": "إيداع رأس المال في الخزنة" },
+    { "accountId": "acc-3101", "credit": 10000 }
+  ]
+}
+
+### Unbalanced (debit 10,000 / credit 9,000) -> 400 UNBALANCED_ENTRY, field lines (nothing saved)
+POST {{baseUrl}}/journal-entries
+Content-Type: application/json
+Authorization: Bearer {{ex4jetoken}}
+
+{
+  "entryDate": "2026-11-01",
+  "description": "قيد غير متوازن",
+  "lines": [
+    { "accountId": "acc-1101", "debit": 10000 },
+    { "accountId": "acc-3101", "credit": 9000 }
+  ]
+}
+
+### A line on 1104 المخزون -> 400 BAD_REQUEST, field lines.0.accountId (the stock changes only through stock documents)
+POST {{baseUrl}}/journal-entries
+Content-Type: application/json
+Authorization: Bearer {{ex4jetoken}}
+
+{
+  "entryDate": "2026-11-01",
+  "description": "بضاعة",
+  "lines": [
+    { "accountId": "acc-1104", "debit": 500 },
+    { "accountId": "acc-3101", "credit": 500 }
+  ]
+}
+
+### One line only -> 400 UNBALANCED_ENTRY, field lines
+POST {{baseUrl}}/journal-entries
+Content-Type: application/json
+Authorization: Bearer {{ex4jetoken}}
+
+{
+  "entryDate": "2026-11-01",
+  "description": "سطر واحد",
+  "lines": [
+    { "accountId": "acc-1101", "debit": 100 }
+  ]
+}
+
+### A line with debit AND credit -> 400 UNBALANCED_ENTRY, field lines.0
+POST {{baseUrl}}/journal-entries
+Content-Type: application/json
+Authorization: Bearer {{ex4jetoken}}
+
+{
+  "entryDate": "2026-11-01",
+  "description": "مدين ودائن",
+  "lines": [
+    { "accountId": "acc-1101", "debit": 100, "credit": 100 },
+    { "accountId": "acc-3101", "credit": 100 }
+  ]
+}
+
+### A group account (11) -> 400 BAD_REQUEST, field lines.0.accountId
+POST {{baseUrl}}/journal-entries
+Content-Type: application/json
+Authorization: Bearer {{ex4jetoken}}
+
+{
+  "entryDate": "2026-11-01",
+  "description": "حساب رئيسي",
+  "lines": [
+    { "accountId": "acc-11", "debit": 100 },
+    { "accountId": "acc-3101", "credit": 100 }
+  ]
+}
+
+### 2101 الموردين without supplierId -> 400 BAD_REQUEST, field lines.1.supplierId
+POST {{baseUrl}}/journal-entries
+Content-Type: application/json
+Authorization: Bearer {{ex4jetoken}}
+
+{
+  "entryDate": "2026-11-01",
+  "description": "مورد",
+  "lines": [
+    { "accountId": "acc-5201", "debit": 100 },
+    { "accountId": "acc-2101", "credit": 100 }
+  ]
+}
+
+### Edit the DRAFT: the lines are REPLACED (cash 8,000 + bank 2,000 / capital 10,000) -> 200, 3 lines, totalDebit "10000"
+PATCH {{baseUrl}}/journal-entries/{{ex4jeCapital.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4jetoken}}
+
+{
+  "description": "رأس المال - خزنة وبنك",
+  "lines": [
+    { "accountId": "acc-1101", "debit": 8000 },
+    { "accountId": "acc-1102", "debit": 2000 },
+    { "accountId": "acc-3101", "credit": 10000 }
+  ]
+}
+
+### An unbalanced edit -> 400 UNBALANCED_ENTRY, field lines (the saved lines stay)
+PATCH {{baseUrl}}/journal-entries/{{ex4jeCapital.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4jetoken}}
+
+{
+  "lines": [
+    { "accountId": "acc-1101", "debit": 8000 },
+    { "accountId": "acc-3101", "credit": 10000 }
+  ]
+}
+
+### Get one -> 3 lines (lineNo 1, 2, 3) with account { code, name }
+GET {{baseUrl}}/journal-entries/{{ex4jeCapital.response.body.$.data.id}}
+Authorization: Bearer {{ex4jetoken}}
+
+### A second draft, to show delete -> 201, JE-2026-000002 DRAFT
+# @name ex4jeDraft
+POST {{baseUrl}}/journal-entries
+Content-Type: application/json
+Authorization: Bearer {{ex4jetoken}}
+
+{
+  "entryDate": "2026-11-02",
+  "description": "مصروف كهرباء",
+  "lines": [
+    { "accountId": "acc-5201", "debit": 250 },
+    { "accountId": "acc-1101", "credit": 250 }
+  ]
+}
+
+### Cancel a DRAFT -> 409 INVALID_STATUS (only a POSTED entry can be cancelled)
+POST {{baseUrl}}/journal-entries/{{ex4jeDraft.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex4jetoken}}
+
+### Delete the DRAFT -> 200 (soft delete)
+DELETE {{baseUrl}}/journal-entries/{{ex4jeDraft.response.body.$.data.id}}
+Authorization: Bearer {{ex4jetoken}}
+
+### ... it is gone -> 404 NOT_FOUND
+GET {{baseUrl}}/journal-entries/{{ex4jeDraft.response.body.$.data.id}}
+Authorization: Bearer {{ex4jetoken}}
+
+### Post the capital -> 201, POSTED, postedDate / postedBy set
+POST {{baseUrl}}/journal-entries/{{ex4jeCapital.response.body.$.data.id}}/post
+Authorization: Bearer {{ex4jetoken}}
+
+### Post again -> 409 INVALID_STATUS
+POST {{baseUrl}}/journal-entries/{{ex4jeCapital.response.body.$.data.id}}/post
+Authorization: Bearer {{ex4jetoken}}
+
+### A POSTED entry can't be edited -> 409 INVALID_STATUS
+PATCH {{baseUrl}}/journal-entries/{{ex4jeCapital.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4jetoken}}
+
+{
+  "description": "تعديل"
+}
+
+### ... nor deleted -> 409 INVALID_STATUS
+DELETE {{baseUrl}}/journal-entries/{{ex4jeCapital.response.body.$.data.id}}
+Authorization: Bearer {{ex4jetoken}}
+
+### 1102 البنك now has journal lines -> DELETE 400 BAD_REQUEST, field id ("This account has journal entries ...")
+DELETE {{baseUrl}}/accounts/acc-1102
+Authorization: Bearer {{ex4jetoken}}
+
+### List (paginated): MANUAL entries with a line on 1101, newest first, no lines, _count.lines
+GET {{baseUrl}}/journal-entries?sourceType=MANUAL&accountId=acc-1101&dateFrom=2026-11-01&dateTo=2026-11-30
+Authorization: Bearer {{ex4jetoken}}
+
+### Search in code / description
+GET {{baseUrl}}/journal-entries?search=رأس المال&status=POSTED
+Authorization: Bearer {{ex4jetoken}}
+
+### Cancel the capital -> 201: the original is CANCELLED, "reversedBy" = JE-2026-000003 (entryDate 2026-11-01, the SAME date)
+# @name ex4jeCancel
+POST {{baseUrl}}/journal-entries/{{ex4jeCapital.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex4jetoken}}
+
+### The reversing entry -> POSTED, isReversal true, reversalOf = the capital, "عكس قيد JE-2026-000001", debit <-> credit
+GET {{baseUrl}}/journal-entries/{{ex4jeCancel.response.body.$.data.reversedBy.id}}
+Authorization: Bearer {{ex4jetoken}}
+
+### A reversing entry can't be cancelled -> 400 BAD_REQUEST, field isReversal
+POST {{baseUrl}}/journal-entries/{{ex4jeCancel.response.body.$.data.reversedBy.id}}/cancel
+Authorization: Bearer {{ex4jetoken}}
+
+### Cancel the capital again -> 409 INVALID_STATUS (it is CANCELLED)
+POST {{baseUrl}}/journal-entries/{{ex4jeCapital.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex4jetoken}}
+
+### Unknown filter value -> 400 VALIDATION_FAILED, field sourceType
+GET {{baseUrl}}/journal-entries?sourceType=XX
+Authorization: Bearer {{ex4jetoken}}

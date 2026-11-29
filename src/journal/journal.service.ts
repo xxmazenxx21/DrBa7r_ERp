@@ -1,0 +1,626 @@
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { JournalEntry, Prisma } from '../../generated/prisma/client.js';
+import { DocumentStatus, JournalSource } from '../../generated/prisma/enums.js';
+import { NumberingService } from '../numbering/numbering.service';
+import { ErrorCode, errorBody } from '../utils/errors/error-codes';
+import { DecimalInput } from '../utils/document/document-totals';
+import { invalidStatus } from '../utils/document/document-lines';
+import { SystemAccount } from '../utils/accounting/system-accounts';
+
+type Tx = Prisma.TransactionClient;
+const ZERO = new Prisma.Decimal(0);
+
+/** One line given to record() / the manual-entry writes. */
+export interface JournalLineInput {
+  /** An Account id, or a system key ('CASH', 'CUSTOMERS' ... see SystemAccount). */
+  account: string;
+  debit?: DecimalInput | null;
+  credit?: DecimalInput | null;
+  customerId?: string | null; // required on CUSTOMERS (1103), else null
+  supplierId?: string | null; // required on SUPPLIERS (2101), else null
+  warehouseId?: string | null; // required on INVENTORY (1104), else null
+  branchId?: string | null; // default: the entry's branchId
+  description?: string | null;
+}
+
+/** What record() needs to write an automatic (POSTED) entry. */
+export interface RecordEntryInput {
+  entryDate: Date; // the DOCUMENT date (@db.Date)
+  description: string;
+  sourceType: JournalSource;
+  sourceId?: string | null;
+  sourceCode?: string | null;
+  branchId?: string | null;
+  userId: string;
+  lines: JournalLineInput[];
+}
+
+/** The header fields of a manual entry. */
+export interface ManualHeaderInput {
+  entryDate?: Date;
+  description?: string;
+  branchId?: string | null;
+}
+
+/**
+ * A line after resolve(): account id known, amounts as Decimals, zero lines
+ * dropped. `index` = its position in the INPUT (for "lines.N.<field>" errors).
+ */
+export interface ResolvedLine {
+  index: number;
+  accountId: string;
+  debit: Prisma.Decimal;
+  credit: Prisma.Decimal;
+  customerId: string | null;
+  supplierId: string | null;
+  warehouseId: string | null;
+  branchId: string | null;
+  description: string | null;
+}
+
+/**
+ * The sources that have ONE entry each, found again by sourceKey
+ * "<sourceType>:<sourceId>" (documents and stock movements). The others
+ * (MANUAL, CUSTOMER_OPENING, SUPPLIER_OPENING) have no key: they can have
+ * several entries.
+ */
+const KEYED_SOURCES: ReadonlySet<JournalSource> = new Set<JournalSource>([
+  JournalSource.PI,
+  JournalSource.PR,
+  JournalSource.SI,
+  JournalSource.SR,
+  JournalSource.ST,
+  JournalSource.SC,
+  JournalSource.RV,
+  JournalSource.PV,
+  JournalSource.OPENING_STOCK,
+  JournalSource.STOCK_ADJUSTMENT,
+]);
+
+const SYSTEM_KEYS: ReadonlySet<string> = new Set(Object.values(SystemAccount));
+
+/** "<sourceType>:<sourceId>" for a keyed source, else null. */
+export function sourceKeyOf(
+  sourceType: JournalSource,
+  sourceId?: string | null,
+): string | null {
+  return sourceId && KEYED_SOURCES.has(sourceType)
+    ? `${sourceType}:${sourceId}`
+    : null;
+}
+
+const fail = (message: string, code: ErrorCode, field: string) =>
+  new BadRequestException(errorBody(400, message, code, field));
+
+/**
+ * Journal entries (قيود اليومية). THE ONLY code that writes JournalEntry and
+ * JournalLine (Week 4 rule 1), like StockService for the stock.
+ *
+ * - record(tx, input): an automatic entry, POSTED, inside the CALLER's
+ *   transaction (rule 3: after the stock movements of the post / cancel).
+ * - reverse(tx, entryId, userId): cancel = the original becomes CANCELLED
+ *   and a reversing entry (same date, debit <-> credit) is POSTED (rule 4).
+ * - reverseBySource(tx, sourceType, sourceId, userId): the same, found by the
+ *   document; nothing to do for an old document that has no entry.
+ * - createDraft / updateDraft / deleteDraft / postDraft: the manual entry
+ *   (JournalEntriesService checks the request, then calls these).
+ * None of them opens its own transaction: they take `tx` from the caller.
+ */
+@Injectable()
+export class JournalService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly numbering: NumberingService,
+  ) {}
+
+  // ------------------------------------------------------------ accounts
+
+  /** The id of a system account (SystemAccount.CASH -> 'acc-1101'). */
+  async accountId(tx: Tx, key: SystemAccount): Promise<string> {
+    const account = await tx.account.findFirst({
+      where: { systemKey: key, deletedAt: null },
+      select: { id: true },
+    });
+    if (!account) {
+      // The migration inserts them and they can't be deleted: a broken DB.
+      throw new InternalServerErrorException(
+        `System account ${key} is missing`,
+      );
+    }
+    return account.id;
+  }
+
+  /**
+   * The cash box of a branch (decision 8): Branch.cashAccountId, or the main
+   * cash box 1101 when the branch has none (or no branch is given).
+   */
+  async branchCashAccountId(tx: Tx, branchId?: string | null) {
+    if (branchId) {
+      const branch = await tx.branch.findUnique({
+        where: { id: branchId },
+        select: { cashAccountId: true },
+      });
+      if (branch?.cashAccountId) return branch.cashAccountId;
+    }
+    return this.accountId(tx, SystemAccount.CASH);
+  }
+
+  // ------------------------------------------------------------ lines
+
+  /**
+   * Turns input lines into ResolvedLines: a system key becomes its account
+   * id, null amounts become 0, and lines with debit = credit = 0 are dropped
+   * (an entry of a document with no tax simply has no tax line).
+   */
+  async resolve(tx: Tx, lines: JournalLineInput[]): Promise<ResolvedLine[]> {
+    const resolved: ResolvedLine[] = [];
+    for (const [index, line] of lines.entries()) {
+      const debit = new Prisma.Decimal(line.debit ?? 0);
+      const credit = new Prisma.Decimal(line.credit ?? 0);
+      if (debit.isZero() && credit.isZero()) continue;
+      resolved.push({
+        index,
+        accountId: SYSTEM_KEYS.has(line.account)
+          ? await this.accountId(tx, line.account as SystemAccount)
+          : line.account,
+        debit,
+        credit,
+        customerId: line.customerId ?? null,
+        supplierId: line.supplierId ?? null,
+        warehouseId: line.warehouseId ?? null,
+        branchId: line.branchId ?? null,
+        description: line.description ?? null,
+      });
+    }
+    return resolved;
+  }
+
+  /**
+   * The rules of every entry (rule 2), automatic or manual. Errors carry
+   * "lines.N.<field>" (N = the position in the input):
+   *  - every line: debit OR credit (not both), never negative
+   *    -> 400 UNBALANCED_ENTRY; at most 2 decimals -> 400 BAD_REQUEST
+   *  - the account: active (else 400 DOES_NOT_EXIST lines.N.accountId) and a
+   *    LEAF (a group -> 400 BAD_REQUEST lines.N.accountId)
+   *  - customerId required on CUSTOMERS (1103) and forbidden elsewhere; the
+   *    same for supplierId / SUPPLIERS (2101) and warehouseId / INVENTORY
+   *    (1104) -> 400 BAD_REQUEST on that field
+   *  - at least 2 lines, total debit = total credit -> 400 UNBALANCED_ENTRY
+   *    field "lines" (the message has both totals)
+   */
+  async assertLines(tx: Tx, lines: ResolvedLine[]): Promise<void> {
+    for (const line of lines) {
+      const at = (field: string) => `lines.${line.index}.${field}`;
+      for (const side of ['debit', 'credit'] as const) {
+        if (line[side].isNegative()) {
+          throw fail(
+            `${side} can't be negative`,
+            ErrorCode.UNBALANCED_ENTRY,
+            at(side),
+          );
+        }
+        if (line[side].decimalPlaces() > 2) {
+          throw fail(
+            `${side} must have at most 2 decimal places`,
+            ErrorCode.BAD_REQUEST,
+            at(side),
+          );
+        }
+      }
+      if (line.debit.gt(0) && line.credit.gt(0)) {
+        throw fail(
+          'A line is a debit OR a credit, not both',
+          ErrorCode.UNBALANCED_ENTRY,
+          `lines.${line.index}`,
+        );
+      }
+
+      const account = await tx.account.findFirst({
+        where: { id: line.accountId, deletedAt: null },
+        select: { isGroup: true, systemKey: true },
+      });
+      if (!account) {
+        throw fail(
+          'accountId does not exist',
+          ErrorCode.DOES_NOT_EXIST,
+          at('accountId'),
+        );
+      }
+      if (account.isGroup) {
+        throw fail(
+          'accountId must be a leaf account (entries never go on a group account)',
+          ErrorCode.BAD_REQUEST,
+          at('accountId'),
+        );
+      }
+      const parties = [
+        ['customerId', SystemAccount.CUSTOMERS, 'customers', '1103'],
+        ['supplierId', SystemAccount.SUPPLIERS, 'suppliers', '2101'],
+        ['warehouseId', SystemAccount.INVENTORY, 'inventory', '1104'],
+      ] as const;
+      for (const [field, key, name, code] of parties) {
+        const onIt = account.systemKey === key;
+        if (onIt && !line[field]) {
+          throw fail(
+            `${field} is required on the ${name} account (${code})`,
+            ErrorCode.BAD_REQUEST,
+            at(field),
+          );
+        }
+        if (!onIt && line[field]) {
+          throw fail(
+            `${field} is only allowed on the ${name} account (${code})`,
+            ErrorCode.BAD_REQUEST,
+            at(field),
+          );
+        }
+      }
+    }
+
+    if (lines.length < 2) {
+      throw fail(
+        'An entry needs at least 2 lines with an amount (a debit and a credit)',
+        ErrorCode.UNBALANCED_ENTRY,
+        'lines',
+      );
+    }
+    const { debit, credit } = this.totals(lines);
+    if (!debit.eq(credit)) {
+      throw fail(
+        `The entry is not balanced: total debit ${debit.toFixed(2)} != total credit ${credit.toFixed(2)}`,
+        ErrorCode.UNBALANCED_ENTRY,
+        'lines',
+      );
+    }
+  }
+
+  private totals(lines: ResolvedLine[]) {
+    return {
+      debit: lines.reduce((s, l) => s.plus(l.debit), ZERO),
+      credit: lines.reduce((s, l) => s.plus(l.credit), ZERO),
+    };
+  }
+
+  /** Line rows for a nested create, numbered 1, 2, 3 ... */
+  private lineRows(lines: ResolvedLine[], branchId: string | null) {
+    return lines.map((l, i) => ({
+      lineNo: i + 1,
+      accountId: l.accountId,
+      debit: l.debit,
+      credit: l.credit,
+      customerId: l.customerId,
+      supplierId: l.supplierId,
+      warehouseId: l.warehouseId,
+      branchId: l.branchId ?? branchId,
+      description: l.description,
+    }));
+  }
+
+  // ------------------------------------------------------------ automatic entries
+
+  /**
+   * Writes an automatic entry, POSTED, in the caller's transaction.
+   * Idempotent: a keyed source (see KEYED_SOURCES) that already has its entry
+   * gets that entry back and nothing is written (a double call, the backfill
+   * of Task 6). Lines are resolved and checked (assertLines); the number is
+   * JE-<year of entryDate>-NNNNNN.
+   */
+  async record(tx: Tx, input: RecordEntryInput): Promise<JournalEntry> {
+    const key = sourceKeyOf(input.sourceType, input.sourceId);
+    if (key) {
+      const existing = await tx.journalEntry.findUnique({
+        where: { sourceKey: key },
+      });
+      if (existing) return existing;
+    }
+    const lines = await this.resolve(tx, input.lines);
+    await this.assertLines(tx, lines);
+    const { debit } = this.totals(lines);
+    const branchId = input.branchId ?? null;
+    const code = await this.numbering.next(tx, 'JE', input.entryDate);
+    return tx.journalEntry.create({
+      data: {
+        code,
+        entryDate: input.entryDate,
+        description: input.description,
+        status: DocumentStatus.POSTED,
+        postedBy: input.userId,
+        postedDate: new Date(),
+        sourceType: input.sourceType,
+        sourceId: input.sourceId ?? null,
+        sourceCode: input.sourceCode ?? null,
+        sourceKey: key,
+        branchId,
+        totalDebit: debit,
+        totalCredit: debit,
+        createdBy: input.userId,
+        lines: { create: this.lineRows(lines, branchId) },
+      },
+    });
+  }
+
+  /**
+   * Cancels a POSTED entry (rule 4): ONE conditional write POSTED -> CANCELLED
+   * (twice -> 409 INVALID_STATUS), then a new POSTED entry with the same
+   * lines, debit <-> credit, the SAME entryDate (decision 11), isReversal,
+   * reversalOfId, description "عكس قيد JE-...", sourceKey "<key>:REVERSAL".
+   * A reversing entry itself can't be reversed (400 field isReversal).
+   * Returns the reversing entry.
+   */
+  async reverse(tx: Tx, entryId: string, userId: string) {
+    const claimed = await tx.journalEntry.updateMany({
+      where: {
+        id: entryId,
+        deletedAt: null,
+        status: DocumentStatus.POSTED,
+        isReversal: false,
+      },
+      data: {
+        status: DocumentStatus.CANCELLED,
+        cancelledBy: userId,
+        cancelledDate: new Date(),
+        modifiedBy: userId,
+      },
+    });
+    if (claimed.count === 0) {
+      const entry = await this.getActive(tx, entryId);
+      if (entry.isReversal) {
+        throw fail(
+          "A reversing entry can't be cancelled",
+          ErrorCode.BAD_REQUEST,
+          'isReversal',
+        );
+      }
+      throw invalidStatus(
+        `This entry is ${entry.status}: only a POSTED entry can be cancelled`,
+      );
+    }
+    const original = await tx.journalEntry.findUniqueOrThrow({
+      where: { id: entryId },
+      include: { lines: { orderBy: { lineNo: 'asc' } } },
+    });
+    const code = await this.numbering.next(tx, 'JE', original.entryDate);
+    return tx.journalEntry.create({
+      data: {
+        code,
+        entryDate: original.entryDate,
+        description: `عكس قيد ${original.code}`,
+        status: DocumentStatus.POSTED,
+        postedBy: userId,
+        postedDate: new Date(),
+        sourceType: original.sourceType,
+        sourceId: original.sourceId,
+        sourceCode: original.sourceCode,
+        sourceKey: original.sourceKey ? `${original.sourceKey}:REVERSAL` : null,
+        isReversal: true,
+        reversalOfId: original.id,
+        branchId: original.branchId,
+        totalDebit: original.totalCredit,
+        totalCredit: original.totalDebit,
+        createdBy: userId,
+        lines: {
+          create: original.lines.map((l) => ({
+            lineNo: l.lineNo,
+            accountId: l.accountId,
+            debit: l.credit,
+            credit: l.debit,
+            customerId: l.customerId,
+            supplierId: l.supplierId,
+            warehouseId: l.warehouseId,
+            branchId: l.branchId,
+            description: l.description,
+          })),
+        },
+      },
+    });
+  }
+
+  /**
+   * Reverses the entry of a document (sourceKey "<sourceType>:<sourceId>").
+   * No entry (an old document from before the backfill) -> does nothing and
+   * returns null. Already reversed -> returns that reversal (idempotent).
+   */
+  async reverseBySource(
+    tx: Tx,
+    sourceType: JournalSource,
+    sourceId: string,
+    userId: string,
+  ): Promise<JournalEntry | null> {
+    const key = sourceKeyOf(sourceType, sourceId);
+    if (!key) return null;
+    const original = await tx.journalEntry.findUnique({
+      where: { sourceKey: key },
+    });
+    if (!original) return null;
+    const done = await tx.journalEntry.findUnique({
+      where: { sourceKey: `${key}:REVERSAL` },
+    });
+    if (done) return done;
+    return this.reverse(tx, original.id, userId);
+  }
+
+  // ------------------------------------------------------------ manual entries
+
+  /**
+   * A new MANUAL entry, DRAFT. The lines are checked now too (an unbalanced
+   * draft is not saved). The number is taken now, like every document.
+   */
+  async createDraft(
+    tx: Tx,
+    header: Required<ManualHeaderInput>,
+    lines: JournalLineInput[],
+    userId: string,
+  ): Promise<JournalEntry> {
+    const resolved = await this.resolve(tx, lines);
+    await this.assertLines(tx, resolved);
+    const { debit } = this.totals(resolved);
+    const code = await this.numbering.next(tx, 'JE', header.entryDate);
+    return tx.journalEntry.create({
+      data: {
+        code,
+        entryDate: header.entryDate,
+        description: header.description,
+        status: DocumentStatus.DRAFT,
+        sourceType: JournalSource.MANUAL,
+        branchId: header.branchId,
+        totalDebit: debit,
+        totalCredit: debit,
+        createdBy: userId,
+        lines: { create: this.lineRows(resolved, header.branchId) },
+      },
+    });
+  }
+
+  /**
+   * Edits a MANUAL DRAFT: claims it with ONE conditional write (not DRAFT ->
+   * 409), then saves the header fields sent; `lines`, when given, REPLACE all
+   * lines (checked like a create) and the totals.
+   */
+  async updateDraft(
+    tx: Tx,
+    id: string,
+    header: ManualHeaderInput,
+    lines: JournalLineInput[] | undefined,
+    userId: string,
+  ): Promise<void> {
+    await this.claimDraft(tx, id, { modifiedBy: userId }, 'edited');
+    const current = await tx.journalEntry.findUniqueOrThrow({
+      where: { id },
+    });
+    const branchId =
+      header.branchId !== undefined ? header.branchId : current.branchId;
+    let lineData: Prisma.JournalEntryUpdateInput = {};
+    if (lines) {
+      const resolved = await this.resolve(tx, lines);
+      await this.assertLines(tx, resolved);
+      const { debit } = this.totals(resolved);
+      lineData = {
+        totalDebit: debit,
+        totalCredit: debit,
+        lines: { deleteMany: {}, create: this.lineRows(resolved, branchId) },
+      };
+    } else if (header.branchId !== undefined) {
+      // The lines follow the entry's branch.
+      await tx.journalLine.updateMany({
+        where: { journalEntryId: id },
+        data: { branchId },
+      });
+    }
+    await tx.journalEntry.update({
+      where: { id },
+      data: {
+        entryDate: header.entryDate,
+        description: header.description,
+        branch:
+          header.branchId === undefined
+            ? undefined
+            : header.branchId
+              ? { connect: { id: header.branchId } }
+              : { disconnect: true },
+        ...lineData,
+      },
+    });
+  }
+
+  /** Soft-deletes a MANUAL DRAFT (ONE conditional write). */
+  async deleteDraft(tx: Tx, id: string, userId: string): Promise<void> {
+    await this.claimDraft(
+      tx,
+      id,
+      { deletedAt: new Date(), modifiedBy: userId },
+      'deleted',
+    );
+  }
+
+  /**
+   * Posts a MANUAL DRAFT: ONE conditional write DRAFT -> POSTED, then the
+   * saved lines are checked again (an account may have changed since the
+   * save). Returns the lines, so the caller can add its own checks in the
+   * same transaction.
+   */
+  async postDraft(tx: Tx, id: string, userId: string) {
+    await this.claimDraft(
+      tx,
+      id,
+      {
+        status: DocumentStatus.POSTED,
+        postedBy: userId,
+        postedDate: new Date(),
+        modifiedBy: userId,
+      },
+      'posted',
+    );
+    const lines = await tx.journalLine.findMany({
+      where: { journalEntryId: id },
+      orderBy: { lineNo: 'asc' },
+    });
+    await this.assertLines(
+      tx,
+      lines.map((l, index) => ({ ...l, index })),
+    );
+    return lines;
+  }
+
+  /**
+   * ONE conditional write on a MANUAL DRAFT entry. When it doesn't match:
+   * missing / deleted -> 404, automatic entry -> 400 field sourceType, other
+   * status -> 409 INVALID_STATUS.
+   */
+  private async claimDraft(
+    tx: Tx,
+    id: string,
+    data: Prisma.JournalEntryUncheckedUpdateManyInput,
+    action: string,
+  ) {
+    const claimed = await tx.journalEntry.updateMany({
+      where: {
+        id,
+        deletedAt: null,
+        status: DocumentStatus.DRAFT,
+        sourceType: JournalSource.MANUAL,
+      },
+      data,
+    });
+    if (claimed.count > 0) return;
+    const entry = await this.getActive(tx, id);
+    if (entry.sourceType !== JournalSource.MANUAL) throw automaticEntry(entry);
+    throw invalidStatus(
+      `This entry is ${entry.status}: only a DRAFT entry can be ${action}`,
+    );
+  }
+
+  /** The active entry or 404. */
+  async getActive(db: Tx, id: string): Promise<JournalEntry> {
+    const entry = await db.journalEntry.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!entry) {
+      throw new NotFoundException(`Journal entry with id ${id} not found`);
+    }
+    return entry;
+  }
+}
+
+/**
+ * 400 field sourceType: an automatic entry is changed only through its
+ * document (post / cancel the invoice, the voucher ...), never by hand.
+ */
+export function automaticEntry(entry: {
+  sourceType: JournalSource;
+  sourceCode: string | null;
+}): BadRequestException {
+  const from = entry.sourceCode
+    ? `${entry.sourceType} ${entry.sourceCode}`
+    : entry.sourceType;
+  return fail(
+    `This is an automatic entry (${from}): cancel the document itself`,
+    ErrorCode.BAD_REQUEST,
+    'sourceType',
+  );
+}

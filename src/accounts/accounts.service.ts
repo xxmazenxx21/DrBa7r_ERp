@@ -142,6 +142,11 @@ export class AccountsService {
       const current = await this.getActive(id, tx);
       const changesCash =
         dto.isCash !== undefined && dto.isCash !== current.isCash;
+      // The automatic entries rely on the system accounts as they are:
+      // 1101 stays cash, 1103 / 2101 ... never become cash. Renaming is fine.
+      if (changesCash && current.systemKey) {
+        throw badRequest("isCash can't change on a system account", 'isCash');
+      }
       // isCash only means something on a leaf (the cash list shows leaves).
       // The same value on a group is accepted and changes nothing.
       if (changesCash && current.isGroup) {
@@ -265,14 +270,15 @@ export class AccountsService {
   }
 
   /**
-   * Does any journal line use this account?
-   * TODO(Task 3): the JournalLine table comes in Task 3; then:
-   *   return (await tx.journalLine.count({ where: { accountId } })) > 0;
+   * Does any journal line use this account? Any status counts (DRAFT,
+   * POSTED, CANCELLED); only the lines of a DELETED (manual draft) entry
+   * don't, since a deleted draft never had any effect.
    */
-  private hasEntries(tx: Tx, accountId: string): Promise<boolean> {
-    void tx;
-    void accountId;
-    return Promise.resolve(false);
+  private async hasEntries(tx: Tx, accountId: string): Promise<boolean> {
+    const lines = await tx.journalLine.count({
+      where: { accountId, journalEntry: { deletedAt: null } },
+    });
+    return lines > 0;
   }
 
   /**

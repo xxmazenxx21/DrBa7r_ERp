@@ -1,0 +1,352 @@
+Journal Entries API Documentation (القيود اليومية + القيد اليدوي)
+=================================================================
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+Authentication & access
+-----------------------
+All endpoints require:  Authorization: Bearer <access_token>   (see doc/week1/auth.txt)
+Only SUPERADMIN can call them:
+  - no / invalid token  -> 401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
+  - other roles         -> 403 { "statusCode": 403, "message": "You do not have the required roles to access this resource", "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+
+Response shape: every success is { "message": "...", "data": ... }
+Every error has { statusCode, message, error, code, field } (see doc/week1/00-overview.txt)
+Unknown fields (also inside lines) -> 400 "property <name> should not exist"
+Amounts are SENT as numbers (max 2 decimals) and RETURNED as strings
+("10000", "974.7"). Dates are SENT as "YYYY-MM-DD" and RETURNED as
+"YYYY-MM-DDT00:00:00.000Z".
+
+What is it?
+-----------
+A journal entry (قيد) = a header + lines. Every line puts an amount on ONE
+account, as a debit (مدين) OR a credit (دائن). Total debit = total credit,
+always. There are two kinds of entries:
+
+  - AUTOMATIC (قيد آلي): made by the server when a document is posted or
+    cancelled (invoices, returns, transfers, counts ... from Task 4 on, and
+    vouchers in Task 7). sourceType = the document type (SI, PI ...),
+    sourceCode = its number. Created POSTED. They can only be READ here: to
+    undo one, cancel its document.
+  - MANUAL (قيد يدوي, decision 12): typed by the accountant on this screen
+    (e.g. the capital: cash 1101 debit 10,000 / capital 3101 credit 10,000).
+    sourceType MANUAL.
+
+  Status (الحالة) of a manual entry:
+     DRAFT (مسودة) --post--> POSTED (مُرحّل) --cancel--> CANCELLED (ملغي)
+  - DRAFT: no effect on any balance. Edit, delete, post.
+  - POSTED: counts in the balances. Never edited or deleted, only cancelled.
+  - CANCELLED: the server made a REVERSING entry (قيد عكسي): the same lines
+    with debit <-> credit, the SAME entryDate (decision 11), POSTED,
+    isReversal true, description "عكس قيد JE-2026-000001". Original +
+    reversal = 0 on every account. A reversing entry can't be cancelled.
+  Any other action -> 409 INVALID_STATUS.
+
+  Balance of an account (rule 5, shown from Task 8) = the sum of the lines of
+  the entries that are not DRAFT and not deleted (POSTED and CANCELLED +
+  their reversals). Nothing is stored.
+
+The rules of every entry (manual and automatic)
+-----------------------------------------------
+  - Lines with no amount (debit and credit both 0 / not sent) are dropped.
+  - At least 2 lines left.                            else 400 UNBALANCED_ENTRY, field "lines"
+  - Each line: a debit OR a credit, not both;         else 400 UNBALANCED_ENTRY, field "lines.N"
+    never negative; max 2 decimals.
+  - Total debit = total credit.                       else 400 UNBALANCED_ENTRY, field "lines"
+                                                      (the message has both totals)
+  - accountId: an active LEAF account (not a group).  else 400 lines.N.accountId
+  - customerId: required on 1103 العملاء, not allowed on any other account.
+  - supplierId: required on 2101 الموردين, not allowed on any other account.
+  - (warehouseId: required on 1104 المخزون only - automatic entries.)
+  Nothing is saved when a rule fails.
+
+Extra rules of a MANUAL entry
+-----------------------------
+  - 1104 المخزون can't be used (the stock value changes only through stock
+    documents) -> 400 BAD_REQUEST lines.N.accountId.
+  - customerId / supplierId: an active customer / supplier.
+  - The rules are checked when you SAVE the draft too: an unbalanced draft is
+    not saved. They are checked again when you post.
+  - The number (JE-2026-000001) is given at create, by entryDate's year; it
+    never changes (also when you edit entryDate).
+  - (Numbers are shared with the automatic entries: one JE sequence.)
+
+Header fields (Arabic label = what the screen shows)
+----------------------------------------------------
+  field          Arabic            who               notes
+  -------------  ----------------  ----------------  -----------------------------------------------
+  id             -                 server
+  code           رقم القيد          server            JE-2026-000001
+  entryDate      تاريخ القيد        user              "2026-11-01" (required)
+  description    البيان             user              required, max 500
+  status         الحالة             server            DRAFT / POSTED / CANCELLED
+  sourceType     نوع المصدر          server            MANUAL for this screen (labels below)
+  sourceId       -                 server            the document / movement / customer / supplier id
+  sourceCode     رقم المستند         server            SI-2026-000001 (null for MANUAL)
+  sourceKey      -                 server            internal ("SI:<id>", "SI:<id>:REVERSAL"; null for MANUAL)
+  isReversal     قيد عكسي؟           server            true on a reversing entry
+  reversalOfId   عكس قيد رقم         server            the original's id (reversing entry only)
+  branchId       الفرع              user, optional    an active branch; null clears
+  totalDebit     إجمالي المدين       server            always = totalCredit
+  totalCredit    إجمالي الدائن       server
+  postedDate / postedBy          تاريخ الترحيل / رحّله      server
+  cancelledDate / cancelledBy    تاريخ الإلغاء / ألغاه      server
+  createdBy / createdDate / modifiedBy / modifiedDate        server
+  deletedAt                      -                          only a MANUAL DRAFT can be deleted
+
+Line fields (السطور)
+--------------------
+  field        Arabic       who               notes
+  -----------  -----------  ----------------  ------------------------------------------
+  id           -            server
+  lineNo       م            server            1, 2, 3 ... in the order you sent them
+  accountId    الحساب        user              account: { id, code, name, type }
+  debit        مدين          user              >= 0, max 2 decimals
+  credit       دائن          user              >= 0, max 2 decimals (one of the two > 0)
+  customerId   العميل        user              on 1103 only; customer: { id, code, name }
+  supplierId   المورد        user              on 2101 only; supplier: { id, code, name }
+  warehouseId  المخزن        server            on 1104 only (automatic entries); warehouse: { id, name }
+  branchId     الفرع         server            = the entry's branchId; branch: { id, code, name }
+  description  بيان السطر     user, optional    max 250
+
+sourceType labels (JournalSource)
+---------------------------------
+  PI = فاتورة مشتريات        PR = مرتجع مشتريات         SI = فاتورة مبيعات
+  SR = مرتجع مبيعات          ST = تحويل مخزني           SC = جرد
+  RV = سند قبض               PV = سند صرف               MANUAL = قيد يدوي
+  OPENING_STOCK = رصيد افتتاحي لصنف                     STOCK_ADJUSTMENT = تسوية مخزن يدوي
+  CUSTOMER_OPENING = رصيد افتتاحي لعميل                 SUPPLIER_OPENING = رصيد افتتاحي لمورد
+  (Only MANUAL exists until Task 4; the others come with their tasks.)
+
+Journal entry object (create / update / get one / post / cancel) - real CANCELLED example
+-----------------------------------------------------------------------------------------
+{
+  "id": "cmx2745fn00312frzmypo7d03",
+  "code": "JE-2026-000001",
+  "entryDate": "2026-11-01T00:00:00.000Z",
+  "description": "رأس المال - خزنة وبنك",
+  "status": "CANCELLED",
+  "sourceType": "MANUAL",
+  "sourceId": null,
+  "sourceCode": null,
+  "sourceKey": null,
+  "isReversal": false,
+  "reversalOfId": null,
+  "branchId": null,
+  "totalDebit": "10000",
+  "totalCredit": "10000",
+  "postedDate": "2026-11-29T18:51:50.968Z",
+  "postedBy": "3c3d36b3-31dc-4c66-912e-4bb581abe25e",
+  "cancelledDate": "2026-11-29T18:51:51.152Z",
+  "cancelledBy": "3c3d36b3-31dc-4c66-912e-4bb581abe25e",
+  "createdBy": "3c3d36b3-31dc-4c66-912e-4bb581abe25e",
+  "createdDate": "2026-11-29T18:51:50.531Z",
+  "modifiedBy": "3c3d36b3-31dc-4c66-912e-4bb581abe25e",
+  "modifiedDate": "2026-11-29T18:51:51.153Z",
+  "deletedAt": null,
+  "branch": null,                                   <-- { id, code, name } when branchId is set
+  "createdByUser": { "id": "3c3d36b3-31dc-4c66-912e-4bb581abe25e", "username": "admin" },
+  "modifiedByUser": { "id": "3c3d36b3-31dc-4c66-912e-4bb581abe25e", "username": "admin" },
+  "postedByUser": { "id": "3c3d36b3-31dc-4c66-912e-4bb581abe25e", "username": "admin" },
+  "cancelledByUser": { "id": "3c3d36b3-31dc-4c66-912e-4bb581abe25e", "username": "admin" },
+  "reversalOf": null,                               <-- on a reversing entry: { id, code, entryDate, status } of the original
+  "reversedBy": { "id": "cmx2745xi003c2frzjky5bx4x", "code": "JE-2026-000003", "entryDate": "2026-11-01T00:00:00.000Z", "status": "POSTED" },
+  "lines": [
+    {
+      "id": "cmx2745lm00342frz4q5ckkxz",
+      "journalEntryId": "cmx2745fn00312frzmypo7d03",
+      "lineNo": 1,
+      "accountId": "acc-1101",
+      "debit": "8000",
+      "credit": "0",
+      "customerId": null,
+      "supplierId": null,
+      "warehouseId": null,
+      "branchId": null,
+      "description": null,
+      "account": { "id": "acc-1101", "code": "1101", "name": "الخزنة الرئيسية", "type": "ASSET" },
+      "customer": null,
+      "supplier": null,
+      "warehouse": null,
+      "branch": null
+    },
+    { ...lineNo 2: "acc-1102" البنك, "debit": "2000", "credit": "0" ... },
+    { ...lineNo 3: "acc-3101" رأس المال, "debit": "0", "credit": "10000" ... }
+  ]
+}
+A DRAFT: status "DRAFT", posted* / cancelled* null, reversedBy null.
+The reversing entry JE-2026-000003: status "POSTED", "isReversal": true,
+"reversalOfId" = the original's id, "reversalOf": { id, code "JE-2026-000001",
+entryDate, status "CANCELLED" }, description "عكس قيد JE-2026-000001", same
+entryDate, the same lines with debit <-> credit (1101 credit 8000, 1102
+credit 2000, 3101 debit 10000).
+
+---------------------------------------------------------
+JOURNAL ENTRY APIs
+---------------------------------------------------------
+
+1) Create a manual entry (DRAFT)
+   Method: POST
+   URL: /journal-entries
+   Body:
+     - entryDate    required "YYYY-MM-DD"
+     - description  required string, max 500 (trimmed)
+     - branchId     optional (an active branch; null = none)
+     - lines        required array; each: { accountId, debit?, credit?,
+                    customerId?, supplierId?, description? }
+   Request Example (the capital):
+   {
+     "entryDate": "2026-11-01",
+     "description": "رأس المال",
+     "lines": [
+       { "accountId": "acc-1101", "debit": 10000, "description": "إيداع رأس المال في الخزنة" },
+       { "accountId": "acc-3101", "credit": 10000 }
+     ]
+   }
+   Response (201): { "message": "Journal entry created successfully", "data": { ...journal entry object, "code": "JE-2026-000001", "status": "DRAFT", "sourceType": "MANUAL" } }
+   Errors:
+   - 400 not balanced
+     { "statusCode": 400, "message": "The entry is not balanced: total debit 10000.00 != total credit 9000.00", "error": "Bad Request", "code": "UNBALANCED_ENTRY", "field": "lines" }
+   - 400 fewer than 2 lines with an amount
+     { "statusCode": 400, "message": "An entry needs at least 2 lines with an amount (a debit and a credit)", "error": "Bad Request", "code": "UNBALANCED_ENTRY", "field": "lines" }
+   - 400 a line with debit AND credit
+     { "statusCode": 400, "message": "A line is a debit OR a credit, not both", "error": "Bad Request", "code": "UNBALANCED_ENTRY", "field": "lines.0" }
+   - 400 1104 المخزون in a manual entry
+     { "statusCode": 400, "message": "The inventory account (1104) can't be used in a manual entry: the stock changes only through stock documents", "error": "Bad Request", "code": "BAD_REQUEST", "field": "lines.0.accountId" }
+   - 400 a group account
+     { "statusCode": 400, "message": "accountId must be a leaf account (entries never go on a group account)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "lines.0.accountId" }
+   - 400 account missing or deleted
+     { "statusCode": 400, "message": "accountId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "lines.0.accountId" }
+   - 400 customerId / supplierId missing on 1103 / 2101
+     { "statusCode": 400, "message": "supplierId is required on the suppliers account (2101)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "lines.1.supplierId" }
+     { "statusCode": 400, "message": "customerId is required on the customers account (1103)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "lines.0.customerId" }
+   - 400 customerId / supplierId on another account
+     { "statusCode": 400, "message": "customerId is only allowed on the customers account (1103)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "lines.0.customerId" }
+   - 400 customer / supplier / branch missing or deleted
+     { "statusCode": 400, "message": "customerId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "lines.0.customerId" }
+     { "statusCode": 400, "message": "branchId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "branchId" }
+   - 400 negative / more than 2 decimals / not a number
+     { "statusCode": 400, "message": ["lines.0.debit must not be less than 0"], "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "lines.0.debit" }
+     { "statusCode": 400, "message": ["lines.0.debit must have at most 2 decimal places"], "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "lines.0.debit" }
+
+2) List (all entries: manual and automatic)
+   Method: GET
+   URL: /journal-entries
+   Description: PAGINATED, newest entryDate first. Each item = the header +
+                "branch" + "_count": { "lines": N }. NO lines.
+                Deleted drafts are not shown.
+   Query (all optional): dateFrom, dateTo (entryDate, inclusive),
+     sourceType (MANUAL, SI ...), sourceCode (exact: "SI-2026-000001"),
+     accountId / customerId / supplierId (entries with at least one line on
+     it), status (DRAFT / POSTED / CANCELLED), search (part of the code or
+     the description, any case), page, pageSize.
+   Example: /journal-entries?sourceType=MANUAL&accountId=acc-1101&dateFrom=2026-11-01&dateTo=2026-11-30
+   Response (200):
+   { "message": "Journal entries returned successfully", "data": { "items": [ { ...header, "branch": null, "_count": { "lines": 3 } } ], "meta": { "page": 1, "pageSize": 20, "total": 1, "totalPages": 1 } } }
+   Error (400): { "statusCode": 400, "message": ["sourceType must be one of the following values: PI, PR, SI, SR, ST, SC, RV, PV, MANUAL, OPENING_STOCK, STOCK_ADJUSTMENT, CUSTOMER_OPENING, SUPPLIER_OPENING"], "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "sourceType" }
+
+3) Get one
+   Method: GET
+   URL: /journal-entries/:id
+   Response (200): { "message": "Journal entry returned successfully", "data": { ...journal entry object } }
+   Lines are in lineNo order.
+   Error (404 - missing or deleted):
+   { "statusCode": 404, "message": "Journal entry with id xxx not found", "error": "Not Found", "code": "NOT_FOUND", "field": null }
+
+4) Update (MANUAL DRAFT only)
+   Method: PATCH
+   URL: /journal-entries/:id
+   Description: Partial: entryDate, description, branchId (null clears),
+                lines. "lines", when sent, REPLACES all lines (checked like a
+                create; totals recomputed). null on entryDate / description /
+                lines -> 400. The code never changes.
+   Request Example:
+   {
+     "description": "رأس المال - خزنة وبنك",
+     "lines": [
+       { "accountId": "acc-1101", "debit": 8000 },
+       { "accountId": "acc-1102", "debit": 2000 },
+       { "accountId": "acc-3101", "credit": 10000 }
+     ]
+   }
+   Response (200): { "message": "Journal entry updated successfully", "data": { ...journal entry object, 3 lines, "totalDebit": "10000" } }
+   Errors: the line errors of 1 (nothing saved), and:
+   - 409 not DRAFT
+     { "statusCode": 409, "message": "This entry is POSTED: only a DRAFT entry can be edited", "error": "Conflict", "code": "INVALID_STATUS", "field": "status" }
+   - 400 an automatic entry (also for delete / post / cancel)
+     { "statusCode": 400, "message": "This is an automatic entry (SI SI-2026-000001): cancel the document itself", "error": "Bad Request", "code": "BAD_REQUEST", "field": "sourceType" }
+   - 404 (same body as 3)
+
+5) Delete (MANUAL DRAFT only)
+   Method: DELETE
+   URL: /journal-entries/:id
+   Description: Soft delete. Its number is not reused.
+   Response (200): { "message": "Journal entry deleted successfully", "data": null }
+   Errors:
+   - 409 { "statusCode": 409, "message": "This entry is POSTED: only a DRAFT entry can be deleted", "error": "Conflict", "code": "INVALID_STATUS", "field": "status" }
+   - 400 an automatic entry (field sourceType, as in 4); 404 (as in 3)
+
+6) Post (ترحيل, MANUAL DRAFT only)
+   Method: POST
+   URL: /journal-entries/:id/post
+   Body: none
+   Description: DRAFT -> POSTED; the lines are checked again (all the rules
+                of 1). From now on the entry counts in the balances. Pressing
+                it twice can't post twice.
+   Response (201): { "message": "Journal entry posted successfully", "data": { ...journal entry object, "status": "POSTED" } }
+   Errors:
+   - 409 { "statusCode": 409, "message": "This entry is POSTED: only a DRAFT entry can be posted", "error": "Conflict", "code": "INVALID_STATUS", "field": "status" }
+   - 400 a line rule (as in 1); 400 an automatic entry (as in 4); 404 (as in 3)
+
+7) Cancel (إلغاء, MANUAL POSTED only)
+   Method: POST
+   URL: /journal-entries/:id/cancel
+   Body: none
+   Description: POSTED -> CANCELLED + a reversing entry (POSTED, same
+                entryDate, debit <-> credit, "عكس قيد JE-..."). One
+                transaction; pressing it twice can't reverse twice.
+   Response (201): { "message": "Journal entry cancelled successfully", "data": { ...the ORIGINAL entry, "status": "CANCELLED", "reversedBy": { "id", "code": "JE-2026-000003", "entryDate", "status": "POSTED" } } }
+   Open the reversing entry with GET /journal-entries/<reversedBy.id>.
+   Errors:
+   - 409 not POSTED (a DRAFT: delete it instead; already CANCELLED)
+     { "statusCode": 409, "message": "This entry is DRAFT: only a POSTED entry can be cancelled", "error": "Conflict", "code": "INVALID_STATUS", "field": "status" }
+     { "statusCode": 409, "message": "This entry is CANCELLED: only a POSTED entry can be cancelled", "error": "Conflict", "code": "INVALID_STATUS", "field": "status" }
+   - 400 a reversing entry
+     { "statusCode": 400, "message": "A reversing entry can't be cancelled", "error": "Bad Request", "code": "BAD_REQUEST", "field": "isReversal" }
+   - 400 an automatic entry (as in 4: cancel the invoice / voucher itself); 404 (as in 3)
+
+What the screen should do
+-------------------------
+  - List: show code, entryDate, description, sourceType (label), sourceCode,
+    status, totalDebit. Open an automatic entry read-only.
+  - Show Edit / Delete / Post only for MANUAL + DRAFT, Cancel only for
+    MANUAL + POSTED + isReversal false.
+  - Show the totals of debit and credit under the lines while typing, and the
+    difference; the server refuses an unbalanced entry anyway.
+  - Account dropdown: GET /accounts?flat=true&leafOnly=true (hide 1104).
+    Show the customer picker on 1103, the supplier picker on 2101.
+  - A CANCELLED entry: show a link to its reversing entry (reversedBy); a
+    reversing entry: a link to the original (reversalOf).
+
+Suggested Arabic messages
+-------------------------
+  UNBALANCED_ENTRY + lines (totals)        القيد غير متوازن: مجموع المدين لا يساوي مجموع الدائن
+  UNBALANCED_ENTRY + lines (< 2 lines)     القيد لازم يكون فيه سطرين على الأقل (مدين ودائن)
+  UNBALANCED_ENTRY + lines.N               السطر لازم يكون مدين أو دائن، مش الاتنين
+  BAD_REQUEST + lines.N.accountId (1104)   لا يمكن استخدام حساب المخزون في قيد يدوي
+  BAD_REQUEST + lines.N.accountId (group)  لا يمكن القيد على حساب رئيسي، اختر حساب فرعي
+  DOES_NOT_EXIST + lines.N.accountId       الحساب غير موجود أو محذوف
+  BAD_REQUEST + lines.N.customerId         اختر العميل لسطر حساب العملاء (والعميل على حساب العملاء فقط)
+  BAD_REQUEST + lines.N.supplierId         اختر المورد لسطر حساب الموردين (والمورد على حساب الموردين فقط)
+  DOES_NOT_EXIST + lines.N.customerId      العميل غير موجود أو محذوف
+  DOES_NOT_EXIST + lines.N.supplierId      المورد غير موجود أو محذوف
+  DOES_NOT_EXIST + branchId                الفرع غير موجود أو محذوف
+  VALIDATION_FAILED + lines.N.debit/credit المبلغ لازم يكون صفر أو أكثر (رقمين عشريين بحد أقصى)
+  INVALID_STATUS                           لا يمكن تنفيذ العملية في حالة القيد الحالية
+  BAD_REQUEST + sourceType                 هذا قيد آلي؛ ألغِ المستند نفسه
+  BAD_REQUEST + isReversal                 لا يمكن إلغاء قيد عكسي
+  NOT_FOUND                                القيد غير موجود
+
+Samples: requests.http, section "WEEK 4 - SAMPLES (task 3)".

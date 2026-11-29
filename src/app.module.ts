@@ -27,6 +27,7 @@ import { SalesReturnsModule } from './sales-returns/sales-returns.module';
 import { StockTransfersModule } from './stock-transfers/stock-transfers.module';
 import { StockCountsModule } from './stock-counts/stock-counts.module';
 import { AccountsModule } from './accounts/accounts.module';
+import { JournalModule } from './journal/journal.module';
 import { JwtModule } from '@nestjs/jwt';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthGuard } from './guards/auth.guard';
@@ -69,6 +70,7 @@ import { RolesGuard } from './guards/roles.guard';
     StockTransfersModule,
     StockCountsModule,
     AccountsModule,
+    JournalModule,
   ],
   controllers: [AppController],
   providers: [

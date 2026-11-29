@@ -11,20 +11,21 @@ enum AccountType {
 
 // دليل الحسابات: a tree. Group accounts are folders; entries go on LEAF accounts only.
 model Account {
-  id           String      @id @default(cuid()) // the default chart uses fixed ids: acc-1101 ...
-  code         String      @unique // كود الحساب: parent code + number (server)
-  name         String      @db.VarChar(150) // اسم الحساب
+  id           String        @id @default(cuid()) // the default chart uses fixed ids: acc-1101 ...
+  code         String        @unique // كود الحساب: parent code + number (server)
+  name         String        @db.VarChar(150) // اسم الحساب
   type         AccountType // نوع الحساب (copied from the parent)
   parentId     String? // الحساب الرئيسي (null = one of the 5 roots)
-  parent       Account?    @relation("AccountTree", fields: [parentId], references: [id])
-  children     Account[]   @relation("AccountTree")
-  isGroup      Boolean     @default(false) // رئيسي؟ true = has children, no entries on it
-  isCash       Boolean     @default(false) // خزنة / بنك؟ shown in the vouchers' cash list
-  systemKey    String?     @unique // مفتاح النظام: CASH, CUSTOMERS ... (never deleted)
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  parent       Account?      @relation("AccountTree", fields: [parentId], references: [id])
+  children     Account[]     @relation("AccountTree")
+  isGroup      Boolean       @default(false) // رئيسي؟ true = has children, no entries on it
+  isCash       Boolean       @default(false) // خزنة / بنك؟ shown in the vouchers' cash list
+  systemKey    String?       @unique // مفتاح النظام: CASH, CUSTOMERS ... (never deleted)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
   deletedAt    DateTime?
-  branchesCash Branch[]    @relation("BranchCashAccount") // الفروع اللي خزنتها الحساب ده
+  branchesCash Branch[]      @relation("BranchCashAccount") // الفروع اللي خزنتها الحساب ده
+  journalLines JournalLine[] // سطور القيود على الحساب ده
 
   @@index([parentId])
 }

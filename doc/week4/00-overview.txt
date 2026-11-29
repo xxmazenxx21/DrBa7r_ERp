@@ -118,7 +118,9 @@ Modules (task number = the order they are built in)
   Done so far: Task 1 (the Account table with the default chart below,
   Branch.cashAccountId, the new enum values and error codes) and Task 2 (the
   accounts module: tree, flat list, cash list, add / rename / delete accounts,
-  and PATCH /branch/:id cashAccountId; doc/week4/accounts.txt).
+  and PATCH /branch/:id cashAccountId; doc/week4/accounts.txt) and Task 3
+  (JournalEntry + JournalLine, JournalService, the manual entry and the list
+  of all entries; doc/week4/journal-entries.txt).
 
 
 New enum values
@@ -194,8 +196,8 @@ Same error shape as always: { statusCode, message, error, code, field }.
                                  amount would take the customer over its
                                  creditLimit (Task 8)
 
-No endpoint returns them yet; the tasks that use them document the exact
-bodies. The full list of codes is in doc/week1/00-overview.txt (+ the Week 2
+UNBALANCED_ENTRY is returned since Task 3 (doc/week4/journal-entries.txt has
+the exact bodies); CREDIT_LIMIT_EXCEEDED comes with Task 8. The full list of codes is in doc/week1/00-overview.txt (+ the Week 2
 codes in doc/week2/00-overview.txt + these two).
 
 
@@ -203,5 +205,6 @@ Files in this folder
 --------------------
   00-overview.txt                 this file (more module files come with each task)
   accounts.txt                    دليل الحسابات: the 7 /accounts endpoints + the branch's cash box (Task 2)
+  journal-entries.txt             القيود: the 7 /journal-entries endpoints, the line rules, reversals (Task 3)
   CHANGES_TO_PREVIOUS_WEEKS.txt   every change Week 4 makes to Week 1 / 2 / 3 things (old docs,
                                   README, old modules, models, rules, responses), task by task
