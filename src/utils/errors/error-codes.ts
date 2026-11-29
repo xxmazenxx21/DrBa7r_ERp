@@ -18,6 +18,10 @@ export const ErrorCode = {
   INVALID_STATUS: 'INVALID_STATUS', // 409: action not allowed in the document's current status
   INSUFFICIENT_STOCK: 'INSUFFICIENT_STOCK', // 400: not enough quantity in the warehouse
   QUANTITY_EXCEEDED: 'QUANTITY_EXCEEDED', // 400: returning more than was bought
+  // Week 4 (accounting). Both are 400 and must ALWAYS be thrown with errorBody(...)
+  // (without it the status fallback would give BAD_REQUEST):
+  UNBALANCED_ENTRY: 'UNBALANCED_ENTRY', // 400: a journal entry whose debits != credits (or < 2 lines, a line not debit OR credit)
+  CREDIT_LIMIT_EXCEEDED: 'CREDIT_LIMIT_EXCEEDED', // 400: a credit sale would take the customer over its creditLimit
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

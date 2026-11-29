@@ -150,7 +150,8 @@ may change, the codes will not. Suggested Arabic messages:
     BELONGS_TO_DELETED  {field} مرتبط بسجل محذوف ولا يمكن استخدامه
     INTERNAL_ERROR      حدث خطأ غير متوقع، حاول مرة أخرى لاحقاً
 (Week 2 codes INVALID_STATUS, INSUFFICIENT_STOCK, QUANTITY_EXCEEDED:
-doc/week2/00-overview.txt.)
+doc/week2/00-overview.txt. Week 4 codes UNBALANCED_ENTRY,
+CREDIT_LIMIT_EXCEEDED: doc/week4/00-overview.txt.)
 
 400 Validation error ("message" is an ARRAY):
 {

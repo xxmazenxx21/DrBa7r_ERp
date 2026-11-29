@@ -1,0 +1,45 @@
+/**
+ * The system accounts of the default chart (دليل الحسابات الافتراضي).
+ *
+ * The migration `week4_accounts` inserts them with FIXED ids and a unique
+ * `Account.systemKey`. The automatic journal entries (Week 4) always find their
+ * accounts through these constants, never through a hard-coded 'acc-1101':
+ *
+ *   SYSTEM_ACCOUNT_IDS[SystemAccount.CASH]  // 'acc-1101'
+ *
+ * System accounts are never deleted. The other 12 default accounts (the 11
+ * group accounts and the bank 1102) have no systemKey.
+ */
+export const SystemAccount = {
+  CASH: 'CASH', // 1101 الخزنة الرئيسية (also the cash box of a branch without cashAccountId)
+  CUSTOMERS: 'CUSTOMERS', // 1103 العملاء (one account + customerId on the line)
+  INVENTORY: 'INVENTORY', // 1104 المخزون (one account + warehouseId on the line)
+  VAT_INPUT: 'VAT_INPUT', // 1105 ضريبة المشتريات (مدخلات)
+  SUPPLIERS: 'SUPPLIERS', // 2101 الموردين (one account + supplierId on the line)
+  VAT_OUTPUT: 'VAT_OUTPUT', // 2102 ضريبة المبيعات (مخرجات)
+  CAPITAL: 'CAPITAL', // 3101 رأس المال
+  OPENING_BALANCE: 'OPENING_BALANCE', // 3102 أرصدة افتتاحية
+  SALES: 'SALES', // 4101 المبيعات (recorded after the discount)
+  SALES_RETURNS: 'SALES_RETURNS', // 4102 مردودات المبيعات
+  COGS: 'COGS', // 5101 تكلفة البضاعة المباعة
+  INVENTORY_VARIANCE: 'INVENTORY_VARIANCE', // 5102 فروق وتسويات المخزون (also rounding cents)
+  GENERAL_EXPENSES: 'GENERAL_EXPENSES', // 5201 مصروفات عامة
+} as const;
+export type SystemAccount = (typeof SystemAccount)[keyof typeof SystemAccount];
+
+/** systemKey -> the fixed id the migration gave the account. */
+export const SYSTEM_ACCOUNT_IDS: Readonly<Record<SystemAccount, string>> = {
+  CASH: 'acc-1101',
+  CUSTOMERS: 'acc-1103',
+  INVENTORY: 'acc-1104',
+  VAT_INPUT: 'acc-1105',
+  SUPPLIERS: 'acc-2101',
+  VAT_OUTPUT: 'acc-2102',
+  CAPITAL: 'acc-3101',
+  OPENING_BALANCE: 'acc-3102',
+  SALES: 'acc-4101',
+  SALES_RETURNS: 'acc-4102',
+  COGS: 'acc-5101',
+  INVENTORY_VARIANCE: 'acc-5102',
+  GENERAL_EXPENSES: 'acc-5201',
+};

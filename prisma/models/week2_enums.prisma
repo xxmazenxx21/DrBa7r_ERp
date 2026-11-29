@@ -32,6 +32,10 @@ enum DocumentType {
   SR // مرتجع بيع      (Sales Return)
   ST // تحويل مخزني    (Stock Transfer)
   SC // جرد            (Stock Count)
+  // Week 4
+  JE // قيد يومية      (Journal Entry)
+  RV // سند قبض        (Receipt Voucher)
+  PV // سند صرف        (Payment Voucher)
 }
 
 // One stock movement line = one entry in the item card (كارت الصنف)

@@ -1,0 +1,133 @@
+FRONTEND - READ THIS FIRST (Week 4 backend changes: accounting / الحسابات)
+==========================================================================
+
+>>> This file is updated with every Week 4 task. Check the "Last update" line
+>>> below after every pull.
+
+Last update: Week 4 Task 1 (setup: the accounts table with the default chart
+of accounts, new enum values, 2 new error codes). No new endpoint yet.
+Changes to screens you already built (Week 1 / 2 / 3): PART 0 - check it first.
+New enum values: PART 1. The default chart of accounts: PART 2.
+New error codes: PART 3.
+The Week 3 file (doc/FRONTEND_WEEK3_READ_FIRST.txt) is still valid for the
+Week 3 screens.
+
+
+=====================================================================
+PART 0 - CHANGES TO SCREENS YOU ALREADY BUILT (Week 1 / Week 2 / Week 3)
+=====================================================================
+Every Week 4 change to OLD behavior is listed here (one entry each, newest
+last). The new Week 4 screens are in PART 1 onwards.
+
+(nothing yet)
+
+
+Get the new backend
+-------------------
+    git checkout main
+    git pull origin main
+    docker compose up -d --build
+
+"--build" is REQUIRED: it rebuilds the API and runs the new database
+migrations (your data is kept; the migration adds the 25 default accounts).
+Base URL: http://localhost:3000 (login admin / admin123). Full steps: README.md.
+
+How to read the docs
+--------------------
+  1. THIS file (what is new / changed in Week 4)
+  2. doc/week4/00-overview.txt (the Week 4 story, the 18 decisions, the 7
+     rules, the module list, the default chart with its ids)
+  3. the module files in doc/week4/ (one per module, added with each task)
+  The Week 3 flow is in doc/week3/week3flow.txt, the Week 2 flow in
+  doc/week2/week2flow.txt.
+
+Small note (no screen change): GET /branch (and every branch object) now has
+one more key, "cashAccountId": null (the branch's cash box account; null =
+the main cash box acc-1101). You can ignore it for now. It can't be sent in
+POST / PATCH /branch yet (400 "property cashAccountId should not exist").
+
+
+=====================================================================
+PART 1 - NEW ENUM VALUES (send / receive the TEXT value)
+=====================================================================
+
+DocumentType (document number prefix, e.g. JE-2026-000001)
+  existing:  PQ, PI, PR (Week 2), SQ, SI, SR, ST, SC (Week 3)
+  new:       JE = قيد يومية      (Journal Entry)
+             RV = سند قبض        (Receipt Voucher)
+             PV = سند صرف        (Payment Voucher)
+
+AccountType (NEW enum: the type of an account)
+  ASSET      = أصول            grows with a debit  (مدين)
+  LIABILITY  = خصوم            grows with a credit (دائن)
+  EQUITY     = حقوق الملكية     grows with a credit (دائن)
+  REVENUE    = إيرادات         grows with a credit (دائن)
+  EXPENSE    = مصروفات         grows with a debit  (مدين)
+
+Add these labels now; the accounts screen (Task 2) and the journal entries
+(Task 3) use them.
+
+
+=====================================================================
+PART 2 - THE DEFAULT CHART OF ACCOUNTS (دليل الحسابات الافتراضي)
+=====================================================================
+Every database has these 25 accounts (the migration inserts them). The ids are
+FIXED, so you can point to them (acc-1101 = the main cash box). The API to
+read / add accounts comes in Task 2.
+
+  - isGroup (رئيسي) = a folder: it has children and no entries.
+    Entries go on the other accounts (فرعي) only.
+  - isCash (خزنة / بنك) = shown in the cash list of the vouchers.
+  - systemKey (مفتاح النظام) = used by the automatic entries; a system
+    account can't be deleted.
+
+  id        code  الاسم (name)                 type       parent    رئيسي  خزنة  systemKey
+  --------  ----  ---------------------------  ---------  --------  -----  ----  ------------------
+  acc-1     1     الأصول                        ASSET      -         ✔
+  acc-11    11      الأصول المتداولة             ASSET      acc-1     ✔
+  acc-1101  1101      الخزنة الرئيسية            ASSET      acc-11           ✔     CASH
+  acc-1102  1102      البنك                     ASSET      acc-11           ✔
+  acc-1103  1103      العملاء                   ASSET      acc-11                 CUSTOMERS
+  acc-1104  1104      المخزون                   ASSET      acc-11                 INVENTORY
+  acc-1105  1105      ضريبة المشتريات (مدخلات)   ASSET      acc-11                 VAT_INPUT
+  acc-2     2     الخصوم                        LIABILITY  -         ✔
+  acc-21    21      الخصوم المتداولة             LIABILITY  acc-2     ✔
+  acc-2101  2101      الموردين                  LIABILITY  acc-21                 SUPPLIERS
+  acc-2102  2102      ضريبة المبيعات (مخرجات)    LIABILITY  acc-21                 VAT_OUTPUT
+  acc-3     3     حقوق الملكية                   EQUITY     -         ✔
+  acc-31    31      رأس المال والأرصدة           EQUITY     acc-3     ✔
+  acc-3101  3101      رأس المال                 EQUITY     acc-31                 CAPITAL
+  acc-3102  3102      أرصدة افتتاحية             EQUITY     acc-31                 OPENING_BALANCE
+  acc-4     4     الإيرادات                      REVENUE    -         ✔
+  acc-41    41      إيرادات النشاط               REVENUE    acc-4     ✔
+  acc-4101  4101      المبيعات                  REVENUE    acc-41                 SALES
+  acc-4102  4102      مردودات المبيعات           REVENUE    acc-41                 SALES_RETURNS
+  acc-5     5     المصروفات                     EXPENSE    -         ✔
+  acc-51    51      تكلفة المبيعات               EXPENSE    acc-5     ✔
+  acc-5101  5101      تكلفة البضاعة المباعة      EXPENSE    acc-51                 COGS
+  acc-5102  5102      فروق وتسويات المخزون       EXPENSE    acc-51                 INVENTORY_VARIANCE
+  acc-52    52      مصروفات التشغيل              EXPENSE    acc-5     ✔
+  acc-5201  5201      مصروفات عامة               EXPENSE    acc-52                 GENERAL_EXPENSES
+
+Arabic labels for the new keys (for the accounts screen in Task 2):
+  code = كود الحساب, name = اسم الحساب, type = نوع الحساب,
+  parentId = الحساب الرئيسي, isGroup = رئيسي, isCash = خزنة / بنك,
+  systemKey = حساب نظام, cashAccountId (branch) = خزنة الفرع
+
+
+=====================================================================
+PART 3 - NEW ERROR CODES
+=====================================================================
+Same error shape as always: { statusCode, message, error, code, field }.
+Translate with "code" (+ "field").
+
+  UNBALANCED_ENTRY       400  a journal entry is not balanced (fewer than 2
+                              lines, a line that is not a debit OR a credit,
+                              or total debit != total credit). Nothing saved.
+      Arabic: القيد غير متوازن: مجموع المدين لا يساوي مجموع الدائن
+  CREDIT_LIMIT_EXCEEDED  400  posting a sales invoice with a remaining amount
+                              would take the customer over its creditLimit.
+      Arabic: تجاوز الحد الائتماني للعميل
+
+No endpoint returns them yet: the journal entries (Task 3) and the credit
+limit check (Task 8) will, with the exact bodies in their module files.

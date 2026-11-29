@@ -12,6 +12,8 @@ model Branch {
   salesInvoices      SalesInvoice[]
   salesReturns       SalesReturn[]
   purchaseReturns    PurchaseReturn[]
+  cashAccountId      String? // خزنة الفرع (optional; null = acc-1101 الخزنة الرئيسية)
+  cashAccount        Account?            @relation("BranchCashAccount", fields: [cashAccountId], references: [id])
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   deletedAt          DateTime?
