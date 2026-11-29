@@ -3,6 +3,8 @@ ERP API - Week 4 Overview (Accounting: الحسابات)
 
 >>> Frontend: read doc/FRONTEND_WEEK4_READ_FIRST.txt first (everything new or
 >>> changed in Week 4, updated with every task), then this file.
+>>> Every change to an earlier week's module / doc is logged in
+>>> doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt.
 
 Week 4 adds ACCOUNTING (المحاسبة): a chart of accounts (دليل الحسابات),
 journal entries (قيود اليومية), an automatic entry for every document that is
@@ -196,4 +198,6 @@ codes in doc/week2/00-overview.txt + these two).
 
 Files in this folder
 --------------------
-  00-overview.txt        this file (more module files come with each task)
+  00-overview.txt                 this file (more module files come with each task)
+  CHANGES_TO_PREVIOUS_WEEKS.txt   every change Week 4 makes to Week 1 / 2 / 3 things (old docs,
+                                  README, old modules, models, rules, responses), task by task

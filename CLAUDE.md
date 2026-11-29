@@ -240,6 +240,13 @@ Other scripts: `npm run build` (= `prisma generate && nest build`), `npm run lin
 - The older frontend change files of Weeks 1 and 2 were **deleted on purpose** by the owner (commit `34a7276`): don't recreate them and don't link to them. The whole Week 2 flow lives in `doc/week2/week2flow.txt`.
 - The module docs in `doc/weekN/*.txt` are updated in the same commit too (see Conventions).
 
+## Changes to previous weeks
+
+- While working on Week N, **every change to something of an EARLIER week** (docs in `doc/week1` … `doc/week(N-1)`, `README.md`, `CLAUDE.md`, an old module's code / DTO / response / rule, an old Prisma model or enum) is logged in ONE file: `doc/weekN/CHANGES_TO_PREVIOUS_WEEKS.txt`. For Week 4: `doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt`.
+- **Every task updates it in the same commit**: bump its "Last update" line and add a section "Task N" (or "Task N: none" if nothing old changed). Each entry: path, which week it belongs to, BEFORE / AFTER in one or two lines, why, and whether the frontend is affected.
+- It does NOT replace PART 0 of the FRONTEND file: a behavior change of an old screen still gets its PART 0 entry, and the log entry says "see PART 0 entry 0.N".
+- A new week starts a new `doc/weekN/CHANGES_TO_PREVIOUS_WEEKS.txt`, linked from `doc/weekN/00-overview.txt` and `README.md`.
+
 ## Postponed — do NOT implement unless asked
 
 This is the only list of known gaps / planned work. Don't add these notes anywhere else.

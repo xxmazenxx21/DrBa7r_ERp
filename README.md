@@ -180,6 +180,7 @@ Host: localhost   Port: 5433   User: erp   Password: erp_password   Database: er
 > **Frontend, read in this order:**
 > 1. [`doc/FRONTEND_WEEK4_READ_FIRST.txt`](doc/FRONTEND_WEEK4_READ_FIRST.txt): what is new / changed in Week 4 (accounting; updated with every Week 4 task)
 > 2. [`doc/week4/00-overview.txt`](doc/week4/00-overview.txt): the Week 4 story, decisions, rules, modules and the default chart of accounts
+>    ([`doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 4 makes to Week 1–3 modules and docs, task by task)
 > 3. [`doc/FRONTEND_WEEK3_READ_FIRST.txt`](doc/FRONTEND_WEEK3_READ_FIRST.txt): what is new / changed in Week 3
 > 4. [`doc/week3/00-overview.txt`](doc/week3/00-overview.txt): the Week 3 story, decisions, rules and modules
 > 5. [`doc/week3/week3flow.txt`](doc/week3/week3flow.txt): the whole Week 3 flow (sales, returns, transfers, stock counts) in one file
