@@ -173,6 +173,7 @@ Host: localhost   Port: 5433   User: erp   Password: erp_password   Database: er
 | Login returns 401 | Check the username and password. If you changed `ADMIN_*` after the first run, see the note in Configuration. |
 | Every request returns 403 | You are logged in with a role other than SUPERADMIN. Log in as a SUPERADMIN. |
 | Want a completely fresh start | Step 6: `docker compose down -v`, then `docker compose up -d --build`. |
+| `GET /accounts/integrity` fails on an old local database | Entries written before the "cancel entries take inventory from the cancel movements" fix (Week 4) are not corrected. If `GET /accounts/integrity` fails on an old local database, reset it with `docker compose down -v` (then `docker compose up -d --build`). |
 
 ---
 

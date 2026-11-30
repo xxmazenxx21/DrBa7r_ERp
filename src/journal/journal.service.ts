@@ -129,6 +129,48 @@ const DOCUMENT_MOVEMENT: Record<TradeDocumentType, StockMovementType> = {
   SR: StockMovementType.SALE_RETURN,
 };
 
+/**
+ * The stock movements a document's CANCEL writes. The reversal of its entry
+ * takes every INVENTORY amount from them (Week 4 rule 7), not from the
+ * original entry: goods that leave on a cancel leave at the CURRENT average
+ * (PURCHASE_CANCEL, SALE_RETURN_CANCEL, TRANSFER_IN_CANCEL), so their value
+ * can differ from what came in; the difference goes to INVENTORY_VARIANCE.
+ */
+const CANCEL_MOVEMENTS: Record<
+  TradeDocumentType | 'ST',
+  readonly StockMovementType[]
+> = {
+  PI: [StockMovementType.PURCHASE_CANCEL],
+  PR: [StockMovementType.PURCHASE_RETURN_CANCEL],
+  SI: [StockMovementType.SALE_CANCEL],
+  SR: [StockMovementType.SALE_RETURN_CANCEL],
+  ST: [
+    StockMovementType.TRANSFER_OUT_CANCEL,
+    StockMovementType.TRANSFER_IN_CANCEL,
+  ],
+};
+
+/** A line of a reversing entry (no index: it is never a user's input). */
+type ReversalLine = Omit<ResolvedLine, 'index'>;
+
+/** An entry with its lines, as reverse() reads it. */
+type EntryWithLines = Prisma.JournalEntryGetPayload<{
+  include: { lines: true };
+}>;
+
+/** The pure mirror of an entry's lines: debit <-> credit, same order. */
+const mirrorLines = (original: EntryWithLines): ReversalLine[] =>
+  original.lines.map((l) => ({
+    accountId: l.accountId,
+    debit: l.credit,
+    credit: l.debit,
+    customerId: l.customerId,
+    supplierId: l.supplierId,
+    warehouseId: l.warehouseId,
+    branchId: l.branchId,
+    description: l.description,
+  }));
+
 /** A document that has (or had) an effect: POSTED, or POSTED then CANCELLED. */
 const HAS_EFFECT: ReadonlySet<DocumentStatus> = new Set<DocumentStatus>([
   DocumentStatus.POSTED,
@@ -356,7 +398,7 @@ export class JournalService {
     }
   }
 
-  private totals(lines: ResolvedLine[]) {
+  private totals(lines: { debit: Prisma.Decimal; credit: Prisma.Decimal }[]) {
     return {
       debit: lines.reduce((s, l) => s.plus(l.debit), ZERO),
       credit: lines.reduce((s, l) => s.plus(l.credit), ZERO),
@@ -427,9 +469,27 @@ export class JournalService {
    * lines, debit <-> credit, the SAME entryDate (decision 11), isReversal,
    * reversalOfId, description "عكس قيد JE-...", sourceKey "<key>:REVERSAL".
    * A reversing entry itself can't be reversed (400 field isReversal).
-   * Returns the reversing entry.
+   * Returns the reversing entry. Used by the manual entry and the vouchers;
+   * a document with stock uses reverseDocument() (inventory from the cancel
+   * movements).
    */
   async reverse(tx: Tx, entryId: string, userId: string) {
+    return this.reverseWith(tx, entryId, userId, (original) =>
+      Promise.resolve(mirrorLines(original)),
+    );
+  }
+
+  /**
+   * reverse() with the reversing lines built by `buildLines` from the
+   * original (after the claim, so the original is locked). The lines are
+   * checked like any entry (assertLines: balanced, leaf accounts ...).
+   */
+  private async reverseWith(
+    tx: Tx,
+    entryId: string,
+    userId: string,
+    buildLines: (original: EntryWithLines) => Promise<ReversalLine[]>,
+  ) {
     const claimed = await tx.journalEntry.updateMany({
       where: {
         id: entryId,
@@ -461,6 +521,11 @@ export class JournalService {
       where: { id: entryId },
       include: { lines: { orderBy: { lineNo: 'asc' } } },
     });
+    const lines = (await buildLines(original))
+      .filter((l) => !l.debit.isZero() || !l.credit.isZero())
+      .map((l, index) => ({ ...l, index }));
+    await this.assertLines(tx, lines);
+    const { debit } = this.totals(lines);
     const code = await this.numbering.next(tx, 'JE', original.entryDate);
     return tx.journalEntry.create({
       data: {
@@ -477,24 +542,89 @@ export class JournalService {
         isReversal: true,
         reversalOfId: original.id,
         branchId: original.branchId,
-        totalDebit: original.totalCredit,
-        totalCredit: original.totalDebit,
+        totalDebit: debit,
+        totalCredit: debit,
         createdBy: userId,
-        lines: {
-          create: original.lines.map((l) => ({
-            lineNo: l.lineNo,
-            accountId: l.accountId,
-            debit: l.credit,
-            credit: l.debit,
-            customerId: l.customerId,
-            supplierId: l.supplierId,
-            warehouseId: l.warehouseId,
-            branchId: l.branchId,
-            description: l.description,
-          })),
-        },
+        lines: { create: this.lineRows(lines, original.branchId) },
       },
     });
+  }
+
+  /**
+   * The reversing lines of a document whose cancel moved stock (PI PR SI SR
+   * ST): the mirror of the original, but every INVENTORY line is replaced by
+   * the value of the document's CANCEL movements in that warehouse
+   * (Σ totalCost: + = goods came back in = debit, - = goods went out =
+   * credit; the line keeps the original line's place, branch and
+   * description). Whatever is then needed to balance -> ONE
+   * INVENTORY_VARIANCE line "فرق تكلفة إلغاء <code>" (debit or credit).
+   * A cancel at the SAME cost (PR, SI) gives difference 0 = the pure mirror.
+   */
+  private async cancelReversalLines(
+    tx: Tx,
+    type: TradeDocumentType | 'ST',
+    id: string,
+    original: EntryWithLines,
+  ): Promise<ReversalLine[]> {
+    const inventoryId = await this.accountId(tx, SystemAccount.INVENTORY);
+    const moved = await tx.stockMovement.groupBy({
+      by: ['warehouseId'],
+      where: {
+        sourceType: type,
+        sourceId: id,
+        type: { in: [...CANCEL_MOVEMENTS[type]] },
+      },
+      _sum: { totalCost: true },
+      orderBy: { warehouseId: 'asc' },
+    });
+    const value = new Map(
+      moved.map((m) => [m.warehouseId, m._sum.totalCost ?? ZERO]),
+    );
+    const side = (v: Prisma.Decimal) => ({
+      debit: v.gt(0) ? v : ZERO,
+      credit: v.isNegative() ? v.neg() : ZERO,
+    });
+
+    const lines: ReversalLine[] = [];
+    const placed = new Set<string>();
+    for (const line of mirrorLines(original)) {
+      if (line.accountId !== inventoryId) {
+        lines.push(line);
+        continue;
+      }
+      const warehouseId = line.warehouseId!;
+      if (placed.has(warehouseId)) continue; // one line per warehouse
+      placed.add(warehouseId);
+      lines.push({ ...line, ...side(value.get(warehouseId) ?? ZERO) });
+    }
+    for (const [warehouseId, v] of value) {
+      if (placed.has(warehouseId)) continue; // not expected: no original line
+      lines.push({
+        accountId: inventoryId,
+        ...side(v),
+        customerId: null,
+        supplierId: null,
+        warehouseId,
+        branchId: original.branchId,
+        description: null,
+      });
+    }
+
+    const { debit, credit } = this.totals(lines);
+    const difference = debit.minus(credit);
+    if (!difference.isZero()) {
+      lines.push({
+        accountId: await this.accountId(tx, SystemAccount.INVENTORY_VARIANCE),
+        debit: difference.isNegative() ? difference.neg() : ZERO,
+        credit: difference.gt(0) ? difference : ZERO,
+        customerId: null,
+        supplierId: null,
+        warehouseId: null,
+        branchId: original.branchId,
+        description: `فرق تكلفة إلغاء ${original.sourceCode ?? original.code}`,
+      });
+    }
+    return lines;
   }
 
   /**
@@ -779,9 +909,14 @@ export class JournalService {
 
   /**
    * Cancels the automatic entry of a document: the LAST step of its cancel(),
-   * in the same transaction. = reverseBySource(): the entry becomes CANCELLED
-   * and a reversing entry with the same date is POSTED. A document with no
-   * entry (posted before Task 4 and not backfilled yet) -> nothing, null.
+   * in the same transaction, AFTER its cancel movements (the backfill of
+   * Task 6 calls it too, for CANCELLED documents). The entry becomes
+   * CANCELLED and a reversing entry with the same date is POSTED.
+   * PI PR SI SR ST: the reversal's INVENTORY lines = the document's CANCEL
+   * movements, the difference -> one 5102 line (cancelReversalLines, rule 7).
+   * RV PV (no stock): the pure mirror (reverseBySource). SC has no cancel.
+   * A document with no entry (posted before Task 4 and not backfilled yet)
+   * -> nothing, null. Already reversed -> that reversal (idempotent).
    */
   async reverseDocument(
     tx: Tx,
@@ -789,7 +924,21 @@ export class JournalService {
     id: string,
     userId: string,
   ): Promise<JournalEntry | null> {
-    return this.reverseBySource(tx, type, id, userId);
+    if (type === 'RV' || type === 'PV' || type === 'SC') {
+      return this.reverseBySource(tx, type, id, userId);
+    }
+    const key = sourceKeyOf(type, id)!;
+    const original = await tx.journalEntry.findUnique({
+      where: { sourceKey: key },
+    });
+    if (!original) return null;
+    const done = await tx.journalEntry.findUnique({
+      where: { sourceKey: `${key}:REVERSAL` },
+    });
+    if (done) return done;
+    return this.reverseWith(tx, original.id, userId, (entry) =>
+      this.cancelReversalLines(tx, type, id, entry),
+    );
   }
 
   // ------------------------------------------------------------ stock adjustments

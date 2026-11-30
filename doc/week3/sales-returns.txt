@@ -334,6 +334,11 @@ SALES RETURN APIs
                 قيد, same date, debit <-> credit) is POSTED. A return posted
                 before Week 4 has no entry yet: nothing to reverse. The
                 response doesn't change.
+                The 1104 line of the reversal = the SALE_RETURN_CANCEL
+                movements (the goods leave at the CURRENT average), and a 5102
+                line "فرق تكلفة إلغاء SR-..." takes any difference (the COGS
+                line stays the exact mirror; fix after Week 4 Task 9;
+                doc/week4/00-overview.txt "The reversing entry of a cancel").
    Response (201): { "message": "Sales return cancelled successfully", "data": { ...return object, "status": "CANCELLED" } }
 
    Effect on the item card, brush in Maadi:

@@ -151,7 +151,40 @@ cancelled. The responses of post / cancel don't change.
   post()    ends with  JournalService.recordDocument(tx, 'SI', id, userId)
   cancel()  ends with  JournalService.reverseDocument(tx, 'SI', id, userId)
             = the entry becomes CANCELLED + a reversing entry "عكس قيد JE-..."
-              (same date, debit <-> credit; rule 4, decision 11)
+              (same date; rule 4, decision 11): the original's lines with
+              debit <-> credit, EXCEPT the inventory (see "The reversing entry
+              of a cancel" below)
+
+The reversing entry of a cancel (fix after Task 9; PI PR SI SR and ST)
+  A cancel puts its own stock movements first (PURCHASE_CANCEL,
+  PURCHASE_RETURN_CANCEL, SALE_CANCEL, SALE_RETURN_CANCEL,
+  TRANSFER_OUT_CANCEL / TRANSFER_IN_CANCEL). Goods that LEAVE on a cancel
+  leave at the CURRENT average (Week 2 decision, kept), so their value can
+  differ from the value they came in with. Rule 7 says the inventory amount
+  of an entry = the totalCost of the document's movements, so:
+    - every line except 1104 = the original line, debit <-> credit;
+    - every 1104 line = sum(totalCost) of the document's CANCEL movements in
+      that warehouse (goods out = credit, goods in = debit), same place,
+      branch and description as the original line;
+    - whatever is then needed to balance -> ONE 5102 INVENTORY_VARIANCE line
+      "فرق تكلفة إلغاء <document number>" (debit or credit).
+  A purchase return / sales invoice cancel puts the goods back at the SAME
+  cost they left with, so the difference is 0: no 5102 line, the reversal is
+  the exact mirror (e.g. PR-2026-000001's JE-2026-000004 above). The manual
+  entry and the vouchers (no stock) keep the exact mirror.
+  Example (after W3-22, Maadi 145 @ 10.6818): a purchase invoice of 12
+  brushes at 10.00 (CASH) is posted -> Maadi 157 @ 10.6297, entry 1104 Dr 120
+  · 2101 Cr 120 · 2101 Dr 120 · 1101 Cr 120. It is cancelled ->
+  PURCHASE_CANCEL -127.56 (12 x 10.6297) and the reversal is
+    1104 Cr 127.56 (not 120) · 2101 Dr 120 · 2101 Cr 120 · 1101 Dr 120
+    · 5102 Dr 7.56 "فرق تكلفة إلغاء PI-..."
+  so 1104 keeps the stock value (GET /accounts/integrity INVENTORY_VALUE ok).
+  A transfer cancelled after the destination's average went up (10.8875 ->
+  12) -> 1104 Cr 144.00 on the destination (TRANSFER_IN_CANCEL) · 1104 Dr
+  135.59 on the source (TRANSFER_OUT_CANCEL, the cost it left with) · 5102 Dr
+  8.41. Entries written before this fix are not corrected (only test
+  databases exist): if GET /accounts/integrity fails on an old local
+  database, reset it with docker compose down -v.
 
 The entry is POSTED, number JE-<year of the document date>-NNNNNN, and has:
   entryDate   = the document date (invoiceDate / returnDate)
@@ -274,7 +307,9 @@ ST تحويل مخزني (value = the movements' totalCost, rule 7)
   1  1104 INVENTORY debit   sum(totalCost) of its TRANSFER_IN movements          warehouseId = to, branchId = its branch    تحويل مخزني ST-... - وارد <to>
   2  1104 INVENTORY credit  sum(-totalCost) of its TRANSFER_OUT movements        warehouseId = from, branchId = its branch  تحويل مخزني ST-... - صادر <from>
   entry branch = the source warehouse's; description "تحويل مخزني ST-... - من <from> إلى <to>".
-  Cancel = reverseDocument (CANCELLED + "عكس قيد JE-...").
+  Cancel = reverseDocument (CANCELLED + "عكس قيد JE-..."): the 1104 lines come
+  from its TRANSFER_IN_CANCEL / TRANSFER_OUT_CANCEL movements, the difference
+  -> 5102 (see "The reversing entry of a cancel" in the Task 4 part).
 
 SC جرد (from its ADJUSTMENT movements)
   #  account                  side    amount                                                  on the line
@@ -356,7 +391,10 @@ What it goes over (code: src/journal/journal-backfill.service.ts):
      their entry when posted; the backfill only writes one that went
      missing, and doesn't touch Voucher.journalEntryId.
   4  every CANCELLED one of them -> reverseDocument (CANCELLED + the reversing
-     entry, same date), always after its original.
+     entry, same date), always after its original. It is the same function as
+     a cancel, so the reversal's 1104 lines come from the document's cancel
+     movements and the difference goes to 5102 (see "The reversing entry of
+     a cancel").
   Order: all of them in ONE timeline by entry date, then by the time it
   happened (posting / cancel / movement / creation), so the JE numbers follow
   the dates. createdBy of an entry = the document's postedBy (a reversal: its

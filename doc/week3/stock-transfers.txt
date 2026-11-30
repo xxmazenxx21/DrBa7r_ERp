@@ -265,6 +265,11 @@ STOCK TRANSFER APIs
    Journal (since Week 4 Task 5): the same transaction also reverses the
                 transfer's entry (CANCELLED + "عكس قيد JE-...", same date).
                 A transfer posted before Task 5 has no entry: nothing to reverse.
+                The reversal's 1104 lines = the TRANSFER_IN_CANCEL (destination,
+                credit, at its CURRENT average) and TRANSFER_OUT_CANCEL (source,
+                debit, at the cost it left with) movements; a 5102 line
+                "فرق تكلفة إلغاء ST-..." takes any difference (fix after Week 4
+                Task 9; doc/week4/00-overview.txt "The reversing entry of a cancel").
    Response (201): { "message": "Stock transfer cancelled successfully", "data": { ...transfer object, "status": "CANCELLED" } }
    Errors:
    - 409 not POSTED

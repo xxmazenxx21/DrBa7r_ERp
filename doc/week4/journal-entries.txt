@@ -47,6 +47,15 @@ always. There are two kinds of entries:
     with debit <-> credit, the SAME entryDate (decision 11), POSTED,
     isReversal true, description "عكس قيد JE-2026-000001". Original +
     reversal = 0 on every account. A reversing entry can't be cancelled.
+    That is the manual entry and the vouchers. The automatic entry of a
+    document whose cancel moves stock (PI PR SI SR ST, fix after Task 9):
+    the same, except that every 1104 المخزون line takes the value of the
+    document's CANCEL movements in that warehouse (goods out = credit, in =
+    debit), and ONE 5102 line "فرق تكلفة إلغاء <document number>" balances
+    the entry when that value differs from the original (goods that leave on
+    a cancel leave at the CURRENT average). Then original + reversal is 0 on
+    every account except 1104 / 5102. Details and an example:
+    doc/week4/00-overview.txt "The reversing entry of a cancel".
   Any other action -> 409 INVALID_STATUS.
 
   Balance of an account (rule 5, shown from Task 8) = the sum of the lines of

@@ -4,7 +4,10 @@ FRONTEND - READ THIS FIRST (Week 4 backend changes: accounting / الحسابا�
 >>> This file is updated with every Week 4 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 4 Task 9 (your 3 questions, all CHANGES to old screens ->
+Last update: fix after Week 4 Task 9 (the reversing entry of a cancelled
+purchase invoice / sales return / stock transfer can have one extra line on
+5102 "فرق تكلفة إلغاء ..." -> PART 4; no request or response shape changes).
+Previous: Week 4 Task 9 (your 3 questions, all CHANGES to old screens ->
 PART 0 entries 0.9, 0.10, 0.11: posting a purchase invoice whose supplier
 invoice number is already posted for the same supplier is refused; deleting
 a product that still has stock is refused (and its units are deleted with
@@ -506,6 +509,13 @@ No screen changes: this is what happens behind the post / cancel buttons
     "فاتورة بيع SI-2026-000001 - صيدلية الشفاء".
   - Cancel it -> that entry becomes CANCELLED and a reversing entry
     "عكس قيد JE-..." (same date, debit <-> credit, isReversal true) is POSTED.
+    Since the fix after Task 9: when the cancel takes goods OUT of stock
+    (purchase invoice, sales return, and the destination of a stock transfer)
+    they leave at today's average cost, so the reversal's 1104 المخزون line
+    can differ from the original and ONE extra line on 5102 فروق وتسويات
+    المخزون "فرق تكلفة إلغاء PI-..." balances it. Nothing to change on your
+    side: show the lines as they come (a reversal can have one more line
+    than its original).
   - A DRAFT document has no entry. A document posted before this change has no
     entry yet (it comes with the retroactive entries, Task 6).
 

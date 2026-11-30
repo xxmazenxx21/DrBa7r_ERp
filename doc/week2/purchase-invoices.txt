@@ -321,6 +321,11 @@ PURCHASE INVOICE APIs
                 قيد, same date, debit <-> credit) is POSTED. A invoice posted
                 before Week 4 has no entry yet: nothing to reverse. The
                 response doesn't change.
+                The 1104 line of the reversal = the PURCHASE_CANCEL movements
+                (the goods leave at the CURRENT average), and a 5102 line
+                "فرق تكلفة إلغاء PI-..." takes any difference (fix after
+                Week 4 Task 9; doc/week4/00-overview.txt "The reversing entry
+                of a cancel").
    Response (201): { "message": "Purchase invoice cancelled successfully", "data": { ...invoice object, "status": "CANCELLED" } }
    Errors:
    - 409 not POSTED

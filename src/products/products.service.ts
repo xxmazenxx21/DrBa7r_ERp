@@ -168,6 +168,10 @@ export class ProductsService {
    *    stock change of this product that is running right now finishes first
    *    (a new stock row holds a key-share lock on the product until it
    *    commits) and the count below sees it.
+   *    FOR UPDATE (not FOR NO KEY UPDATE) on the Product row on purpose: it
+   *    is the only mode that also waits for a stock-in that is CREATING a new
+   *    stock row (its insert holds a key-share lock on the product), so a
+   *    product is never deleted while stock arrives.
    * 2. Any active ProductInventory row with quantity > 0 -> 400 BAD_REQUEST
    *    field `id`: the stock must be moved or adjusted to 0 first.
    * 3. Soft delete the product AND its active product units (their barcodes

@@ -20,7 +20,7 @@ One section per task. Each entry says:
 
 Every Week 4 task updates this file in the same commit.
 
-Last update: Week 4 Task 9 (commit "week4 task 9: frontend questions - supplier invoice number, product delete, return date").
+Last update: fix after Week 4 Task 9 (commit "week4 fix: cancel entries take inventory from the cancel movements").
 
 
 =====================================================================
@@ -692,3 +692,67 @@ supplier invoice number, and no product is deleted.
 Not logged here (Week 4 things): doc/FRONTEND_WEEK4_READ_FIRST.txt PART 0
 entries 0.9 - 0.11, doc/week4/00-overview.txt (a pointer under the 18
 decisions), requests.http "WEEK 4 - SAMPLES (task 9)" (new, at the end).
+
+
+=====================================================================
+Fix after Task 9 - cancel entries take inventory from the cancel movements  (commit "week4 fix: cancel entries take inventory from the cancel movements")
+=====================================================================
+The problem (found in Task 9): a cancel that takes goods OUT of stock
+(PURCHASE_CANCEL, SALE_RETURN_CANCEL, TRANSFER_IN_CANCEL) moves them at the
+CURRENT average (Week 2 decision, kept), but reverseDocument() wrote the
+exact mirror of the original entry, so 1104 gave back the ORIGINAL value and
+drifted from the stock value (integrity INVENTORY_VALUE failed; against
+rule 7). The fix itself is Week 4 code (JournalService.reverseDocument:
+for PI PR SI SR ST the reversal's 1104 lines = the document's cancel
+movements per warehouse, the difference -> ONE 5102 line "فرق تكلفة إلغاء
+<code>"; manual entries / vouchers keep the exact mirror; the backfill uses
+the same function) and is not logged here. Old-week files it touched:
+
+F.1 File / module : doc/week2/purchase-invoices.txt (7) Cancel, Journal note)
+    Week           : Week 2 (purchase invoices)
+    Change         : BEFORE: the reversing entry = "debit <-> credit".
+                     AFTER:  + its 1104 line = the PURCHASE_CANCEL movements
+                     (current average), a 5102 line takes the difference.
+    Why            : the docs describe the real reversal.
+    Frontend       : no request / response change (FRONTEND PART 4 note: a
+                     reversal can have one more line than its original).
+
+F.2 File / module : doc/week3/sales-returns.txt (Cancel, Journal note)
+    Week           : Week 3 (sales returns)
+    Change         : the same note: 1104 = the SALE_RETURN_CANCEL movements,
+                     COGS stays the mirror, 5102 takes the difference.
+    Why            : as F.1.
+    Frontend       : as F.1.
+
+F.3 File / module : doc/week3/stock-transfers.txt (Cancel, Journal note)
+    Week           : Week 3 (stock transfers)
+    Change         : the same note: 1104 = TRANSFER_IN_CANCEL (destination,
+                     credit) / TRANSFER_OUT_CANCEL (source, debit), 5102 takes
+                     the difference.
+    Why            : as F.1.
+    Frontend       : as F.1.
+
+F.4 File / module : README.md (Troubleshooting)
+    Week           : all weeks (project file)
+    Change         : new row: entries written before this fix are not
+                     corrected; "if GET /accounts/integrity fails on an old
+                     local database, reset it with docker compose down -v".
+    Why            : only test databases exist, so old entries are not
+                     rewritten.
+    Frontend       : only if their local database has old cancels (reset it).
+
+F.5 File / module : CLAUDE.md
+    Week           : all weeks (project file)
+    Change         : the Journal conventions (Document entries + Retroactive
+                     entries): "a cancel entry's inventory = its cancel
+                     movements, difference to 5102"; Week 4 progress: the fix.
+    Why            : keep CLAUDE.md true.
+    Frontend       : no.
+
+Not changed: purchase-returns.txt and sales-invoices.txt (their cancels put
+the goods back at the SAME cost, so the reversal stays the exact mirror; the
+"debit <-> credit" text is still true), no route, DTO, response, Prisma model
+or migration. The Week 2 / Week 3 big tests are untouched and still green on
+an empty database (218 @ 10.6818; Maadi 145; Nasr City 24); PR-2026-000001's
+reversal JE-2026-000004 is still the exact mirror (difference 0); trial
+balance 3,089.76 = 3,089.76.
