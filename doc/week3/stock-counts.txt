@@ -215,6 +215,12 @@ STOCK COUNT APIs
                 the balance at this moment (none when the difference is 0).
                 Saves difference and unitCost on each counted line. All or
                 nothing; pressing it twice can't post twice.
+   Journal (since Week 4 Task 5): the same transaction also writes the
+                count's journal entry (POSTED, sourceType SC, sourceCode = the
+                count code, entryDate = countDate), from its ADJUSTMENT
+                movements: shortage -> 5102 فروق وتسويات المخزون debit / 1104
+                المخزون credit; surplus -> 1104 debit / 5102 credit (10.68
+                shortage in the story). No difference at all -> no entry.
    Response (201): { "message": "Stock count posted successfully", "data": { ...stock count object, "status": "POSTED" } }
    Errors:
    - 400 no line counted (the count stays DRAFT)

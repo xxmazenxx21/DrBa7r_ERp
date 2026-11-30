@@ -137,6 +137,22 @@ export function dateFilter(
   return range;
 }
 
+/**
+ * The calendar date in Cairo of `at` (default: now), as a @db.Date (UTC
+ * midnight). e.g. 2026-11-30 23:30 UTC -> 2026-12-01 (Cairo is UTC+2).
+ * Used for the entries that have no document date (a manual stock
+ * adjustment, a customer / supplier opening balance).
+ */
+export function cairoDate(at: Date = new Date()): Date {
+  const ymd = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(at); // "2026-11-30"
+  return new Date(ymd);
+}
+
 /** Today as a @db.Date (UTC midnight). */
 export function todayDate(): Date {
   return new Date(new Date().toISOString().slice(0, 10));

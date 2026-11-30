@@ -10,19 +10,22 @@ import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists } from '../utils/exists/assert-exists';
 import { StockService } from '../stock/stock.service';
+import { JournalService } from '../journal/journal.service';
 
 @Injectable()
 export class ProductInventoryService {
   constructor(
     private prisma: PrismaService,
     private stock: StockService,
+    private journal: JournalService,
   ) {}
 
   /**
    * POST /product-inventory/inventory/:inventoryId
    * Puts a product in a warehouse with an opening quantity and cost. The row
    * is created (or a soft-deleted one restored) EMPTY, then StockService.adjust
-   * sets the quantity / cost and writes an OPENING movement (رصيد افتتاحي).
+   * sets the quantity / cost and writes an OPENING movement (رصيد افتتاحي),
+   * then the journal entry INVENTORY / OPENING_BALANCE (Task 5), same tx.
    */
   async create(
     inventoryId: string,
@@ -59,16 +62,18 @@ export class ProductInventoryService {
       );
     }
 
-    const { balance } = await this.prisma.$transaction((tx) =>
-      this.stock.adjust(tx, {
+    const { balance } = await this.prisma.$transaction(async (tx) => {
+      const result = await this.stock.adjust(tx, {
         productId,
         warehouseId: inventoryId,
         newQuantity: quantity,
         newCost: costPrice,
         type: 'OPENING',
         userId,
-      }),
-    );
+      });
+      await this.journal.recordStockAdjustment(tx, result, 'OPENING', userId);
+      return result;
+    });
 
     return ok(
       existing
@@ -136,7 +141,8 @@ export class ProductInventoryService {
    * PATCH /product-inventory/:id  (manual correction / stock count)
    * Sets quantity and/or costPrice through StockService.adjust, which writes
    * an ADJUSTMENT movement with the difference. "reason" is required when
-   * something actually changes.
+   * something actually changes. Then the journal entry of the value
+   * difference (INVENTORY / 5102, Task 5), same tx.
    */
   async update(
     id: string,
@@ -154,16 +160,23 @@ export class ProductInventoryService {
       throw new NotFoundException(`Product inventory with ID ${id} not found`);
     }
 
-    const { balance } = await this.prisma.$transaction((tx) =>
-      this.stock.adjust(tx, {
+    const { balance } = await this.prisma.$transaction(async (tx) => {
+      const result = await this.stock.adjust(tx, {
         productId: productInventory.productId,
         warehouseId: productInventory.inventoryId,
         newQuantity: updateProductInventoryDto.quantity,
         newCost: updateProductInventoryDto.costPrice,
         reason: updateProductInventoryDto.reason,
         userId,
-      }),
-    );
+      });
+      await this.journal.recordStockAdjustment(
+        tx,
+        result,
+        'ADJUSTMENT',
+        userId,
+      );
+      return result;
+    });
 
     return ok('Product inventory updated successfully', balance);
   }
@@ -172,7 +185,8 @@ export class ProductInventoryService {
    * DELETE /product-inventory/:id
    * If there is stock, it is first adjusted to 0 (ADJUSTMENT movement, reason
    * "حذف الصنف من المخزن"), then the row is soft-deleted. So a deleted row
-   * always has quantity 0 and the item card still adds up.
+   * always has quantity 0 and the item card still adds up. The adjustment
+   * gets its journal entry (INVENTORY credit / 5102 debit, Task 5).
    */
   async remove(id: string, userId: string) {
     const productInventory = await this.prisma.productInventory.findFirst({
@@ -187,13 +201,19 @@ export class ProductInventoryService {
     }
 
     await this.prisma.$transaction(async (tx) => {
-      await this.stock.adjust(tx, {
+      const result = await this.stock.adjust(tx, {
         productId: productInventory.productId,
         warehouseId: productInventory.inventoryId,
         newQuantity: 0,
         reason: 'حذف الصنف من المخزن',
         userId,
       });
+      await this.journal.recordStockAdjustment(
+        tx,
+        result,
+        'ADJUSTMENT',
+        userId,
+      );
       await tx.productInventory.update({
         where: { id },
         data: { deletedAt: new Date() },

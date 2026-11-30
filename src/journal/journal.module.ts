@@ -11,7 +11,9 @@ import { JournalEntriesController } from './journal-entries.controller';
   providers: [JournalService, JournalEntriesService],
   // Documents call JournalService in their own post / cancel transaction:
   // purchase / sales invoices and returns use recordDocument /
-  // reverseDocument (Task 4).
+  // reverseDocument (Task 4); stock transfers / counts too, product-inventory
+  // uses recordStockAdjustment and customer / supplier the opening-balance
+  // methods (Task 5).
   exports: [JournalService],
 })
 export class JournalModule {}

@@ -12,6 +12,7 @@ import { CreateCustomerDto } from './dto/create-customer.dto';
 import { UpdateCustomerDto } from './dto/update-customer.dto';
 import { Roles } from '../decorators/roles.decorator';
 import { Role } from '../utils/enum/enum';
+import { CurrentUser } from '../decorators/current-user.decorator';
 
 @Controller('customer')
 export class CustomerController {
@@ -19,8 +20,11 @@ export class CustomerController {
 
   @Post()
   @Roles(Role.SUPERADMIN)
-  create(@Body() createCustomerDto: CreateCustomerDto) {
-    return this.customerService.create(createCustomerDto);
+  create(
+    @Body() createCustomerDto: CreateCustomerDto,
+    @CurrentUser('sub') userId: string,
+  ) {
+    return this.customerService.create(createCustomerDto, userId);
   }
 
   @Get()
@@ -40,8 +44,9 @@ export class CustomerController {
   update(
     @Param('id') id: string,
     @Body() updateCustomerDto: UpdateCustomerDto,
+    @CurrentUser('sub') userId: string,
   ) {
-    return this.customerService.update(id, updateCustomerDto);
+    return this.customerService.update(id, updateCustomerDto, userId);
   }
 
   @Delete(':id')

@@ -15,7 +15,7 @@ import {
 import { NumberingService } from '../numbering/numbering.service';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { DecimalInput } from '../utils/document/document-totals';
-import { invalidStatus } from '../utils/document/document-lines';
+import { cairoDate, invalidStatus } from '../utils/document/document-lines';
 import { SystemAccount } from '../utils/accounting/system-accounts';
 import {
   buildPurchaseInvoiceEntry,
@@ -23,6 +23,16 @@ import {
   buildSalesInvoiceEntry,
   buildSalesReturnEntry,
 } from './document-entries';
+import {
+  buildOpeningBalanceEntry,
+  buildStockAdjustmentEntry,
+  buildStockCountEntry,
+  buildTransferEntry,
+  OpeningParty,
+  PartyType,
+  stockAdjustmentValue,
+} from './stock-entries';
+import type { StockResult } from '../stock/stock.service';
 
 type Tx = Prisma.TransactionClient;
 const ZERO = new Prisma.Decimal(0);
@@ -96,11 +106,17 @@ const KEYED_SOURCES: ReadonlySet<JournalSource> = new Set<JournalSource>([
 
 const SYSTEM_KEYS: ReadonlySet<string> = new Set(Object.values(SystemAccount));
 
-/** The documents that recordDocument() / reverseDocument() handle (Task 4). */
-export type EntryDocumentType = 'PI' | 'PR' | 'SI' | 'SR';
+/** The trade documents of Task 4 (purchase / sales invoices and returns). */
+type TradeDocumentType = 'PI' | 'PR' | 'SI' | 'SR';
+
+/**
+ * The documents that recordDocument() / reverseDocument() handle: the trade
+ * documents (Task 4) + stock transfer ST and stock count SC (Task 5).
+ */
+export type EntryDocumentType = TradeDocumentType | 'ST' | 'SC';
 
 /** The stock movements that carry the value of each document's goods. */
-const DOCUMENT_MOVEMENT: Record<EntryDocumentType, StockMovementType> = {
+const DOCUMENT_MOVEMENT: Record<TradeDocumentType, StockMovementType> = {
   PI: StockMovementType.PURCHASE,
   PR: StockMovementType.PURCHASE_RETURN,
   SI: StockMovementType.SALE,
@@ -142,7 +158,12 @@ const fail = (message: string, code: ErrorCode, field: string) =>
  *   document; nothing to do for an old document that has no entry.
  * - recordDocument(tx, 'PI' | 'PR' | 'SI' | 'SR', id, userId) /
  *   reverseDocument(...): the entry of a purchase / sales invoice or return,
- *   built by document-entries.ts from what is stored in the db (Task 4).
+ *   built by document-entries.ts from what is stored in the db (Task 4);
+ *   also 'ST' | 'SC' (stock transfer / count, stock-entries.ts, Task 5).
+ * - recordStockAdjustment(tx, result, 'OPENING' | 'ADJUSTMENT', userId): the
+ *   entry of POST / PATCH / DELETE product-inventory (Task 5).
+ * - recordPartyOpening / replacePartyOpening: the opening balance of a
+ *   customer / supplier (Task 5).
  * - createDraft / updateDraft / deleteDraft / postDraft: the manual entry
  *   (JournalEntriesService checks the request, then calls these).
  * None of them opens its own transaction: they take `tx` from the caller.
@@ -483,7 +504,8 @@ export class JournalService {
   // ------------------------------------------------------------ document entries
 
   /**
-   * The automatic entry of a purchase / sales invoice or return (Task 4).
+   * The automatic entry of a purchase / sales invoice or return (Task 4),
+   * of a stock transfer ST or a stock count SC (Task 5, stock-entries.ts).
    * Called as the LAST step of the document's post(), in the same
    * transaction (after its stock movements), and by the backfill (Task 6)
    * for old documents. It loads everything from the db with `tx` (the
@@ -501,6 +523,36 @@ export class JournalService {
     id: string,
     userId: string,
   ): Promise<JournalEntry | null> {
+    const input =
+      type === 'ST'
+        ? await this.transferEntryInput(tx, id, userId)
+        : type === 'SC'
+          ? await this.stockCountEntryInput(tx, id, userId)
+          : await this.tradeEntryInput(tx, type, id, userId);
+    return this.recordIfAny(tx, input);
+  }
+
+  /** Writes the entry, unless every amount is 0 (then nothing, null). */
+  private recordIfAny(
+    tx: Tx,
+    input: RecordEntryInput,
+  ): Promise<JournalEntry | null> {
+    const hasAmount = input.lines.some(
+      (l) =>
+        !new Prisma.Decimal(l.debit ?? 0).isZero() ||
+        !new Prisma.Decimal(l.credit ?? 0).isZero(),
+    );
+    if (!hasAmount) return Promise.resolve(null); // e.g. free goods, a count with no difference
+    return this.record(tx, input);
+  }
+
+  /** PI / PR / SI / SR (Task 4): the document, its lines and movements. */
+  private async tradeEntryInput(
+    tx: Tx,
+    type: TradeDocumentType,
+    id: string,
+    userId: string,
+  ): Promise<RecordEntryInput> {
     const movements = await tx.stockMovement.findMany({
       where: { sourceType: type, sourceId: id, type: DOCUMENT_MOVEMENT[type] },
       select: { totalCost: true },
@@ -586,14 +638,82 @@ export class JournalService {
         movements,
       });
     }
+    return input;
+  }
 
-    const hasAmount = input.lines.some(
-      (l) =>
-        !new Prisma.Decimal(l.debit ?? 0).isZero() ||
-        !new Prisma.Decimal(l.credit ?? 0).isZero(),
-    );
-    if (!hasAmount) return null; // e.g. an invoice of free goods: nothing to record
-    return this.record(tx, input);
+  /**
+   * ST (Task 5): the transfer, its two warehouses (+ branch) and its
+   * TRANSFER_OUT / TRANSFER_IN movements (not the *_CANCEL ones: a cancelled
+   * transfer keeps its original movements, its entry is reversed).
+   */
+  private async transferEntryInput(
+    tx: Tx,
+    id: string,
+    userId: string,
+  ): Promise<RecordEntryInput> {
+    const warehouse = { select: { id: true, name: true, branchId: true } };
+    const doc = await tx.stockTransfer.findUniqueOrThrow({
+      where: { id },
+      include: { fromWarehouse: warehouse, toWarehouse: warehouse },
+    });
+    this.assertHasEffect('ST', doc);
+    const movements = await tx.stockMovement.findMany({
+      where: {
+        sourceType: 'ST',
+        sourceId: id,
+        type: {
+          in: [StockMovementType.TRANSFER_OUT, StockMovementType.TRANSFER_IN],
+        },
+      },
+      select: { type: true, totalCost: true },
+      orderBy: { id: 'asc' },
+    });
+    return buildTransferEntry({
+      id: doc.id,
+      code: doc.code,
+      date: doc.transferDate,
+      from: doc.fromWarehouse,
+      to: doc.toWarehouse,
+      outMovements: movements.filter(
+        (m) => m.type === StockMovementType.TRANSFER_OUT,
+      ),
+      inMovements: movements.filter(
+        (m) => m.type === StockMovementType.TRANSFER_IN,
+      ),
+      userId,
+    });
+  }
+
+  /** SC (Task 5): the count, its warehouse (+ branch), its ADJUSTMENT movements. */
+  private async stockCountEntryInput(
+    tx: Tx,
+    id: string,
+    userId: string,
+  ): Promise<RecordEntryInput> {
+    const doc = await tx.stockCount.findUniqueOrThrow({
+      where: { id },
+      include: {
+        warehouse: { select: { id: true, name: true, branchId: true } },
+      },
+    });
+    this.assertHasEffect('SC', doc);
+    const movements = await tx.stockMovement.findMany({
+      where: {
+        sourceType: 'SC',
+        sourceId: id,
+        type: StockMovementType.ADJUSTMENT,
+      },
+      select: { totalCost: true },
+      orderBy: { id: 'asc' },
+    });
+    return buildStockCountEntry({
+      id: doc.id,
+      code: doc.code,
+      date: doc.countDate,
+      warehouse: doc.warehouse,
+      movements,
+      userId,
+    });
   }
 
   /**
@@ -609,6 +729,105 @@ export class JournalService {
     userId: string,
   ): Promise<JournalEntry | null> {
     return this.reverseBySource(tx, type, id, userId);
+  }
+
+  // ------------------------------------------------------------ stock adjustments
+
+  /**
+   * The entry of a manual stock change of product-inventory (Task 5), called
+   * right after StockService.adjust() in the same transaction:
+   *   POST   -> 'OPENING'    (OPENING_STOCK, INVENTORY / OPENING_BALANCE)
+   *   PATCH / DELETE -> 'ADJUSTMENT' (STOCK_ADJUSTMENT, INVENTORY / 5102)
+   * value = m2(newQty x newCost - oldQty x oldCost) from result.previous and
+   * result.balance (rule 7's exception: a cost-only change has a value).
+   * No movement (nothing changed) or value 0 -> no entry, null.
+   * sourceId = the movement id; entryDate = today in Cairo.
+   * NOT for a stock count: its movements belong to the SC document, which has
+   * its own entry (recordDocument 'SC') -> a movement with a sourceType is
+   * skipped here.
+   */
+  async recordStockAdjustment(
+    tx: Tx,
+    result: StockResult,
+    type: 'OPENING' | 'ADJUSTMENT',
+    userId: string,
+  ): Promise<JournalEntry | null> {
+    const { movement, previous, balance } = result;
+    if (!movement || !previous || movement.sourceType) return null;
+    const value = stockAdjustmentValue(previous, balance);
+    if (value.isZero()) return null;
+    const [warehouse, product] = await Promise.all([
+      tx.inventory.findUniqueOrThrow({
+        where: { id: movement.warehouseId },
+        select: { id: true, name: true, branchId: true },
+      }),
+      tx.product.findUniqueOrThrow({
+        where: { id: movement.productId },
+        select: { code: true, name: true },
+      }),
+    ]);
+    return this.record(
+      tx,
+      buildStockAdjustmentEntry({
+        type,
+        movementId: movement.id,
+        date: cairoDate(),
+        value,
+        warehouse,
+        product,
+        reason: movement.reason,
+        userId,
+      }),
+    );
+  }
+
+  // ------------------------------------------------------------ opening balances
+
+  /**
+   * The opening-balance entry of a customer / supplier (Task 5), from its
+   * STORED openingBalance (CUSTOMER_OPENING / SUPPLIER_OPENING; see
+   * buildOpeningBalanceEntry). entryDate = the party's creation date (Cairo).
+   * openingBalance 0 -> no entry, null. Called by create() in its transaction.
+   */
+  async recordPartyOpening(
+    tx: Tx,
+    type: PartyType,
+    party: OpeningParty & { createdAt: Date },
+    userId: string,
+  ): Promise<JournalEntry | null> {
+    return this.recordIfAny(
+      tx,
+      buildOpeningBalanceEntry(type, party, cairoDate(party.createdAt), userId),
+    );
+  }
+
+  /**
+   * After openingBalance changed (the party row is already updated, in the
+   * caller's transaction): the last active opening entry of the party (if
+   * any) is reversed (CANCELLED + a reversing entry, same date), then the new
+   * one is recorded (if != 0). The caller checks the lock first.
+   */
+  async replacePartyOpening(
+    tx: Tx,
+    type: PartyType,
+    party: OpeningParty & { createdAt: Date },
+    userId: string,
+  ): Promise<JournalEntry | null> {
+    const last = await tx.journalEntry.findFirst({
+      where: {
+        sourceType:
+          type === 'CUSTOMER'
+            ? JournalSource.CUSTOMER_OPENING
+            : JournalSource.SUPPLIER_OPENING,
+        sourceId: party.id,
+        status: DocumentStatus.POSTED,
+        isReversal: false,
+        deletedAt: null,
+      },
+      orderBy: [{ createdDate: 'desc' }, { code: 'desc' }],
+    });
+    if (last) await this.reverse(tx, last.id, userId);
+    return this.recordPartyOpening(tx, type, party, userId);
   }
 
   /** Only a document that was posted has an entry (a bug otherwise: 500). */

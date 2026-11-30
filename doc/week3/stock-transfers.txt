@@ -237,6 +237,14 @@ STOCK TRANSFER APIs
                 the destination at that same cost (TRANSFER_IN). Saves the
                 line's unitCost and the header totalCost. All or nothing;
                 pressing it twice can't post twice.
+   Journal (since Week 4 Task 5): the same transaction also writes the
+                transfer's journal entry (POSTED, sourceType ST, sourceCode =
+                the transfer code, entryDate = transferDate): 1104 المخزون
+                debit (destination warehouse) / 1104 credit (source warehouse),
+                both = the movements' totalCost (256.36 in the story). If the
+                entry can't be written, nothing is posted. The response
+                doesn't change (doc/week4/00-overview.txt "The entries of the
+                stock and of the opening balances").
    Response (201): { "message": "Stock transfer posted successfully", "data": { ...transfer object, "status": "POSTED", "totalCost": "256.36" } }
    Errors:
    - 409 not DRAFT
@@ -254,6 +262,9 @@ STOCK TRANSFER APIs
                 destination (TRANSFER_IN_CANCEL) and come back into the source
                 at the SAME unitCost they left with (TRANSFER_OUT_CANCEL).
                 unitCost and totalCost stay as they were.
+   Journal (since Week 4 Task 5): the same transaction also reverses the
+                transfer's entry (CANCELLED + "عكس قيد JE-...", same date).
+                A transfer posted before Task 5 has no entry: nothing to reverse.
    Response (201): { "message": "Stock transfer cancelled successfully", "data": { ...transfer object, "status": "CANCELLED" } }
    Errors:
    - 409 not POSTED

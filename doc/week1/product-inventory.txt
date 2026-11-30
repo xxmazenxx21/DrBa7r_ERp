@@ -28,6 +28,17 @@ WEEK 2 - every change here is now recorded as a STOCK MOVEMENT (item card /
   PATCH  -> ADJUSTMENT movement  (تسوية) with the DIFFERENCE; needs "reason"
   DELETE -> if there is stock: ADJUSTMENT to 0 (reason "حذف الصنف من المخزن"),
             then the soft delete. A deleted record always has quantity 0.
+
+WEEK 4 (Task 5) - each of these also writes a JOURNAL ENTRY (قيد) in the same
+transaction, for the VALUE that changed: value = newQty x newCost - oldQty x
+oldCost (2 decimals). The responses don't change.
+  POST   -> OPENING_STOCK:     1104 المخزون debit / 3102 أرصدة افتتاحية credit
+  PATCH / DELETE -> STOCK_ADJUSTMENT: value + : 1104 debit / 5102 فروق وتسويات
+            المخزون credit; value - : 5102 debit / 1104 credit
+  entryDate = today (Cairo). Value 0 / nothing changed -> no entry. A PATCH of
+  ONLY costPrice still writes one (quantity x the cost difference). Details:
+  doc/week4/00-overview.txt "The entries of the stock and of the opening
+  balances".
 costPrice is the product's AVERAGE cost in this warehouse (purchases update it).
 SERVICE products (itemType SERVICE) can't be put in a warehouse (400).
 

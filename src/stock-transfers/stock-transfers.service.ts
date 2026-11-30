@@ -12,6 +12,7 @@ import {
 import { NumberingService } from '../numbering/numbering.service';
 import { ProductUnitsService } from '../product-units/product-units.service';
 import { StockService } from '../stock/stock.service';
+import { JournalService } from '../journal/journal.service';
 import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists } from '../utils/exists/assert-exists';
@@ -93,6 +94,7 @@ export class StockTransfersService {
     private readonly numbering: NumberingService,
     private readonly productUnits: ProductUnitsService,
     private readonly stock: StockService,
+    private readonly journal: JournalService,
   ) {}
 
   // ------------------------------------------------------------ helpers
@@ -344,6 +346,8 @@ export class StockTransfersService {
    *    both with sourceType ST + the line's id (sourceLineId).
    *    Save the line's unitCost; header totalCost = sum of the line values
    *    (baseQuantity x unitCost, 2 decimals).
+   * 4. LAST: the journal entry (Task 5): INVENTORY debit (destination) /
+   *    INVENTORY credit (source), both = the movements' totalCost.
    * All or nothing: one failing line rolls the whole transfer back (DRAFT).
    * Example: 2 cartons (24 brushes) Maadi -> Nasr City at 10.6818:
    *   TRANSFER_OUT -24 in Maadi, TRANSFER_IN +24 in Nasr City, totalCost 256.36.
@@ -425,6 +429,7 @@ export class StockTransfersService {
         totalCost = totalCost.plus(out.movement!.totalCost.negated());
       }
       await tx.stockTransfer.update({ where: { id }, data: { totalCost } });
+      await this.journal.recordDocument(tx, 'ST', id, userId);
     });
     return ok('Stock transfer posted successfully', await this.getDetail(id));
   }
@@ -440,6 +445,7 @@ export class StockTransfersService {
    *       INSUFFICIENT_STOCK (lines.N.quantity) and NOTHING changes.
    *    b. stockIn(fromWarehouse, TRANSFER_OUT_CANCEL) at the TRANSFER_OUT
    *       movement's unitCost = the same cost they left with.
+   * 4. LAST: its journal entry is reversed (CANCELLED + a reversing entry).
    * Lines, unitCost and totalCost stay as they were (history).
    */
   async cancel(id: string, userId: string) {
@@ -510,6 +516,7 @@ export class StockTransfersService {
           }),
         );
       }
+      await this.journal.reverseDocument(tx, 'ST', id, userId);
     });
     return ok(
       'Stock transfer cancelled successfully',

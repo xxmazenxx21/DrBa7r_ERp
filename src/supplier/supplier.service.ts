@@ -1,25 +1,48 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { CreateSupplierDto } from './dto/create-supplier.dto';
 import { UpdateSupplierDto } from './dto/update-supplier.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { generateUniqueCode } from '../utils/code-generator/code.generator';
 import { ok } from '../utils/response/response';
+import { ErrorCode, errorBody } from '../utils/errors/error-codes';
+import { JournalService } from '../journal/journal.service';
+import { Prisma } from '../../generated/prisma/client.js';
+import { DocumentStatus } from '../../generated/prisma/enums.js';
+
+type Tx = Prisma.TransactionClient;
 
 @Injectable()
 export class SupplierService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly journal: JournalService,
+  ) {}
 
-  async create(dto: CreateSupplierDto) {
-    const supplier = await this.prisma.supplier.create({
-      data: {
-        code: await generateUniqueCode(this.prisma.supplier, 'SUP'),
-        name: dto.name,
-        taxNumber: dto.taxNumber,
-        contactPerson: dto.contactPerson,
-        phone: dto.phone,
-        email: dto.email,
-        openingBalance: dto.openingBalance,
-      },
+  /**
+   * POST /supplier. One transaction: the supplier + its opening-balance
+   * entry (Week 4 Task 5) when openingBalance != 0:
+   *   + (we owe him)  OPENING_BALANCE (3102) debit / SUPPLIERS credit
+   *   - (he owes us)  the other way round
+   */
+  async create(dto: CreateSupplierDto, userId: string) {
+    const supplier = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.supplier.create({
+        data: {
+          code: await generateUniqueCode(tx.supplier, 'SUP'),
+          name: dto.name,
+          taxNumber: dto.taxNumber,
+          contactPerson: dto.contactPerson,
+          phone: dto.phone,
+          email: dto.email,
+          openingBalance: dto.openingBalance,
+        },
+      });
+      await this.journal.recordPartyOpening(tx, 'SUPPLIER', created, userId);
+      return created;
     });
     return ok('supplier created successfully', supplier);
   }
@@ -45,20 +68,72 @@ export class SupplierService {
     return ok('Supplier returned successfully', supplier);
   }
 
-  async update(id: string, dto: UpdateSupplierDto) {
+  /**
+   * PATCH /supplier/:id. One transaction. When openingBalance is sent and
+   * DIFFERENT from the stored one (Week 4 Task 5):
+   *  - locked once the supplier has a posted document -> 400 BAD_REQUEST
+   *    field openingBalance (assertOpeningNotLocked);
+   *  - else the last active opening entry is reversed and the new one is
+   *    recorded (none when the new value is 0).
+   * The same value (a form sent back unchanged) changes nothing.
+   */
+  async update(id: string, dto: UpdateSupplierDto, userId: string) {
     await this.getActive(id, 'supplier not found');
-    const supplier = await this.prisma.supplier.update({
-      where: { id },
-      data: {
-        name: dto.name,
-        taxNumber: dto.taxNumber,
-        contactPerson: dto.contactPerson,
-        phone: dto.phone,
-        email: dto.email,
-        openingBalance: dto.openingBalance,
-      },
+    const supplier = await this.prisma.$transaction(async (tx) => {
+      // Two changes of the same supplier run one after the other (NO KEY:
+      // doesn't block the inserts of invoices / entries pointing to it).
+      await tx.$executeRaw`SELECT 1 FROM "Supplier" WHERE "id" = ${id} FOR NO KEY UPDATE`;
+      const current = await tx.supplier.findUniqueOrThrow({ where: { id } });
+      const openingChanged =
+        dto.openingBalance !== undefined &&
+        !new Prisma.Decimal(dto.openingBalance).eq(current.openingBalance);
+      if (openingChanged) await this.assertOpeningNotLocked(tx, id);
+
+      const updated = await tx.supplier.update({
+        where: { id },
+        data: {
+          name: dto.name,
+          taxNumber: dto.taxNumber,
+          contactPerson: dto.contactPerson,
+          phone: dto.phone,
+          email: dto.email,
+          openingBalance: dto.openingBalance,
+        },
+      });
+      if (openingChanged) {
+        await this.journal.replacePartyOpening(tx, 'SUPPLIER', updated, userId);
+      }
+      return updated;
     });
     return ok('supplier updated successfully', supplier);
+  }
+
+  /**
+   * openingBalance is locked once the supplier has a posted document: a
+   * not-deleted purchase invoice or purchase return that is not DRAFT
+   * (POSTED or CANCELLED). -> 400 BAD_REQUEST field openingBalance.
+   * TODO(Task 7): a payment voucher (سند صرف) of the supplier locks it too.
+   */
+  private async assertOpeningNotLocked(tx: Tx, supplierId: string) {
+    const where = {
+      supplierId,
+      deletedAt: null,
+      status: { not: DocumentStatus.DRAFT },
+    };
+    const [invoices, returns] = await Promise.all([
+      tx.purchaseInvoice.count({ where }),
+      tx.purchaseReturn.count({ where }),
+    ]);
+    if (invoices + returns > 0) {
+      throw new BadRequestException(
+        errorBody(
+          400,
+          "openingBalance can't change after the supplier has posted documents",
+          ErrorCode.BAD_REQUEST,
+          'openingBalance',
+        ),
+      );
+    }
   }
 
   async remove(id: string) {

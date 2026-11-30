@@ -3,9 +3,10 @@ import { ProductInventoryService } from './product-inventory.service';
 import { ProductInventoryController } from './product-inventory.controller';
 import { PrismaModule } from '../prisma/prisma.module';
 import { StockModule } from '../stock/stock.module';
+import { JournalModule } from '../journal/journal.module';
 
 @Module({
-  imports: [PrismaModule, StockModule],
+  imports: [PrismaModule, StockModule, JournalModule],
   controllers: [ProductInventoryController],
   providers: [ProductInventoryService],
 })

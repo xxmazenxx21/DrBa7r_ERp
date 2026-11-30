@@ -26,6 +26,17 @@ openingBalance sign (رصيد أول المدة)
     - negative  = WE owe the customer    (دائن - للعميل علينا)
     0           = nothing (default)
 
+Journal entry of the opening balance (Week 4 Task 5)
+----------------------------------------------------
+    Create with openingBalance != 0 -> the server also writes an automatic
+    journal entry (CUSTOMER_OPENING, POSTED, date = the creation date):
+      +500 -> 1103 العملاء مدين 500 (this customer) / 3102 أرصدة افتتاحية دائن 500
+      -500 -> 3102 مدين 500 / 1103 دائن 500
+    Changing openingBalance later (PATCH, only while it is not locked, see 4):
+    the old entry is reversed and a new one is written (none for 0).
+    The responses don't change. Details: doc/week4/00-overview.txt
+    "The entries of the stock and of the opening balances".
+
 Customer object (what "data" contains)
 ---------------------------------------
 {
@@ -135,6 +146,12 @@ CUSTOMER APIs
    Description: Partial update. Any field from Create (except code).
                 null CLEARS a nullable field: taxNumber, commercialRecord,
                 phone, address. null on name / creditLimit / openingBalance -> 400.
+                openingBalance (Week 4 Task 5): a DIFFERENT value is refused
+                once the customer has a posted document (a not-deleted sales
+                invoice or sales return that is POSTED or CANCELLED) -> 400
+                below, nothing saved. The same value as stored is accepted.
+                Before that, a change reverses the old opening entry and
+                writes the new one.
 
    Request Example:
    {
@@ -158,6 +175,16 @@ CUSTOMER APIs
      "code": "NOT_FOUND",
      "field": null
    }
+
+   Error Response (400 - openingBalance locked, Week 4 Task 5):
+   {
+     "statusCode": 400,
+     "message": "openingBalance can't change after the customer has posted documents",
+     "error": "Bad Request",
+     "code": "BAD_REQUEST",
+     "field": "openingBalance"
+   }
+   Arabic: لا يمكن تعديل الرصيد الافتتاحي بعد ترحيل مستندات لهذا العميل
 
 5) Delete Customer
    Method: DELETE

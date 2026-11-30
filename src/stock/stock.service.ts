@@ -66,6 +66,12 @@ export interface AdjustArgs extends MovementSource {
 export interface StockResult {
   balance: ProductInventory; // the ProductInventory row after the change
   movement: StockMovement | null; // null = nothing changed, nothing written
+  /**
+   * adjust() only: the locked row BEFORE the change (a soft-deleted row
+   * counts as quantity 0). The journal needs it for the value of a manual
+   * adjustment: newQty x newCost - oldQty x oldCost (Week 4 rule 7).
+   */
+  previous?: { quantity: Prisma.Decimal; costPrice: Prisma.Decimal };
 }
 
 const ZERO = new Prisma.Decimal(0);
@@ -269,6 +275,7 @@ export class StockService {
    * Writes ONE movement with the DIFFERENCE (new - old), e.g. 100 -> 90 = -10.
    * Nothing changed -> no movement. An ADJUSTMENT that changes something
    * needs a `reason` (400 otherwise). Also brings back a soft-deleted row.
+   * Also returns `previous` = the quantity / cost before the change.
    */
   async adjust(tx: Tx, args: AdjustArgs): Promise<StockResult> {
     const type = args.type ?? StockMovementType.ADJUSTMENT;
@@ -332,7 +339,11 @@ export class StockService {
           ...this.source(args),
         })
       : null;
-    return { balance, movement };
+    return {
+      balance,
+      movement,
+      previous: { quantity: oldQty, costPrice: row.costPrice },
+    };
   }
 
   // ------------------------------------------------------------------ reads

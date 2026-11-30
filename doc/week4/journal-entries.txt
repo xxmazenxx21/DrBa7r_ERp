@@ -31,6 +31,10 @@ always. There are two kinds of entries:
     sourceCode = its number. Created POSTED. They can only be READ here: to
     undo one, cancel its document. Since Task 4: PI / PR / SI / SR (the lines
     of each: doc/week4/00-overview.txt "The journal entry of every document").
+    Since Task 5: ST / SC, OPENING_STOCK / STOCK_ADJUSTMENT (product-inventory;
+    no sourceCode) and CUSTOMER_OPENING / SUPPLIER_OPENING (sourceCode = the
+    customer / supplier code); doc/week4/00-overview.txt "The entries of the
+    stock and of the opening balances".
   - MANUAL (قيد يدوي, decision 12): typed by the accountant on this screen
     (e.g. the capital: cash 1101 debit 10,000 / capital 3101 credit 10,000).
     sourceType MANUAL.
@@ -119,7 +123,8 @@ sourceType labels (JournalSource)
   RV = سند قبض               PV = سند صرف               MANUAL = قيد يدوي
   OPENING_STOCK = رصيد افتتاحي لصنف                     STOCK_ADJUSTMENT = تسوية مخزن يدوي
   CUSTOMER_OPENING = رصيد افتتاحي لعميل                 SUPPLIER_OPENING = رصيد افتتاحي لمورد
-  (Since Task 4: MANUAL, PI, PR, SI, SR; the others come with their tasks.)
+  (Since Task 5: MANUAL, PI, PR, SI, SR, ST, SC, OPENING_STOCK,
+  STOCK_ADJUSTMENT, CUSTOMER_OPENING, SUPPLIER_OPENING; RV / PV come with Task 7.)
 
 Journal entry object (create / update / get one / post / cancel) - real CANCELLED example
 -----------------------------------------------------------------------------------------

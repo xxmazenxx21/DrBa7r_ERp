@@ -20,7 +20,7 @@ One section per task. Each entry says:
 
 Every Week 4 task updates this file in the same commit.
 
-Last update: Week 4 Task 4 (commit "week4 task 4: automatic entries - purchase/sales invoices and returns").
+Last update: Week 4 Task 5 (commit "week4 task 5: automatic entries - transfers, counts, adjustments, opening balances").
 
 
 =====================================================================
@@ -282,3 +282,134 @@ Not logged here (Week 4 things): src/journal/document-entries.ts (new),
 JournalService.recordDocument / reverseDocument, doc/week4/00-overview.txt
 (new section "The journal entry of every document"), doc/week4/journal-entries.txt
 (the sourceTypes that exist since Task 4), FRONTEND PART 4.
+
+
+=====================================================================
+Task 5 - automatic entries: transfers, counts, adjustments, opening balances  (commit "week4 task 5: automatic entries - transfers, counts, adjustments, opening balances")
+=====================================================================
+
+5.1 File / module : src/stock/stock.service.ts
+    Week          : Week 2 (StockService)
+    Change        : BEFORE: StockResult = { balance, movement }.
+                    AFTER:  + optional "previous" { quantity, costPrice }, set
+                    by adjust() only: the locked row before the change (a
+                    soft-deleted row counts as quantity 0). Nothing else in
+                    StockService changed (stockIn / stockOut untouched).
+    Why           : the entry of a manual adjustment needs the old value
+                    (newQty x newCost - oldQty x oldCost, rule 7's exception).
+    Frontend      : no (internal).
+
+5.2 File / module : src/stock-transfers/stock-transfers.service.ts + .module.ts
+    Week          : Week 3 (stock transfers)
+    Change        : post() ends with journal.recordDocument(tx, 'ST', id,
+                    userId), cancel() ends with journal.reverseDocument(tx,
+                    'ST', id, userId), in the same transaction; the module
+                    imports JournalModule. Responses unchanged.
+    Why           : Task 5 (rule 3).
+    Frontend      : no change needed: see PART 0 entry 0.3 ("Also") and PART 5.
+
+5.3 File / module : src/stock-counts/stock-counts.service.ts + .module.ts
+    Week          : Week 3 (stock counts)
+    Change        : post() ends with journal.recordDocument(tx, 'SC', id,
+                    userId) (no entry when nothing differs); the module imports
+                    JournalModule. Responses unchanged.
+    Why           : Task 5.
+    Frontend      : no change needed: see PART 0 entry 0.3 ("Also") and PART 5.
+
+5.4 File / module : src/product-inventory/product-inventory.service.ts + .module.ts
+    Week          : Week 1 (product-inventory, stock movements since Week 2)
+    Change        : POST / PATCH / DELETE: right after StockService.adjust(),
+                    in the same transaction, journal.recordStockAdjustment(tx,
+                    result, 'OPENING' (POST) | 'ADJUSTMENT' (PATCH / DELETE),
+                    userId). POST / PATCH now run adjust in an async
+                    $transaction callback (was a one-call callback). The module
+                    imports JournalModule. Responses unchanged.
+    Why           : Task 5 (opening stock and manual adjustments have a value).
+    Frontend      : no change needed: see PART 0 entry 0.3 ("Also") and PART 5.
+
+5.5 File / module : src/customer/customer.service.ts + .controller.ts + .module.ts,
+                    src/supplier/supplier.service.ts + .controller.ts + .module.ts
+    Week          : Week 1 (customer, supplier)
+    Change        : BEFORE: create / update wrote the row only; openingBalance
+                    could always change.
+                    AFTER:  create() runs in a $transaction and writes the
+                    opening entry (CUSTOMER_OPENING / SUPPLIER_OPENING) when
+                    openingBalance != 0. update() runs in a $transaction (the
+                    row is locked FOR NO KEY UPDATE first); a DIFFERENT
+                    openingBalance -> 400 BAD_REQUEST field openingBalance when
+                    locked (customer: a not-deleted sales invoice / sales
+                    return that is not DRAFT; supplier: a purchase invoice /
+                    purchase return), else the last active opening entry is
+                    reversed and the new one recorded (if != 0). The controllers
+                    pass @CurrentUser('sub') (createdBy of the entries). The
+                    modules import JournalModule. TODO(Task 7) in the code: add
+                    vouchers to the lock.
+    Why           : Task 5 (decision 5: opening balances on 3102; the lock
+                    was in CLAUDE.md "Postponed": "Week 4: lock customer /
+                    supplier openingBalance once they have posted documents").
+    Frontend      : YES (new 400 on the edit screen): see PART 0 entry 0.3.
+
+5.6 File / module : src/utils/document/document-lines.ts
+    Week          : Week 2 (shared document helpers)
+    Change        : + cairoDate(at = now): the calendar date in Africa/Cairo
+                    as a @db.Date. Nothing existing changed (todayDate() is
+                    still UTC).
+    Why           : the entryDate of adjustments ("today in Cairo") and of
+                    opening balances (the creation date in Cairo).
+    Frontend      : no.
+
+5.7 File / module : doc/week1/customer.txt, doc/week1/supplier.txt
+    Week          : Week 1
+    Change        : + "Journal entry of the opening balance" section; Update:
+                    the lock rule + the 400 body + Arabic message.
+    Why           : the docs must describe the real behavior (5.5).
+    Frontend      : see PART 0 entry 0.3.
+
+5.8 File / module : doc/week1/product-inventory.txt, doc/week3/stock-transfers.txt,
+                    doc/week3/stock-counts.txt
+    Week          : Week 1 / Week 3
+    Change        : a "WEEK 4 (Task 5)" paragraph (product-inventory) and a
+                    "Journal (since Week 4 Task 5)" note in Post / Cancel
+                    (transfers) and Post (counts). Nothing else changed.
+    Why           : the docs must describe the real behavior (5.2 - 5.4).
+    Frontend      : no change needed (PART 5).
+
+5.9 File / module : requests.http ("WEEK 4 - SAMPLES (task 4)", a Week 4
+                    section, listed because its numbers moved)
+    Week          : Week 4 (but caused by the Week 2 big test)
+    Change        : the JE numbers in its comments: PI JE-2026-000001 ->
+                    000002, PR 000002 / 000003 -> 000003 / 000004, SI 000004 ->
+                    000006, SR 000005 -> 000007 (W2-4 and W2-15 now write
+                    JE-2026-000001 and 000005). The requests are unchanged.
+    Why           : the comments must match a run on an empty database.
+    Frontend      : no.
+
+5.10 File / module : CLAUDE.md
+    Week           : all weeks (project file)
+    Change         : - Feature modules: stock-transfers, stock-counts,
+                       product-inventory, customer, supplier import JournalModule.
+                     - Conventions: Stock (adjust() returns previous), Journal
+                       (Task 5 entries, recordStockAdjustment, party opening,
+                       the openingBalance lock), customer/supplier rule.
+                     - Week 4 progress: Task 5 done (+ the story's numbers, the
+                       JE numbers of Task 4 shifted), requests.http layout +
+                       "WEEK 4 - SAMPLES (task 5)".
+                     - Postponed: "Week 4: lock customer / supplier
+                       openingBalance once they have posted documents" removed
+                       (done).
+    Why            : keep CLAUDE.md true.
+    Frontend       : no.
+
+Not changed by Task 5: no Prisma model or migration, no route, no DTO, no
+response shape. The Week 2 / Week 3 big tests are untouched and still green on
+an empty database (W2-16: 218 @ 10.6818; W3-21: Maadi 145 @ 10.6818; W3-22:
+Nasr City 24); they now also write the entries of W2-4 (JE-2026-000001
+OPENING_STOCK 1,000), W2-15 (JE-2026-000005 STOCK_ADJUSTMENT 21.36), W3-16
+(JE-2026-000008 ST 256.36) and W3-20 (JE-2026-000009 SC 10.68); the debit
+balances add up to 3,089.76 and SUM(debit) - SUM(credit) = 0.
+Not logged here (Week 4 things): src/journal/stock-entries.ts (new),
+JournalService (recordDocument ST / SC, recordStockAdjustment,
+recordPartyOpening, replacePartyOpening), doc/week4/00-overview.txt (new
+section "The entries of the stock and of the opening balances", Task 4's story
+numbers), FRONTEND PART 0 entry 0.3 + PART 5, requests.http "WEEK 4 - SAMPLES
+(task 5)" (new, at the end).

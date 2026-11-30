@@ -4,17 +4,21 @@ FRONTEND - READ THIS FIRST (Week 4 backend changes: accounting / الحسابا�
 >>> This file is updated with every Week 4 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 4 Task 4 (every purchase / sales invoice and return now
-writes its journal entry when posted, and reverses it when cancelled; no
-screen changes).
-Previous: Task 3 (journal entries: the manual entry screen, the list of all
+Last update: Week 4 Task 5 (stock transfers, stock counts, product-inventory
+POST / PATCH / DELETE and the customer / supplier opening balance now write
+journal entries too; NEW: a customer's / supplier's openingBalance can't
+change after it has posted documents -> PART 0 entry 0.3).
+Previous: Task 4 (every purchase / sales invoice and return writes its
+journal entry when posted, and reverses it when cancelled), Task 3 (journal entries: the manual entry screen, the list of all
 entries, UNBALANCED_ENTRY; accounts: isCash can't change on a system
 account), Task 2 (the accounts screen + the branch's cash box), Task 1 (the
 accounts table with the default chart, new enum values, 2 new error codes).
 Changes to screens you already built (Week 1 / 2 / 3): PART 0 - check it first.
 New enum values: PART 1. Accounts (the chart, the 7 endpoints, the branch's
 cash box): PART 2. Journal entries (القيود) + the new error codes: PART 3.
-The journal entry of every invoice / return: PART 4.
+The journal entry of every invoice / return: PART 4. The entries of the
+stock (transfers, counts, opening stock, adjustments) and of the customer /
+supplier opening balances: PART 5.
 The Week 3 file (doc/FRONTEND_WEEK3_READ_FIRST.txt) is still valid for the
 Week 3 screens.
 
@@ -43,6 +47,38 @@ last). The new Week 4 screens are in PART 1 onwards.
             message and report it).
     Optional: a "القيد" (show entry) button on a POSTED / CANCELLED document.
     Details: PART 4.
+
+0.3 Customer / supplier edit screen ("تعديل عميل / مورد"):
+    PATCH /customer/:id and PATCH /supplier/:id with a DIFFERENT
+    "openingBalance" (الرصيد الافتتاحي).
+    BEFORE: always saved (200).
+    AFTER:  refused once the customer / supplier has a POSTED document:
+            customer = a sales invoice or sales return that is POSTED or
+            CANCELLED (not DRAFT, not deleted); supplier = a purchase invoice
+            or purchase return (POSTED or CANCELLED). (From Task 7 a voucher
+            will lock it too.) Nothing is saved (the other fields of the same
+            request neither):
+      400 {
+        "statusCode": 400,
+        "message": "openingBalance can't change after the customer has posted documents",
+        "error": "Bad Request",
+        "code": "BAD_REQUEST",
+        "field": "openingBalance"
+      }
+      (supplier: "... after the supplier has posted documents")
+    Sending the SAME openingBalance as stored (the whole form sent back) is
+    still fine: only a different value is checked. Before the first posted
+    document a change is still allowed (the old opening entry is reversed and
+    a new one is written; nothing to do on the screen).
+    What to do: show the message under the "الرصيد الافتتاحي" field; you may
+    also make the field read-only once the customer / supplier has posted
+    documents. Suggested Arabic message:
+      عميل: "لا يمكن تعديل الرصيد الافتتاحي بعد ترحيل مستندات لهذا العميل"
+      مورد: "لا يمكن تعديل الرصيد الافتتاحي بعد ترحيل مستندات لهذا المورد"
+    Also (no screen change, same requests and responses): POST /customer,
+    POST /supplier (openingBalance != 0), post / cancel of a stock transfer,
+    post of a stock count and POST / PATCH / DELETE /product-inventory now
+    write journal entries in the same transaction. Details: PART 5.
 
 
 Get the new backend
@@ -308,3 +344,39 @@ Example (the story): SI-2026-000001 (credit, net 974.70, paid 400, cost
     1104 المخزون                 دائن 640.91   (warehouse) تكلفة مبيعات SI-2026-000001
 Amounts are always in the base currency (an invoice in USD at rate 50 -> its
 amounts x 50). Suggested Arabic button / title: "عرض القيد" / "قيد المستند".
+
+
+=====================================================================
+PART 5 - THE ENTRIES OF THE STOCK AND OF THE OPENING BALANCES (Task 5)
+=====================================================================
+No new endpoint and no screen change (except the lock in PART 0 entry 0.3):
+these requests write an automatic entry (POSTED, read-only) in the same
+transaction. The exact lines: doc/week4/00-overview.txt "The entries of the
+stock and of the opening balances".
+
+  request                                  sourceType        entryDate
+  ---------------------------------------  ----------------  -----------------------
+  POST /stock-transfers/:id/post           ST                transferDate
+  POST /stock-transfers/:id/cancel         ST (reversal)     transferDate (same)
+  POST /stock-counts/:id/post              SC                countDate
+  POST /product-inventory/inventory/:id    OPENING_STOCK     today (Cairo)
+  PATCH / DELETE /product-inventory/:id    STOCK_ADJUSTMENT  today (Cairo)
+  POST /customer (openingBalance != 0)     CUSTOMER_OPENING  the customer's creation date
+  POST /supplier (openingBalance != 0)     SUPPLIER_OPENING  the supplier's creation date
+  PATCH /customer|supplier/:id with a      the old entry reversed + a new one (if != 0)
+  different openingBalance (not locked)
+
+  - Nothing changed in value -> no entry (a count with no difference, a PATCH
+    that changes nothing, openingBalance 0).
+  - A PATCH product-inventory that changes ONLY costPrice writes an entry of
+    the value difference: quantity x (new cost - old cost).
+  - Find them: GET /journal-entries?sourceType=ST&sourceCode=ST-2026-000001,
+    ?sourceType=SC&sourceCode=..., ?sourceType=CUSTOMER_OPENING&customerId=...,
+    ?sourceType=OPENING_STOCK / STOCK_ADJUSTMENT (no sourceCode: they have
+    no document number; the description names the product and warehouse).
+  - Arabic labels of the sourceType values: PART 3 ("New enum
+    JournalSource").
+
+Example (the story, after W3-22): ST-2026-000001 -> 1104 المخزون مدين 256.36
+(مخزن مدينة نصر) / 1104 المخزون دائن 256.36 (مخزن المعادي); SC-2026-000001
+-> 5102 فروق وتسويات المخزون مدين 10.68 / 1104 المخزون دائن 10.68.

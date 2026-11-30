@@ -12,6 +12,7 @@ import {
 } from '../../generated/prisma/enums.js';
 import { NumberingService } from '../numbering/numbering.service';
 import { StockService } from '../stock/stock.service';
+import { JournalService } from '../journal/journal.service';
 import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists } from '../utils/exists/assert-exists';
@@ -73,6 +74,7 @@ export class StockCountsService {
     private readonly prisma: PrismaService,
     private readonly numbering: NumberingService,
     private readonly stock: StockService,
+    private readonly journal: JournalService,
   ) {}
 
   // ------------------------------------------------------------ helpers
@@ -345,6 +347,8 @@ export class StockCountsService {
           },
         });
       }
+      // LAST (Task 5): the entry of the differences (shortage / surplus).
+      await this.journal.recordDocument(tx, 'SC', id, userId);
     });
     return ok('Stock count posted successfully', await this.getDetail(id));
   }

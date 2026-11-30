@@ -27,6 +27,17 @@ openingBalance sign (رصيد أول المدة)
                   e.g. an advance payment, or a return he has not refunded yet
     0           = nothing (default)
 
+Journal entry of the opening balance (Week 4 Task 5)
+----------------------------------------------------
+    Create with openingBalance != 0 -> the server also writes an automatic
+    journal entry (SUPPLIER_OPENING, POSTED, date = the creation date):
+      +500 -> 3102 أرصدة افتتاحية مدين 500 / 2101 الموردين دائن 500 (this supplier)
+      -500 -> 2101 مدين 500 / 3102 دائن 500
+    Changing openingBalance later (PATCH, only while it is not locked, see 4):
+    the old entry is reversed and a new one is written (none for 0).
+    The responses don't change. Details: doc/week4/00-overview.txt
+    "The entries of the stock and of the opening balances".
+
 Supplier object (what "data" contains)
 ---------------------------------------
 {
@@ -132,6 +143,12 @@ SUPPLIER APIs
    Description: Partial update. Any field from Create (except code).
                 null CLEARS a nullable field: taxNumber, contactPerson, phone, email.
                 null on name / openingBalance -> 400 (they can't be empty).
+                openingBalance (Week 4 Task 5): a DIFFERENT value is refused
+                once the supplier has a posted document (a not-deleted
+                purchase invoice or purchase return that is POSTED or
+                CANCELLED) -> 400 below, nothing saved. The same value as
+                stored is accepted. Before that, a change reverses the old
+                opening entry and writes the new one.
 
    Request Example:
    {
@@ -154,6 +171,16 @@ SUPPLIER APIs
      "code": "NOT_FOUND",
      "field": null
    }
+
+   Error Response (400 - openingBalance locked, Week 4 Task 5):
+   {
+     "statusCode": 400,
+     "message": "openingBalance can't change after the supplier has posted documents",
+     "error": "Bad Request",
+     "code": "BAD_REQUEST",
+     "field": "openingBalance"
+   }
+   Arabic: لا يمكن تعديل الرصيد الافتتاحي بعد ترحيل مستندات لهذا المورد
 
 5) Delete Supplier
    Method: DELETE

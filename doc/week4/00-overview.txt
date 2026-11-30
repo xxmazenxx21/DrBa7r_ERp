@@ -121,7 +121,10 @@ Modules (task number = the order they are built in)
   and PATCH /branch/:id cashAccountId; doc/week4/accounts.txt) and Task 3
   (JournalEntry + JournalLine, JournalService, the manual entry and the list
   of all entries; doc/week4/journal-entries.txt) and Task 4 (the automatic
-  entry of every purchase / sales invoice and return: see the next section).
+  entry of every purchase / sales invoice and return: see the next section)
+  and Task 5 (the entries of stock transfers, stock counts, product-inventory
+  and the customer / supplier opening balances + the openingBalance lock: see
+  "The entries of the stock and of the opening balances").
 
 
 The journal entry of every document (القيد) - Task 4
@@ -210,24 +213,100 @@ SR مرتجع البيع
   7  1104 INVENTORY          debit   sum(totalCost) of its SALE_RETURN movements     warehouseId   بضاعة راجعة SR-...
   8  5101 COGS               credit  = 7                                                           بضاعة راجعة SR-...
 
-The story's numbers (checked on an empty database after W2-0 ... W3-22):
-  PI-2026-000001  JE-2026-000001  total 2,039.00, 5 lines: 1104 Dr 1,350 ·
+The story's numbers (checked on an empty database after W2-0 ... W3-22;
+since Task 5 W2-4 writes JE-2026-000001 and W2-15 JE-2026-000005 first, so
+the document entries are numbered as below):
+  PI-2026-000001  JE-2026-000002  total 2,039.00, 5 lines: 1104 Dr 1,350 ·
                   1105 Dr 189 · 2101 Cr 1,539 · 2101 Dr 500 · 1101 Cr 500
                   (no service line and no difference: their amount is 0)
-  PR-2026-000001  JE-2026-000002  total 307.80: 2101 Dr 307.80 · 1104 Cr
+  PR-2026-000001  JE-2026-000003  total 307.80: 2101 Dr 307.80 · 1104 Cr
                   256.36 · 1105 Cr 37.80 · 5102 Cr 13.64. W2-14 cancels the
-                  return -> JE-2026-000002 CANCELLED + JE-2026-000003 "عكس قيد
-                  JE-2026-000002" (2026-11-25, the same date)
-  SI-2026-000001  JE-2026-000004  total 2,015.61, 7 lines: 1103 Dr 974.70 ·
+                  return -> JE-2026-000003 CANCELLED + JE-2026-000004 "عكس قيد
+                  JE-2026-000003" (2026-11-25, the same date)
+  SI-2026-000001  JE-2026-000006  total 2,015.61, 7 lines: 1103 Dr 974.70 ·
                   4101 Cr 855 · 2102 Cr 119.70 · 1101 Dr 400 · 1103 Cr 400 ·
                   5101 Dr 640.91 · 1104 Cr 640.91 (no difference line)
-  SR-2026-000001  JE-2026-000005  total 323.12: 4102 Dr 171 · 2102 Dr 23.94 ·
+  SR-2026-000001  JE-2026-000007  total 323.12: 4102 Dr 171 · 2102 Dr 23.94 ·
                   1103 Cr 194.94 · 1104 Dr 128.18 · 5101 Cr 128.18
   SI-2026-000002 (W3-9, refused for stock) has no entry.
   SELECT SUM(debit) - SUM(credit) FROM "JournalLine" = 0.
 
 Documents posted BEFORE Task 4 have no entry: cancelling one reverses nothing
 (the retroactive backfill of Task 6 writes their entries).
+
+
+The entries of the stock and of the opening balances - Task 5
+--------------------------------------------------------------
+The other things that change the value of the stock or open a balance write
+an automatic entry too (POSTED, read-only), in the SAME transaction as the
+request (rule 3). The responses don't change. The code: the pure builders of
+src/journal/stock-entries.ts, called by JournalService.
+
+  request                                  calls                                         sourceType / sourceId               entryDate
+  ---------------------------------------  --------------------------------------------  ----------------------------------  ----------------------
+  POST /stock-transfers/:id/post           recordDocument(tx, 'ST', id) (last step)      ST / the transfer                   transferDate
+  POST /stock-transfers/:id/cancel         reverseDocument(tx, 'ST', id) (last step)     ST (reversal, "...:REVERSAL")       the same date
+  POST /stock-counts/:id/post              recordDocument(tx, 'SC', id) (last step)      SC / the count                      countDate
+  POST /product-inventory/inventory/:id    recordStockAdjustment(tx, result, 'OPENING')  OPENING_STOCK / the movement        today (Africa/Cairo)
+  PATCH /product-inventory/:id             recordStockAdjustment(..., 'ADJUSTMENT')      STOCK_ADJUSTMENT / the movement     today (Africa/Cairo)
+  DELETE /product-inventory/:id            recordStockAdjustment(..., 'ADJUSTMENT')      STOCK_ADJUSTMENT / the movement     today (Africa/Cairo)
+  POST /customer (openingBalance != 0)     recordPartyOpening(tx, 'CUSTOMER', ...)       CUSTOMER_OPENING / the customer     its creation date (Cairo)
+  POST /supplier (openingBalance != 0)     recordPartyOpening(tx, 'SUPPLIER', ...)       SUPPLIER_OPENING / the supplier     its creation date (Cairo)
+  PATCH /customer|supplier/:id, a          replacePartyOpening(...): the last active     the same                            its creation date (Cairo)
+  different openingBalance (not locked)    opening entry reversed + a new one (if != 0)
+
+ST تحويل مخزني (value = the movements' totalCost, rule 7)
+  #  account        side    amount                                              on the line                                line description
+  1  1104 INVENTORY debit   sum(totalCost) of its TRANSFER_IN movements          warehouseId = to, branchId = its branch    تحويل مخزني ST-... - وارد <to>
+  2  1104 INVENTORY credit  sum(-totalCost) of its TRANSFER_OUT movements        warehouseId = from, branchId = its branch  تحويل مخزني ST-... - صادر <from>
+  entry branch = the source warehouse's; description "تحويل مخزني ST-... - من <from> إلى <to>".
+  Cancel = reverseDocument (CANCELLED + "عكس قيد JE-...").
+
+SC جرد (from its ADJUSTMENT movements)
+  #  account                  side    amount                                                  on the line
+  1  5102 INVENTORY_VARIANCE  debit   shortage = sum(-totalCost) of the NEGATIVE movements
+  2  1104 INVENTORY           credit  = 1                                                     warehouseId
+  3  1104 INVENTORY           debit   surplus = sum(totalCost) of the POSITIVE movements      warehouseId
+  4  5102 INVENTORY_VARIANCE  credit  = 3
+  No difference -> no entry. Entry branch = the warehouse's; description "جرد SC-... - <warehouse>".
+
+product-inventory (رصيد افتتاحي / تسوية): the only exception of rule 7
+  value = m2(newQty x newCost - oldQty x oldCost)   (old = the row before the
+  change, from StockService.adjust() result.previous; a soft-deleted row = 0)
+  OPENING (POST)              value + : 1104 INVENTORY debit (warehouseId) / 3102 OPENING_BALANCE credit
+  ADJUSTMENT (PATCH / DELETE) value + : 1104 INVENTORY debit (warehouseId) / 5102 INVENTORY_VARIANCE credit
+                              value - : 5102 INVENTORY_VARIANCE debit / 1104 INVENTORY credit
+  value 0 or no movement (nothing changed) -> no entry. sourceCode null.
+  A PATCH that changes ONLY costPrice: value = quantity x (new - old cost),
+  e.g. 145 x (11 - 10.6818) = 46.14 -> 1104 Dr 46.14 / 5102 Cr 46.14.
+  A stock count's movements are NOT handled here (they belong to its SC entry).
+
+Customer / supplier opening balance (decision 5: account 3102)
+  customer  openingBalance + (he owes us) : 1103 CUSTOMERS debit (customerId) / 3102 OPENING_BALANCE credit
+            openingBalance - (we owe him) : 3102 debit / 1103 credit (customerId)
+  supplier  openingBalance + (we owe him) : 3102 OPENING_BALANCE debit / 2101 SUPPLIERS credit (supplierId)
+            openingBalance - (he owes us) : 2101 debit (supplierId) / 3102 credit
+  openingBalance 0 -> no entry. sourceCode = the customer / supplier code, no
+  branch; description "رصيد افتتاحي للعميل CUS-... - <name>".
+  Lock: a DIFFERENT openingBalance in PATCH -> 400 BAD_REQUEST field
+  openingBalance ("openingBalance can't change after the customer has posted
+  documents" / "... the supplier ...") once the customer has a not-deleted
+  sales invoice / sales return that is not DRAFT (the supplier: a purchase
+  invoice / purchase return). Vouchers join the lock in Task 7. The same value
+  is accepted (nothing happens).
+
+The story's numbers (empty database, after W2-0 ... W3-22):
+  W2-4  (POST product-inventory 100 @ 10)  JE-2026-000001 OPENING_STOCK 1,000: 1104 Dr / 3102 Cr
+  W2-15 (PATCH 220 -> 218 @ 10.6818)       JE-2026-000005 STOCK_ADJUSTMENT 21.36: 5102 Dr / 1104 Cr
+  W3-16 ST-2026-000001                     JE-2026-000008 256.36: 1104 Dr (مخزن مدينة نصر) / 1104 Cr (مخزن المعادي)
+  W3-20 SC-2026-000001 (difference -1)     JE-2026-000009 10.68: 5102 Dr / 1104 Cr
+  Balances (debit - credit) after W3-22: 1104 1,805.23 · 1105 189 · 1103 379.76
+  (Al-Shifa) · 5101 512.73 · 4102 171 · 5102 32.04 -> the debit balances add
+  up to 3,089.76; 2101 -1,039 (Al-Nil) · 3102 -1,000 · 4101 -855 · 2102 -95.76
+  · 1101 -100. SUM(debit) - SUM(credit) = 0.
+  A new customer with openingBalance 500 -> 1103 Dr 500 / 3102 Cr 500; PATCH
+  to 300 -> that entry CANCELLED + its reversal + a new entry of 300.
+  PATCH Al-Shifa openingBalance -> 400 (it has SI-2026-000001 POSTED).
 
 
 New enum values
@@ -313,5 +392,6 @@ Files in this folder
   00-overview.txt                 this file (more module files come with each task)
   accounts.txt                    دليل الحسابات: the 7 /accounts endpoints + the branch's cash box (Task 2)
   journal-entries.txt             القيود: the 7 /journal-entries endpoints, the line rules, reversals (Task 3)
+                                  (the automatic entries of Tasks 4 and 5 are described in THIS file)
   CHANGES_TO_PREVIOUS_WEEKS.txt   every change Week 4 makes to Week 1 / 2 / 3 things (old docs,
                                   README, old modules, models, rules, responses), task by task
