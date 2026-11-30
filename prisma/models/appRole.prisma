@@ -1,0 +1,14 @@
+// الدور = مجموعة صلاحيات. الـ 6 أدوار الافتراضية ليهم ids ثابتة (role-...)،
+// والـ migration week5_setup بتعملهم بنفس صلاحيات DEFAULT_ROLES
+// (src/utils/permissions/permissions.ts) بالظبط.
+model AppRole {
+  id           String    @id @default(cuid())
+  name         String    @unique @db.VarChar(50) // اسم الدور
+  description  String?   @db.VarChar(250) // الوصف
+  isSuperAdmin Boolean   @default(false) // مدير النظام: بيعدّي من كل حاجة (role-superadmin بس)
+  permissions  String[]  @default([]) // مفاتيح من PERMISSIONS (ملهاش معنى لمدير النظام)
+  users        User[]
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+}

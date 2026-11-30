@@ -1,0 +1,34 @@
+// العملية اللي اتسجلت في سجل العمليات
+enum AuditAction {
+  CREATE // إنشاء
+  UPDATE // تعديل
+  DELETE // حذف
+  POST // ترحيل
+  CANCEL // إلغاء
+  STATUS // تغيير الحالة (عرض السعر)
+  LOGIN // تسجيل دخول
+  LOGIN_FAILED // محاولة دخول فاشلة
+  PASSWORD_CHANGE // تغيير كلمة المرور
+  IMPORT // استيراد
+}
+
+// سطر لكل عملية. بيكتبه AuditService بس، جوه نفس الـ tx.
+// مفيش update ولا delete ولا deletedAt.
+model AuditLog {
+  id         String      @id @default(cuid())
+  createdAt  DateTime    @default(now()) // الوقت
+  userId     String? // المستخدم (null = LOGIN_FAILED باسم مش موجود)
+  user       User?       @relation(fields: [userId], references: [id])
+  username   String      @db.VarChar(50) // نسخة من الاسم وقت العملية
+  action     AuditAction // العملية
+  entityType String      @db.VarChar(50) // نوع الحاجة: اسم الموديل (SalesInvoice, Customer, AppRole ...)
+  entityId   String? // الحاجة نفسها
+  entityCode String?     @db.VarChar(50) // كودها (SI-2026-000004, CUS-123456 ...)
+  branchId   String? // الفرع لو الحاجة تبع فرع (من غير FK)
+  changes    Json? // التعديل: { field: { from, to } } · الاستيراد: { rows }
+  ip         String?     @db.VarChar(64) // عنوان الجهاز
+
+  @@index([entityType, entityId])
+  @@index([userId])
+  @@index([createdAt])
+}

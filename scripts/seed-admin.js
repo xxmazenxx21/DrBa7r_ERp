@@ -22,9 +22,11 @@ async function main() {
       return;
     }
     const hash = await bcrypt.hash(password, 10);
+    // role (the old enum, removed in Week 5 Task 2) AND roleId (the AppRole row
+    // 'role-superadmin', inserted by the migration week5_setup).
     await client.query(
-      `INSERT INTO "User" (id, username, password, role, "createdAt", "updatedAt")
-       VALUES ($1, $2, $3, 'SUPERADMIN', NOW(), NOW())`,
+      `INSERT INTO "User" (id, username, password, role, "roleId", "createdAt", "updatedAt")
+       VALUES ($1, $2, $3, 'SUPERADMIN', 'role-superadmin', NOW(), NOW())`,
       [randomUUID(), username, hash],
     );
     console.log(`[seed] created SUPERADMIN user "${username}"`);

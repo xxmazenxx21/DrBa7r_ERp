@@ -1,0 +1,90 @@
+FRONTEND - READ THIS FIRST (Week 5 backend changes: permissions, audit log, settings, import)
+=============================================================================================
+
+>>> This file is updated with every Week 5 task. Check the "Last update" line
+>>> below after every pull.
+
+Last update: Week 5 Task 1 (setup: new tables and the permission list; NO
+new endpoint and NO change of behavior: every screen works exactly as
+before, still with a SUPERADMIN login). What you can do now: add the Arabic
+labels of the new enum values (PART 1) and read the 62 permissions and the 6
+default roles in doc/week5/00-overview.txt (the roles screen and the
+"hide the button" checks come with Tasks 2 and 3). Branch, unit, customer
+and product objects have new optional keys that are always null for now
+(PART 1, "New keys in old responses").
+
+Changes to screens you already built (Week 1 / 2 / 3 / 4): PART 0 - check it
+first. New enum values and new keys: PART 1.
+The whole Week 5 plan (decisions, rules, modules by task, the 62 permissions,
+the default roles): doc/week5/00-overview.txt.
+
+
+=====================================================================
+PART 0 - CHANGES TO SCREENS YOU ALREADY BUILT (Week 1 / Week 2 / Week 3 / Week 4)
+=====================================================================
+Every Week 5 task that changes an OLD behavior (an endpoint / rule / response
+of an earlier week) adds ONE entry here, numbered 0.N, newest last: the
+screen, the request, BEFORE / AFTER with the exact error body, what you must
+do and a suggested Arabic message. The new Week 5 screens are in PART 1
+onwards.
+
+(no entries yet: Task 1 changes no old behavior.)
+
+
+=====================================================================
+PART 1 - NEW ENUM VALUES AND NEW KEYS (send / receive the TEXT value)
+=====================================================================
+
+AuditAction (NEW enum: the operation of a line of the audit log, سجل العمليات;
+the audit screen comes in Task 6)
+  CREATE           = إنشاء
+  UPDATE           = تعديل
+  DELETE           = حذف
+  POST             = ترحيل
+  CANCEL           = إلغاء
+  STATUS           = تغيير الحالة (عرض السعر)
+  LOGIN            = تسجيل دخول
+  LOGIN_FAILED     = محاولة دخول فاشلة
+  PASSWORD_CHANGE  = تغيير كلمة المرور
+  IMPORT           = استيراد
+
+CustomerType (NEW enum: the customer's type for the Tax Authority, مصلحة الضرائب;
+sent / edited from Task 7)
+  BUSINESS   = شركة
+  PERSON     = فرد
+  FOREIGNER  = أجنبي
+
+EtaCodeType (NEW enum: the type of the product's code at the Tax Authority;
+sent / edited from Task 7)
+  GS1  = GS1
+  EGS  = EGS
+
+The 6 default roles (the role names you will show; the roles API comes in Task 3)
+  role-superadmin   مدير النظام   (every permission)
+  role-admin        مدير
+  role-accountant   محاسب
+  role-sales        بياع
+  role-storekeeper  أمين مخزن
+  role-viewer       عرض فقط
+The 62 permission keys with their group and Arabic label:
+doc/week5/00-overview.txt "The 62 permissions".
+
+New keys in old responses (additive; all null until Task 7 opens them in the DTOs)
+  Every branch object (GET /branch, GET /branch/:id, POST / PATCH responses):
+    etaBranchCode, governorate, city, street, buildingNumber
+  Every unit object (GET /item-unit ...):            etaUnitCode
+  Every customer object (GET /customer ...):         customerType, nationalId,
+                                                      governorate, city, street,
+                                                      buildingNumber
+  Every product object (GET /products ...):          etaCodeType, etaItemCode
+  The same keys appear wherever such an object is returned in full: a
+  product's "primaryItemUnit" / its units' "itemUnit" (GET /products/:id,
+  product-units, product-inventory). The documents' small { id, code, name }
+  objects don't change.
+  Don't SEND them yet: the request DTOs
+  don't accept them before Task 7 (400 "property X should not exist").
+  Labels: etaBranchCode = كود الفرع عند المصلحة, etaUnitCode = كود الوحدة عند
+  المصلحة, etaItemCode = كود الصنف عند المصلحة, etaCodeType = نوع كود الصنف,
+  customerType = نوع العميل, nationalId = الرقم القومي, governorate =
+  المحافظة, city = المدينة, street = الشارع, buildingNumber = رقم المبنى.
+  The user objects (GET /users ...) do NOT change in Task 1.

@@ -9,6 +9,12 @@ enum CostingMethod {
   WEIGHTED_AVERAGE
 }
 
+// نوع كود الصنف عند المصلحة (مصلحة الضرايب)
+enum EtaCodeType {
+  GS1
+  EGS
+}
+
 model Product {
   id                     String                  @id @default(cuid())
   code                   String                  @unique
@@ -25,6 +31,8 @@ model Product {
   bulkWholesalePrice     Decimal                 @db.Decimal(18, 4)
   reorderLimit           Decimal                 @default(0) @db.Decimal(18, 4)
   hasExpiryDate          Boolean                 @default(false)
+  etaCodeType            EtaCodeType? // نوع كود الصنف (المصلحة)
+  etaItemCode            String?                 @db.VarChar(100) // كود الصنف عند المصلحة
   createdAt              DateTime                @default(now())
   updatedAt              DateTime                @updatedAt
   deletedAt              DateTime?

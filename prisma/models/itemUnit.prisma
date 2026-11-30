@@ -2,6 +2,7 @@ model ItemUnit {
   id                     String                  @id @default(cuid())
   code                   String                  @unique
   name                   String
+  etaUnitCode            String?                 @db.VarChar(10) // كود الوحدة عند المصلحة
   products               Product[]
   productUnits           ProductUnit[]
   purchaseQuotationLines PurchaseQuotationLine[]

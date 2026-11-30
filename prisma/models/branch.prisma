@@ -3,6 +3,11 @@ model Branch {
   name               String
   code               String              @unique
   address            String?
+  etaBranchCode      String?             @db.VarChar(20) // كود الفرع عند المصلحة
+  governorate        String?             @db.VarChar(100) // المحافظة
+  city               String?             @db.VarChar(100) // المدينة
+  street             String?             @db.VarChar(100) // الشارع
+  buildingNumber     String?             @db.VarChar(100) // رقم المبنى
   inventory          Inventory[]
   employees          Employee[]
   users              User[]

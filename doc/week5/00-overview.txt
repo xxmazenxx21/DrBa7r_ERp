@@ -1,0 +1,339 @@
+ERP API - Week 5 Overview (Permissions, audit log, settings, import: الصلاحيات والسجل والإعدادات والاستيراد)
+=====================================================================================================
+
+>>> Frontend: read doc/FRONTEND_WEEK5_READ_FIRST.txt first (everything new or
+>>> changed in Week 5, updated with every task), then this file.
+>>> Every change to an earlier week's module / doc is logged in
+>>> doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt.
+
+Week 5 adds PERMISSIONS (الصلاحيات: roles made of fixed permission keys,
+instead of "SUPERADMIN only"), the BRANCH SCOPE (نطاق الفرع), hiding the COST
+from users who may not see it, an AUDIT LOG (سجل العمليات: who did what),
+the COMPANY SETTINGS (إعدادات الشركة) with the optional fields of the Egyptian
+Tax Authority (مصلحة الضرائب, "ETA"), the barcode rules, the IMPORT from
+Excel (الاستيراد) and the security fixes before delivery. Everything in
+doc/week1 ... doc/week4 still applies ({ message, data }, errors with "code"
++ "field", soft delete, pagination, the server computes totals, the journal).
+
+The task list is doc/week5/Week 5 Tasks.pdf (10 tasks, one per request).
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+
+Where we are: Task 1 (setup) only
+---------------------------------
+Task 1 adds the new TABLES and the permission LIST in code; there is NO new
+API yet, and the system works EXACTLY as before: the old guard
+(@Roles(SUPERADMIN)) still runs and the old column User.role still exists
+(Task 2 replaces both). After Task 1:
+  - 3 new tables: AppRole (the roles), AuditLog (the audit log, empty until
+    Task 6), CompanySetting (ONE row, id 'company'; its API comes in Task 7).
+  - User.roleId (optional until Task 2): every existing user got the role row
+    of its old role (see "The default roles" below); the first admin made by
+    the seed gets role SUPERADMIN AND roleId 'role-superadmin'.
+  - Optional ETA columns on Product, ItemUnit, Customer and Branch (they are
+    returned as null; the DTOs that accept them come in Task 7).
+  - src/utils/permissions/permissions.ts: the 62 permission keys (P), their
+    group + Arabic label (PERMISSIONS) and the 6 default roles (DEFAULT_ROLES).
+
+
+The Week 5 story
+----------------
+It continues the same story right after W4-24. The owner (admin) fills in
+the company settings and adds منى (an accountant) and كريم (a salesman, Maadi
+only). كريم sells 2 cartons in cash to Al-Shifa and does not see the cost; he
+is refused when he tries to cancel, to edit the stock and to sell in another
+branch. منى sees the profit. The owner finds in the audit log who made the
+invoice, fixes a barcode, imports 3 products and their stock from Excel, and
+deletes كريم, whose token stops working at once. The end (Task 10):
+
+    Al-Shifa 859.52 · Cash 9,300.88 · Trial balance 15,050.40 = 15,050.40
+    Maadi brush 73 · Net profit 146.14
+
+  Request --> AuthGuard            --> PermissionsGuard          --> Service                     --> Response
+              the token; the user      the system admin passes;      + branch scope                  CostFieldsInterceptor
+              and its role read        else the permission           + AuditService.log(tx)          removes the cost
+              from the DB              (else 403)                    in the same transaction
+              (deleted -> 401)
+
+The most important rule of the week: the admin's role is "مدير النظام"
+(isSuperAdmin), so it passes every permission and the branch scope. The three
+big tests (W2-0 ... W4-24) must end with EXACTLY the same numbers after every
+task: Maadi 97, trial balance 12,730.52 = 12,730.52, integrity ok. If one
+number changes, there is a bug; an expected number is never changed to make a
+test pass.
+
+A small change from "Simple Week 5" (the PDF is the reference): removing
+/auth/signup, the stock.adjust permission on the manual stock edit and
+dropping the old role column all moved to Task 2 (they belong with the new
+guard), so Task 2 has a small migration. The roles table is called AppRole in
+the code (Role is the name of the old enum until Task 2). The supplier import
+template follows the real columns of the Supplier table (no address; there is
+a contact person and an email).
+
+
+The 18 decisions (taken on 30 November 2026; they don't change without asking the owner)
+-----------------------------------------------------------------------------------------
+   1. Phase split: Week 5 = permissions + audit log + settings + import +
+      security. Week 6 = reports + dashboard + automated tests + backup +
+      installation.
+   2. Shape of the permissions: 62 FIXED permissions in code
+      (src/utils/permissions/permissions.ts) + roles in the AppRole table,
+      edited from the roles screen.
+   3. Exceptions per user: NO. A user has the permissions of its role only.
+   4. System administrator (مدير النظام): the role role-superadmin has
+      isSuperAdmin = true: it passes everything, it can't be edited or
+      deleted, and at least one active user must always keep it.
+   5. The old roles: the 5 old values become 5 rows with fixed ids and every
+      user gets its row, + a 6th role "أمين مخزن" (storekeeper).
+   6. Branch scope (نطاق الفرع): the permission branches.all. Without it: the
+      lists show the user's branch only, a document of another branch -> 404,
+      creating in another branch -> 403.
+   7. Dropdowns (قوائم الاختيار): branches, warehouses, categories, units,
+      currencies and the settings: for anyone logged in (@AnyUser()).
+   8. Hiding the cost (إخفاء التكلفة): without cost.view the cost keys are
+      REMOVED from the response (not null). The manual stock edit needs the
+      permission stock.adjust.
+   9. The token: it contains sub and username only; the user is read from the
+      DB on every request. 12 hours (JWT_EXPIRES_IN), JWT_SECRET required.
+  10. User rules: nobody deletes themselves or changes their own role. The
+      last system administrator is protected. Deleting a user frees its email
+      and employeeId. PATCH /auth/password for anyone logged in.
+  11. Audit log, WHAT is logged: every write + LOGIN and LOGIN_FAILED +
+      PASSWORD_CHANGE + IMPORT. An update stores before / after of the fields
+      that changed. Reads and 403s are NOT logged.
+  12. Audit log, HOW: AuditService is the only writer, inside the SAME
+      transaction; a log line is never edited or deleted; nothing is logged
+      retroactively.
+  13. Settings: ONE row (id = 'company'). The logo is a data URL stored in
+      the DB, up to 500KB. defaultTaxPercent is only a suggestion for the
+      frontend.
+  14. ETA fields (حقول المصلحة): all optional (product, unit, customer,
+      branch, settings). Nothing is sent to the Tax Authority.
+  15. Barcode: never repeated across Product and ProductUnit together
+      (deleted rows count), under an advisory lock, + GET
+      /products/barcode/:barcode.
+  16. Deleting a branch: refused while it has active warehouses, employees or
+      users.
+  17. Import (الاستيراد): .xlsx with a template, a preview (dryRun) then the
+      import; the whole file is ONE transaction and every row goes through
+      the same service functions. Up to 5,000 rows and 5MB.
+  18. Security: remove /auth/signup and the print of DATABASE_URL (Task 2).
+
+
+The 7 rules of the week
+-----------------------
+  1. Every handler has EXACTLY one of: @Permissions(...) (all of them are
+     required), @PermissionsAny(...) (one is enough), @AnyUser() or
+     @Public(). A handler without one -> 403 for anyone but the system
+     administrator, and the unit test route-permissions.spec.ts fails.
+  2. The system administrator passes the permissions and the branch scope.
+     The protection is in the backend, not in hiding buttons.
+  3. Every request reads the user and its role from the DB. The token has sub
+     and username only; nobody gets a permission from the token or from the
+     body.
+  4. Only AuditService writes AuditLog, inside the same transaction as the
+     operation, and there is never an update or a delete on that table.
+  5. The cost keys are removed in ONE place (CostFieldsInterceptor) for whoever
+     doesn't have cost.view. No service removes them by itself.
+  6. The import uses the same service functions (with a tx); no rule is
+     written twice.
+  7. Never rename a code or change an old message text. Any change of an old
+     behavior = an entry in PART 0 of doc/FRONTEND_WEEK5_READ_FIRST.txt + a
+     line in doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt.
+
+
+The modules of the week (by task)
+---------------------------------
+  #   Task                              Modules                                   Prisma / migration
+  1   Setup                             src/utils/permissions (the list + the     AppRole · AuditLog · CompanySetting ·
+                                        default roles)                            ETA fields · User.roleId
+                                                                                  (week5_setup)
+  2   The new guard (most important)    guards · decorators · every controller ·  drop User.role + enum Role
+                                        auth · users · app.module ·               (week5_drop_user_role)
+                                        prisma.service · seed
+  3   Roles and users                   roles (new) · users · auth                week5_free_deleted_users (data only)
+  4   Branch scope                      every document, voucher, entry and the    -
+                                        stock
+  5   Hiding the cost                   CostFieldsInterceptor                     -
+  6   Audit log                         audit (new) + every module                -
+  7   Settings and ETA fields           settings (new) · products · item-unit ·   -
+                                        customer · branch
+  8   Barcode and small things          products · product-units · branch        -
+  9   Import from Excel                 import (new) · products · customer ·      -
+                                        supplier · product-inventory
+  10  Docs + the big test               week5flow.txt · requests.http · the       -
+                                        import files of the test
+
+
+The new tables (Task 1, migration week5_setup: ADD only)
+---------------------------------------------------------
+AppRole (prisma/models/appRole.prisma) - الدور = a set of permissions
+  id            String   cuid, or a fixed id for the 6 default roles (role-...)
+  name          String   unique, max 50        اسم الدور
+  description   String?  max 250               الوصف
+  isSuperAdmin  Boolean  default false         مدير النظام: passes everything (role-superadmin only)
+  permissions   String[] default []            keys of PERMISSIONS (meaningless for the system admin)
+  createdAt / updatedAt / deletedAt (soft delete)
+  User.roleId -> AppRole (optional until Task 2, which makes it required)
+
+AuditLog (prisma/models/audit.prisma) - سجل العمليات, one row per operation
+  id, createdAt (الوقت), userId? (المستخدم; null = LOGIN_FAILED with an
+  unknown username), username (a copy of the name at that time), action
+  (AuditAction), entityType (the model name: SalesInvoice, Customer,
+  AppRole ...), entityId?, entityCode? (SI-2026-000004, CUS-123456 ...),
+  branchId? (no FK), changes? (JSON: an update { field: { from, to } }, an
+  import { rows }), ip?. Indexes: (entityType, entityId), userId, createdAt.
+  No update, no delete, no deletedAt. Written only by AuditService (Task 6).
+
+CompanySetting (prisma/models/companySetting.prisma) - إعدادات الشركة, ONE row id 'company'
+  companyName (default ""), companyNameEn?, logo? (data URL png / jpeg up to
+  500KB), phone?, email?, address?, taxNumber?, commercialRecord?,
+  defaultTaxPercent Decimal(5,2) default 0 (a suggestion for the frontend),
+  invoiceFooter?, etaActivityCode?, updatedAt, updatedBy?. The migration
+  inserts the row; it is never added or deleted (its API: Task 7).
+
+The ETA columns (all optional / nullable; their DTOs come in Task 7)
+  Product    etaCodeType EtaCodeType? (نوع كود الصنف), etaItemCode String? max 100 (كود الصنف عند المصلحة)
+  ItemUnit   etaUnitCode String? max 10 (كود الوحدة عند المصلحة)
+  Customer   customerType CustomerType? (نوع العميل), nationalId String? max 14 (الرقم القومي),
+             governorate / city / street / buildingNumber String? max 100
+             (المحافظة، المدينة، الشارع، رقم المبنى)
+  Branch     etaBranchCode String? max 20 (كود الفرع عند المصلحة) + the same 4 address fields
+
+The new enums
+  AuditAction   CREATE إنشاء · UPDATE تعديل · DELETE حذف · POST ترحيل ·
+                CANCEL إلغاء · STATUS تغيير الحالة (عرض السعر) ·
+                LOGIN تسجيل دخول · LOGIN_FAILED محاولة دخول فاشلة ·
+                PASSWORD_CHANGE تغيير كلمة المرور · IMPORT استيراد
+  CustomerType  BUSINESS شركة · PERSON فرد · FOREIGNER أجنبي
+  EtaCodeType   GS1 · EGS   (نوع كود الصنف عند المصلحة)
+
+
+The 62 permissions (src/utils/permissions/permissions.ts)
+---------------------------------------------------------
+The key is the text the API will send / receive; P.X is the name in the code
+(code never writes a permission string by hand: always P.X). The group and
+the Arabic label are what GET /permissions (Task 3) will return for the roles
+screen, in this order.
+
+  البيانات الأساسية (11)
+   1. branches.manage            P.BRANCHES_MANAGE              إدارة الفروع
+   2. warehouses.manage          P.WAREHOUSES_MANAGE            إدارة المخازن
+   3. products.view              P.PRODUCTS_VIEW                عرض الأصناف
+   4. products.manage            P.PRODUCTS_MANAGE              إدارة الأصناف
+   5. customers.view             P.CUSTOMERS_VIEW               عرض العملاء
+   6. customers.manage           P.CUSTOMERS_MANAGE             إدارة العملاء
+   7. suppliers.view             P.SUPPLIERS_VIEW               عرض الموردين
+   8. suppliers.manage           P.SUPPLIERS_MANAGE             إدارة الموردين
+   9. employees.view             P.EMPLOYEES_VIEW               عرض الموظفين
+  10. employees.manage           P.EMPLOYEES_MANAGE             إدارة الموظفين
+  11. currencies.manage          P.CURRENCIES_MANAGE            إدارة العملات
+
+  المخزن (2)
+  12. stock.view                 P.STOCK_VIEW                   عرض أرصدة المخزن وكارت الصنف
+  13. stock.adjust               P.STOCK_ADJUST                 تعديل رصيد المخزن يدويًا
+
+  المشتريات (10)
+  14. purchase-quotations.view   P.PURCHASE_QUOTATIONS_VIEW     عرض عروض أسعار الشراء
+  15. purchase-quotations.create P.PURCHASE_QUOTATIONS_CREATE   إنشاء عروض أسعار الشراء
+  16. purchase-invoices.view     P.PURCHASE_INVOICES_VIEW       عرض فواتير الشراء
+  17. purchase-invoices.create   P.PURCHASE_INVOICES_CREATE     إنشاء فواتير الشراء
+  18. purchase-invoices.post     P.PURCHASE_INVOICES_POST       ترحيل فواتير الشراء
+  19. purchase-invoices.cancel   P.PURCHASE_INVOICES_CANCEL     إلغاء فواتير الشراء
+  20. purchase-returns.view      P.PURCHASE_RETURNS_VIEW        عرض مرتجعات الشراء
+  21. purchase-returns.create    P.PURCHASE_RETURNS_CREATE      إنشاء مرتجعات الشراء
+  22. purchase-returns.post      P.PURCHASE_RETURNS_POST        ترحيل مرتجعات الشراء
+  23. purchase-returns.cancel    P.PURCHASE_RETURNS_CANCEL      إلغاء مرتجعات الشراء
+
+  المبيعات (10)
+  24. sales-quotations.view      P.SALES_QUOTATIONS_VIEW        عرض عروض أسعار البيع
+  25. sales-quotations.create    P.SALES_QUOTATIONS_CREATE      إنشاء عروض أسعار البيع
+  26. sales-invoices.view        P.SALES_INVOICES_VIEW          عرض فواتير البيع
+  27. sales-invoices.create      P.SALES_INVOICES_CREATE        إنشاء فواتير البيع
+  28. sales-invoices.post        P.SALES_INVOICES_POST          ترحيل فواتير البيع
+  29. sales-invoices.cancel      P.SALES_INVOICES_CANCEL        إلغاء فواتير البيع
+  30. sales-returns.view         P.SALES_RETURNS_VIEW           عرض مرتجعات البيع
+  31. sales-returns.create       P.SALES_RETURNS_CREATE         إنشاء مرتجعات البيع
+  32. sales-returns.post         P.SALES_RETURNS_POST           ترحيل مرتجعات البيع
+  33. sales-returns.cancel       P.SALES_RETURNS_CANCEL         إلغاء مرتجعات البيع
+
+  حركة المخزن (7)
+  34. stock-transfers.view       P.STOCK_TRANSFERS_VIEW         عرض التحويلات بين المخازن
+  35. stock-transfers.create     P.STOCK_TRANSFERS_CREATE       إنشاء التحويلات بين المخازن
+  36. stock-transfers.post       P.STOCK_TRANSFERS_POST         ترحيل التحويلات بين المخازن
+  37. stock-transfers.cancel     P.STOCK_TRANSFERS_CANCEL       إلغاء التحويلات بين المخازن
+  38. stock-counts.view          P.STOCK_COUNTS_VIEW            عرض الجرد
+  39. stock-counts.create        P.STOCK_COUNTS_CREATE          إنشاء الجرد
+  40. stock-counts.post          P.STOCK_COUNTS_POST            ترحيل الجرد
+
+  الحسابات (15)
+  41. accounts.view              P.ACCOUNTS_VIEW                عرض دليل الحسابات
+  42. accounts.manage            P.ACCOUNTS_MANAGE              إدارة دليل الحسابات
+  43. journal-entries.view       P.JOURNAL_ENTRIES_VIEW         عرض القيود اليومية
+  44. journal-entries.create     P.JOURNAL_ENTRIES_CREATE       إنشاء القيود اليومية
+  45. journal-entries.post       P.JOURNAL_ENTRIES_POST         ترحيل القيود اليومية
+  46. journal-entries.cancel     P.JOURNAL_ENTRIES_CANCEL       إلغاء القيود اليومية
+  47. receipt-vouchers.view      P.RECEIPT_VOUCHERS_VIEW        عرض سندات القبض
+  48. receipt-vouchers.create    P.RECEIPT_VOUCHERS_CREATE      إنشاء سندات القبض
+  49. receipt-vouchers.post      P.RECEIPT_VOUCHERS_POST        ترحيل سندات القبض
+  50. receipt-vouchers.cancel    P.RECEIPT_VOUCHERS_CANCEL      إلغاء سندات القبض
+  51. payment-vouchers.view      P.PAYMENT_VOUCHERS_VIEW        عرض سندات الصرف
+  52. payment-vouchers.create    P.PAYMENT_VOUCHERS_CREATE      إنشاء سندات الصرف
+  53. payment-vouchers.post      P.PAYMENT_VOUCHERS_POST        ترحيل سندات الصرف
+  54. payment-vouchers.cancel    P.PAYMENT_VOUCHERS_CANCEL      إلغاء سندات الصرف
+  55. reports.accounts           P.REPORTS_ACCOUNTS             التقارير المحاسبية (كشوف الحساب وميزان المراجعة)
+
+  الإدارة (5)
+  56. users.manage               P.USERS_MANAGE                 إدارة المستخدمين
+  57. roles.manage               P.ROLES_MANAGE                 إدارة الأدوار والصلاحيات
+  58. settings.manage            P.SETTINGS_MANAGE              إدارة إعدادات الشركة
+  59. audit.view                 P.AUDIT_VIEW                   عرض سجل العمليات
+  60. import.run                 P.IMPORT_RUN                   الاستيراد من Excel
+
+  خاصة (2)
+  61. cost.view                  P.COST_VIEW                    عرض التكلفة والربح
+  62. branches.all               P.BRANCHES_ALL                 كل الفروع (من غيرها: فرعه بس)
+
+
+The default roles (DEFAULT_ROLES; the migration INSERTs exactly these)
+----------------------------------------------------------------------
+  id                name           permissions                    old User.role
+  role-superadmin   مدير النظام     - (isSuperAdmin: everything)    SUPERADMIN
+  role-admin        مدير           60                             ADMIN
+  role-accountant   محاسب          33                             ACCOUNTANT
+  role-sales        بياع           9                              SALES
+  role-storekeeper  أمين مخزن       8                              - (new)
+  role-viewer       عرض فقط         6                              USER
+
+  role-admin (60)        all 62 except users.manage and roles.manage
+  role-accountant (33)   products.view customers.view customers.manage
+                         suppliers.view suppliers.manage employees.view
+                         stock.view (7) · the .view of the 8 documents:
+                         purchase-quotations purchase-invoices
+                         purchase-returns sales-quotations sales-invoices
+                         sales-returns stock-transfers stock-counts (8) ·
+                         accounts.view accounts.manage (2) ·
+                         journal-entries.* receipt-vouchers.*
+                         payment-vouchers.* (12) · reports.accounts
+                         cost.view audit.view branches.all (4)
+                         = 7 + 8 + 2 + 12 + 4 = 33
+  role-sales (9)         products.view stock.view customers.view
+                         customers.manage sales-quotations.view
+                         sales-quotations.create sales-invoices.view
+                         sales-invoices.create sales-invoices.post
+  role-storekeeper (8)   products.view stock.view stock-transfers.view
+                         stock-transfers.create stock-transfers.post
+                         stock-counts.view stock-counts.create
+                         stock-counts.post
+  role-viewer (6)        products.view stock.view customers.view
+                         suppliers.view purchase-invoices.view
+                         sales-invoices.view
+
+The migration gave every existing user the role of its old enum value
+(SUPERADMIN -> role-superadmin, ADMIN -> role-admin, ACCOUNTANT ->
+role-accountant, SALES -> role-sales, USER -> role-viewer). Nobody has
+role-storekeeper yet. Until Task 2 the roles have NO effect: the old guard
+(SUPERADMIN only) still decides.

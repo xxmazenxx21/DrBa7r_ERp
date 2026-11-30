@@ -20,6 +20,9 @@ model User {
 
   role Role @default(USER)
 
+  roleId  String? // الدور (اختياري لحد Week 5 Task 2 اللي بتخليه إجباري)
+  appRole AppRole? @relation(fields: [roleId], references: [id])
+
   lastLoginDate DateTime?
 
   postedInvoices          PurchaseInvoice[]   @relation("PostedInvoices")
@@ -58,6 +61,7 @@ model User {
   stockMovements          StockMovement[]
   createdQuotations       PurchaseQuotation[] @relation("CreatedQuotations")
   modifiedQuotations      PurchaseQuotation[] @relation("ModifiedQuotations")
+  auditLogs               AuditLog[] // سجل العمليات
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt

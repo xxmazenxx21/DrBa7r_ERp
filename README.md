@@ -180,20 +180,24 @@ Host: localhost   Port: 5433   User: erp   Password: erp_password   Database: er
 ## API documentation (for the frontend)
 
 > **Frontend, read in this order:**
-> 1. [`doc/FRONTEND_WEEK4_READ_FIRST.txt`](doc/FRONTEND_WEEK4_READ_FIRST.txt): what is new / changed in Week 4 (accounting; updated with every Week 4 task)
-> 2. [`doc/week4/week4flow.txt`](doc/week4/week4flow.txt): the whole Week 4 flow (an accounting primer, the chart of accounts, journal entries, vouchers, statements, trial balance, credit limit) in one file
-> 3. [`doc/week4/00-overview.txt`](doc/week4/00-overview.txt): the Week 4 story, decisions, rules, modules, the exact lines of every automatic entry and the default chart of accounts
+> 1. [`doc/FRONTEND_WEEK5_READ_FIRST.txt`](doc/FRONTEND_WEEK5_READ_FIRST.txt): what is new / changed in Week 5 (permissions, audit log, settings, import; updated with every Week 5 task)
+> 2. [`doc/week5/00-overview.txt`](doc/week5/00-overview.txt): the Week 5 plan: decisions, rules, modules by task, the 62 permissions with their Arabic labels and the default roles
+>    ([`doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 5 makes to Week 1–4 modules and docs, task by task)
+> 3. [`doc/FRONTEND_WEEK4_READ_FIRST.txt`](doc/FRONTEND_WEEK4_READ_FIRST.txt): what is new / changed in Week 4 (accounting)
+> 4. [`doc/week4/week4flow.txt`](doc/week4/week4flow.txt): the whole Week 4 flow (an accounting primer, the chart of accounts, journal entries, vouchers, statements, trial balance, credit limit) in one file
+> 5. [`doc/week4/00-overview.txt`](doc/week4/00-overview.txt): the Week 4 story, decisions, rules, modules, the exact lines of every automatic entry and the default chart of accounts
 >    ([`doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 4 makes to Week 1–3 modules and docs, task by task)
-> 4. [`doc/FRONTEND_WEEK3_READ_FIRST.txt`](doc/FRONTEND_WEEK3_READ_FIRST.txt): what is new / changed in Week 3
-> 5. [`doc/week3/00-overview.txt`](doc/week3/00-overview.txt): the Week 3 story, decisions, rules and modules
-> 6. [`doc/week3/week3flow.txt`](doc/week3/week3flow.txt): the whole Week 3 flow (sales, returns, transfers, stock counts) in one file
-> 7. [`doc/week2/week2flow.txt`](doc/week2/week2flow.txt): the whole Week 2 flow (purchasing, stock, item card) in one file
+> 6. [`doc/FRONTEND_WEEK3_READ_FIRST.txt`](doc/FRONTEND_WEEK3_READ_FIRST.txt): what is new / changed in Week 3
+> 7. [`doc/week3/00-overview.txt`](doc/week3/00-overview.txt): the Week 3 story, decisions, rules and modules
+> 8. [`doc/week3/week3flow.txt`](doc/week3/week3flow.txt): the whole Week 3 flow (sales, returns, transfers, stock counts) in one file
+> 9. [`doc/week2/week2flow.txt`](doc/week2/week2flow.txt): the whole Week 2 flow (purchasing, stock, item card) in one file
 
 The docs are in [`doc/`](doc/), organized by week, with one `.txt` file per module. Start with
 [`doc/week1/00-overview.txt`](doc/week1/00-overview.txt) (login, general rules, errors, every Week 1 module),
 [`doc/week2/00-overview.txt`](doc/week2/00-overview.txt) (pagination, new error codes, Week 2 modules),
-[`doc/week3/00-overview.txt`](doc/week3/00-overview.txt) (Week 3) and
-[`doc/week4/00-overview.txt`](doc/week4/00-overview.txt) (Week 4, accounting).
+[`doc/week3/00-overview.txt`](doc/week3/00-overview.txt) (Week 3),
+[`doc/week4/00-overview.txt`](doc/week4/00-overview.txt) (Week 4, accounting) and
+[`doc/week5/00-overview.txt`](doc/week5/00-overview.txt) (Week 5, permissions / audit log / settings / import).
 
 Every error response has a stable `code` (e.g. `ALREADY_EXISTS`, `NOT_FOUND`) and a `field`. The frontend translates errors with these, not with the English `message`.
 

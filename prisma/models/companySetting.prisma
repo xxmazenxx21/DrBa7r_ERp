@@ -1,0 +1,18 @@
+// إعدادات الشركة: صف واحد بس (id = 'company')، بيتعمل في الـ migration week5_setup.
+// مبيتضافش ومبيتمسحش.
+model CompanySetting {
+  id                String   @id @default("company")
+  companyName       String   @default("") @db.VarChar(150) // اسم الشركة
+  companyNameEn     String?  @db.VarChar(150) // الاسم بالإنجليزي
+  logo              String? // الشعار: data URL (png / jpeg) لحد 500KB
+  phone             String?  @db.VarChar(50) // التليفون
+  email             String?  @db.VarChar(150) // الإيميل
+  address           String?  @db.VarChar(250) // العنوان
+  taxNumber         String?  @db.VarChar(50) // الرقم الضريبي
+  commercialRecord  String?  @db.VarChar(50) // السجل التجاري
+  defaultTaxPercent Decimal  @default(0) @db.Decimal(5, 2) // الضريبة الافتراضية (اقتراح للفرونت)
+  invoiceFooter     String?  @db.VarChar(500) // تذييل الفاتورة
+  etaActivityCode   String?  @db.VarChar(20) // كود النشاط (المصلحة)
+  updatedAt         DateTime @updatedAt
+  updatedBy         String? // آخر مين عدّل
+}
