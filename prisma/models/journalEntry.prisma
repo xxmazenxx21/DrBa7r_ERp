@@ -52,6 +52,7 @@ model JournalEntry {
   modifiedDate    DateTime?      @updatedAt // تاريخ التعديل
   deletedAt       DateTime? // تاريخ المسح: only a MANUAL DRAFT can be deleted
   lines           JournalLine[]
+  voucher         Voucher? // السند اللي القيد ده بتاعه (Voucher.journalEntryId)
 
   @@index([entryDate])
   @@index([sourceType, sourceId])

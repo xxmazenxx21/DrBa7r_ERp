@@ -145,8 +145,8 @@ SUPPLIER APIs
                 null on name / openingBalance -> 400 (they can't be empty).
                 openingBalance (Week 4 Task 5): a DIFFERENT value is refused
                 once the supplier has a posted document (a not-deleted
-                purchase invoice or purchase return that is POSTED or
-                CANCELLED) -> 400 below, nothing saved. The same value as
+                purchase invoice, purchase return or voucher (سند قبض / صرف,
+                Week 4 Task 7) that is POSTED or CANCELLED) -> 400 below, nothing saved. The same value as
                 stored is accepted. Before that, a change reverses the old
                 opening entry and writes the new one.
 
@@ -194,3 +194,15 @@ SUPPLIER APIs
    }
 
    Error Response (404): same as Update.
+
+   Error Response (400 - the supplier has vouchers, Week 4 Task 7):
+   A supplier used by any (not deleted) receipt / payment voucher, in any
+   status (a DRAFT too), can't be deleted:
+   {
+     "statusCode": 400,
+     "message": "Supplier is used by 1 voucher(s) and cannot be deleted",
+     "error": "Bad Request",
+     "code": "BAD_REQUEST",
+     "field": null
+   }
+   Arabic: لا يمكن حذف المورد: عليه سندات قبض / صرف

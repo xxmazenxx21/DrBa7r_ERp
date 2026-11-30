@@ -1,0 +1,60 @@
+// Week 4 Task 7: سندات القبض والصرف. ONE table for both kinds (voucherType),
+// so the two modules /receipt-vouchers and /payment-vouchers have exactly the
+// same shape. DRAFT -> POSTED -> CANCELLED like every document. Posting writes
+// the journal entry (JournalService.recordDocument 'RV' / 'PV'); cancelling
+// reverses it. A voucher is NOT linked to an invoice (decision 9): it lowers
+// the party's whole balance. Base currency only (decision 14).
+
+// نوع السند
+enum VoucherType {
+  RECEIPT // سند قبض: money IN (cash debit / party credit)
+  PAYMENT // سند صرف: money OUT (party debit / cash credit)
+}
+
+// نوع الطرف
+enum VoucherPartyType {
+  CUSTOMER // عميل (customerId, account 1103)
+  SUPPLIER // مورد (supplierId, account 2101)
+  ACCOUNT // حساب آخر (accountId: e.g. 5201 مصروفات عامة for electricity)
+}
+
+model Voucher {
+  id              String           @id @default(cuid())
+  code            String           @unique // رقم السند: RV-2026-000001 / PV-2026-000001 (NumberingService, voucherDate)
+  voucherType     VoucherType // نوع السند (from the route, never from the body)
+  voucherDate     DateTime         @db.Date // تاريخ السند
+  status          DocumentStatus   @default(DRAFT) // الحالة
+  branchId        String // الفرع
+  branch          Branch           @relation(fields: [branchId], references: [id])
+  cashAccountId   String // الخزنة / البنك (an active leaf account with isCash)
+  cashAccount     Account          @relation("VoucherCash", fields: [cashAccountId], references: [id])
+  partyType       VoucherPartyType // نوع الطرف
+  customerId      String? // العميل (partyType CUSTOMER)
+  customer        Customer?        @relation(fields: [customerId], references: [id])
+  supplierId      String? // المورد (partyType SUPPLIER)
+  supplier        Supplier?        @relation(fields: [supplierId], references: [id])
+  accountId       String? // الحساب (partyType ACCOUNT)
+  account         Account?         @relation("VoucherParty", fields: [accountId], references: [id])
+  amount          Decimal          @db.Decimal(18, 2) // المبلغ (> 0, the default currency)
+  reference       String?          @db.VarChar(100) // رقم الإيصال / التحويل
+  notes           String?          @db.VarChar(500) // البيان / ملاحظات
+  journalEntryId  String?          @unique // القيد (set on post; stays on cancel = the original entry)
+  journalEntry    JournalEntry?    @relation(fields: [journalEntryId], references: [id])
+  postedDate      DateTime? // تاريخ الترحيل
+  postedBy        String? // رحّله
+  postedByUser    User?            @relation("PostedVouchers", fields: [postedBy], references: [id])
+  cancelledDate   DateTime? // تاريخ الإلغاء
+  cancelledBy     String? // ألغاه
+  cancelledByUser User?            @relation("CancelledVouchers", fields: [cancelledBy], references: [id])
+  createdBy       String // أنشأه (from the token)
+  createdByUser   User             @relation("CreatedVouchers", fields: [createdBy], references: [id])
+  createdDate     DateTime         @default(now()) // تاريخ الإنشاء
+  modifiedBy      String? // عدّله
+  modifiedByUser  User?            @relation("ModifiedVouchers", fields: [modifiedBy], references: [id])
+  modifiedDate    DateTime?        @updatedAt // تاريخ التعديل
+  deletedAt       DateTime? // تاريخ المسح (DRAFT only)
+
+  @@index([customerId])
+  @@index([supplierId])
+  @@index([voucherDate])
+}

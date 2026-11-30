@@ -15,4 +15,5 @@ model Customer {
   salesInvoices    SalesInvoice[]
   salesReturns     SalesReturn[]
   journalLines     JournalLine[]
+  vouchers         Voucher[] // سندات القبض / الصرف
 }

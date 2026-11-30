@@ -4,11 +4,14 @@ FRONTEND - READ THIS FIRST (Week 4 backend changes: accounting / الحسابا�
 >>> This file is updated with every Week 4 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 4 Task 6 (old documents now have entries; nothing changes
-on screens: the server writes the missing journal entries of the Week 2 /
-Week 3 data when it starts, and they show in GET /journal-entries like any
-other automatic entry).
-Previous: Task 5 (stock transfers, stock counts, product-inventory
+Last update: Week 4 Task 7 (NEW: the two voucher screens, سند قبض
+/receipt-vouchers and سند صرف /payment-vouchers -> PART 7; CHANGED: a voucher
+locks the customer's / supplier's openingBalance and blocks deleting the
+customer / supplier -> PART 0 entries 0.4 and 0.5).
+Previous: Task 6 (old documents now have entries; nothing changes on screens:
+the server writes the missing journal entries of the Week 2 / Week 3 data
+when it starts, and they show in GET /journal-entries like any other
+automatic entry), Task 5 (stock transfers, stock counts, product-inventory
 POST / PATCH / DELETE and the customer / supplier opening balance now write
 journal entries too; NEW: a customer's / supplier's openingBalance can't
 change after it has posted documents -> PART 0 entry 0.3), Task 4 (every purchase / sales invoice and return writes its
@@ -21,7 +24,8 @@ New enum values: PART 1. Accounts (the chart, the 7 endpoints, the branch's
 cash box): PART 2. Journal entries (القيود) + the new error codes: PART 3.
 The journal entry of every invoice / return: PART 4. The entries of the
 stock (transfers, counts, opening stock, adjustments) and of the customer /
-supplier opening balances: PART 5.
+supplier opening balances: PART 5. The receipt / payment vouchers: PART 7
+(Task 6 has no screen, so there is no PART 6).
 The Week 3 file (doc/FRONTEND_WEEK3_READ_FIRST.txt) is still valid for the
 Week 3 screens.
 
@@ -58,8 +62,8 @@ last). The new Week 4 screens are in PART 1 onwards.
     AFTER:  refused once the customer / supplier has a POSTED document:
             customer = a sales invoice or sales return that is POSTED or
             CANCELLED (not DRAFT, not deleted); supplier = a purchase invoice
-            or purchase return (POSTED or CANCELLED). (From Task 7 a voucher
-            will lock it too.) Nothing is saved (the other fields of the same
+            or purchase return (POSTED or CANCELLED). (Since Task 7 a voucher
+            locks it too: PART 0 entry 0.4 / 0.5.) Nothing is saved (the other fields of the same
             request neither):
       400 {
         "statusCode": 400,
@@ -82,6 +86,42 @@ last). The new Week 4 screens are in PART 1 onwards.
     POST /supplier (openingBalance != 0), post / cancel of a stock transfer,
     post of a stock count and POST / PATCH / DELETE /product-inventory now
     write journal entries in the same transaction. Details: PART 5.
+
+0.4 Customer screens: delete a customer + the openingBalance lock (Task 7).
+    a) DELETE /customer/:id
+    BEFORE: refused (400) only while a not-deleted sales invoice uses it.
+    AFTER:  ALSO refused while a not-deleted receipt / payment voucher uses
+            it (any status, a DRAFT too):
+      400 {
+        "statusCode": 400,
+        "message": "Customer is used by 1 voucher(s) and cannot be deleted",
+        "error": "Bad Request",
+        "code": "BAD_REQUEST",
+        "field": null
+      }
+    What to do: show the message (like the sales-invoice one). Suggested
+    Arabic: "لا يمكن حذف العميل: عليه سندات قبض / صرف"
+    b) PATCH /customer/:id with a different openingBalance (entry 0.3): a
+    voucher of the customer that is POSTED or CANCELLED now locks it too
+    (same 400 body as 0.3, field openingBalance). A DRAFT voucher doesn't.
+
+0.5 Supplier screens: delete a supplier + the openingBalance lock (Task 7).
+    a) DELETE /supplier/:id
+    BEFORE: always deleted (200).
+    AFTER:  refused while a not-deleted receipt / payment voucher uses it
+            (any status, a DRAFT too):
+      400 {
+        "statusCode": 400,
+        "message": "Supplier is used by 1 voucher(s) and cannot be deleted",
+        "error": "Bad Request",
+        "code": "BAD_REQUEST",
+        "field": null
+      }
+    What to do: show the message. Suggested Arabic:
+    "لا يمكن حذف المورد: عليه سندات قبض / صرف"
+    b) PATCH /supplier/:id with a different openingBalance (entry 0.3): a
+    POSTED or CANCELLED voucher of the supplier now locks it too (same 400
+    body as 0.3, "... after the supplier has posted documents").
 
 
 Get the new backend
@@ -383,3 +423,80 @@ stock and of the opening balances".
 Example (the story, after W3-22): ST-2026-000001 -> 1104 المخزون مدين 256.36
 (مخزن مدينة نصر) / 1104 المخزون دائن 256.36 (مخزن المعادي); SC-2026-000001
 -> 5102 فروق وتسويات المخزون مدين 10.68 / 1104 المخزون دائن 10.68.
+
+
+=====================================================================
+PART 7 - RECEIPT AND PAYMENT VOUCHERS (سندات القبض والصرف, Task 7)
+=====================================================================
+Full API: doc/week4/vouchers.txt. Samples: requests.http "WEEK 4 - SAMPLES
+(task 7)".
+
+Two screens, ONE component: "سند قبض" (/receipt-vouchers, money in, RV-...)
+and "سند صرف" (/payment-vouchers, money out, PV-...). Same 7 endpoints, same
+body, same responses; only the URL and the numbers differ. Never send
+"voucherType" (400): the URL decides it. An id of the other type -> 404.
+
+  POST   /receipt-vouchers               new DRAFT
+  GET    /receipt-vouchers               list (page, pageSize, partyType, customerId, supplierId,
+                                         accountId, cashAccountId, branchId, status, dateFrom, dateTo, search)
+  GET    /receipt-vouchers/:id           one voucher
+  PATCH  /receipt-vouchers/:id           edit (DRAFT only)
+  DELETE /receipt-vouchers/:id           delete (DRAFT only)
+  POST   /receipt-vouchers/:id/post      ترحيل -> writes the journal entry
+  POST   /receipt-vouchers/:id/cancel    إلغاء -> reverses it
+  (/payment-vouchers: the same)
+
+The form (labels):
+  تاريخ السند      voucherDate    date, required
+  الفرع            branchId       dropdown GET /branch, required
+  الخزنة / البنك   cashAccountId  dropdown GET /accounts/cash (active cash
+                                  leaves: 1101 الخزنة الرئيسية, 1102 البنك ...).
+                                  DEFAULT = the chosen branch's cashAccountId,
+                                  or acc-1101 when it is null; the user may
+                                  change it. Required.
+  نوع الطرف        partyType      a switch with 3 options:
+                                    عميل (CUSTOMER)       -> show "العميل"  (customerId, GET /customer)
+                                    مورد (SUPPLIER)       -> show "المورد"  (supplierId, GET /supplier)
+                                    حساب آخر (ACCOUNT)    -> show "الحساب"  (accountId, GET /accounts?flat=true&leafOnly=true)
+                                  Send ONLY the id of the chosen type (null or
+                                  nothing for the other two). When the user
+                                  switches, clear the other ids.
+  المبلغ           amount         > 0, 2 decimals
+  رقم الإيصال      reference      optional (max 100)
+  البيان           notes          optional (max 500); it becomes the entry's
+                                  description
+  For the ACCOUNT dropdown you may hide 1103, 2101, 1104 and the chosen cash
+  box: the server refuses them (400 field accountId).
+
+Statuses (labels and buttons):
+  DRAFT     مسودة   -> تعديل, حذف, ترحيل
+  POSTED    مرحّل    -> إلغاء, عرض القيد (journalEntry.id -> GET /journal-entries/:id)
+  CANCELLED ملغي    -> عرض القيد (the original entry, now CANCELLED; its
+                       reversal is in that entry's reversedBy)
+New enum labels:
+  VoucherType       RECEIPT سند قبض · PAYMENT سند صرف
+  VoucherPartyType  CUSTOMER عميل · SUPPLIER مورد · ACCOUNT حساب آخر
+
+The entry (nothing to send, the server writes it on post):
+  سند قبض: الخزنة مدين / الطرف دائن      سند صرف: الطرف مدين / الخزنة دائن
+  e.g. RV-2026-000001 300 from صيدلية الشفاء -> 1101 الخزنة مدين 300 / 1103
+  العملاء (الشفاء) دائن 300: the customer now owes 300 less. The voucher is
+  NOT linked to an invoice: the invoices' "remainingAmount" doesn't change
+  (decision 9). A negative cash box is allowed (no warning, decision 13).
+
+Errors to show (field -> under that input):
+  400 VALIDATION_FAILED  customerId / supplierId / accountId   "... is required when partyType is ..."
+                         -> "اختر العميل" / "اختر المورد" / "اختر الحساب"
+  400 BAD_REQUEST        customerId / supplierId / accountId   "... must be empty when partyType is ..."
+                         (the form sent two parties: a frontend bug)
+  400 BAD_REQUEST        cashAccountId   "cashAccountId must be a cash account ..."
+                         -> "اختر خزنة أو بنك"
+  400 BAD_REQUEST        accountId       a group / the cash box / 1103 / 2101 / 1104
+                         -> "لا يمكن استخدام هذا الحساب في السند"
+  400 DOES_NOT_EXIST     branchId / cashAccountId / customerId / supplierId / accountId
+                         -> "العنصر المختار غير موجود"
+  400 VALIDATION_FAILED  amount          -> "المبلغ لازم يكون أكبر من صفر وبحد أقصى رقمين عشريين"
+  409 INVALID_STATUS     status          (edit / delete / post a non-DRAFT, cancel a non-POSTED)
+                         -> "لا يمكن تنفيذ العملية على سند بهذه الحالة"
+  404 NOT_FOUND          the voucher doesn't exist (or is of the other type)
+

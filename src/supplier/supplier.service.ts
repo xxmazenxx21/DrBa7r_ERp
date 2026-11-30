@@ -110,9 +110,10 @@ export class SupplierService {
 
   /**
    * openingBalance is locked once the supplier has a posted document: a
-   * not-deleted purchase invoice or purchase return that is not DRAFT
+   * not-deleted purchase invoice or purchase return or voucher (سند قبض / صرف, Task 7) that is not DRAFT
    * (POSTED or CANCELLED). -> 400 BAD_REQUEST field openingBalance.
-   * TODO(Task 7): a payment voucher (سند صرف) of the supplier locks it too.
+   * The counts run one after the other: `tx` is ONE connection and can't run
+   * two queries at the same time.
    */
   private async assertOpeningNotLocked(tx: Tx, supplierId: string) {
     const where = {
@@ -120,11 +121,10 @@ export class SupplierService {
       deletedAt: null,
       status: { not: DocumentStatus.DRAFT },
     };
-    const [invoices, returns] = await Promise.all([
-      tx.purchaseInvoice.count({ where }),
-      tx.purchaseReturn.count({ where }),
-    ]);
-    if (invoices + returns > 0) {
+    const invoices = await tx.purchaseInvoice.count({ where });
+    const returns = await tx.purchaseReturn.count({ where });
+    const vouchers = await tx.voucher.count({ where });
+    if (invoices + returns + vouchers > 0) {
       throw new BadRequestException(
         errorBody(
           400,
@@ -138,6 +138,16 @@ export class SupplierService {
 
   async remove(id: string) {
     await this.getActive(id, 'supplier not found');
+    // Week 4 Task 7: a supplier used by a (not deleted) voucher of any
+    // status can't be deleted.
+    const vouchers = await this.prisma.voucher.count({
+      where: { supplierId: id, deletedAt: null },
+    });
+    if (vouchers > 0) {
+      throw new BadRequestException(
+        `Supplier is used by ${vouchers} voucher(s) and cannot be deleted`,
+      );
+    }
     await this.prisma.supplier.update({
       where: { id },
       data: { deletedAt: new Date() },

@@ -148,7 +148,8 @@ CUSTOMER APIs
                 phone, address. null on name / creditLimit / openingBalance -> 400.
                 openingBalance (Week 4 Task 5): a DIFFERENT value is refused
                 once the customer has a posted document (a not-deleted sales
-                invoice or sales return that is POSTED or CANCELLED) -> 400
+                invoice, sales return or voucher (سند قبض / صرف, Week 4 Task 7)
+                that is POSTED or CANCELLED) -> 400
                 below, nothing saved. The same value as stored is accepted.
                 Before that, a change reverses the old opening entry and
                 writes the new one.
@@ -210,3 +211,15 @@ CUSTOMER APIs
      "field": null
    }
    Arabic: لا يمكن حذف العميل لأن عليه فواتير بيع
+
+   Error Response (400 - the customer has vouchers, Week 4 Task 7):
+   A customer used by any (not deleted) receipt / payment voucher, in any
+   status (a DRAFT too), can't be deleted:
+   {
+     "statusCode": 400,
+     "message": "Customer is used by 1 voucher(s) and cannot be deleted",
+     "error": "Bad Request",
+     "code": "BAD_REQUEST",
+     "field": null
+   }
+   Arabic: لا يمكن حذف العميل: عليه سندات قبض / صرف

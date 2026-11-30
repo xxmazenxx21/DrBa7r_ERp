@@ -126,7 +126,10 @@ Modules (task number = the order they are built in)
   and the customer / supplier opening balances + the openingBalance lock: see
   "The entries of the stock and of the opening balances") and Task 6 (the
   retroactive entries of everything done before the accounting: see "The
-  retroactive entries (backfill)").
+  retroactive entries (backfill)") and Task 7 (receipt / payment vouchers:
+  /receipt-vouchers and /payment-vouchers, the Voucher table, the entry of a
+  voucher, and the voucher rules on customers / suppliers; see "The entry of
+  a voucher" below and doc/week4/vouchers.txt).
 
 
 The journal entry of every document (القيد) - Task 4
@@ -340,8 +343,10 @@ What it goes over (code: src/journal/journal-backfill.service.ts):
      avgCostAfter of the PREVIOUS movement of the same product + warehouse
      (item-card order; none -> 0), new value = the same for the movement
      itself (the same value m2(new - old) as at the time of the change).
-  3  every active POSTED / CANCELLED PI, PR, SI, SR, ST, SC -> recordDocument
-     (dated the document date).
+  3  every active POSTED / CANCELLED PI, PR, SI, SR, ST, SC, RV, PV ->
+     recordDocument (dated the document date). Vouchers (Task 7) always get
+     their entry when posted; the backfill only writes one that went
+     missing, and doesn't touch Voucher.journalEntryId.
   4  every CANCELLED one of them -> reverseDocument (CANCELLED + the reversing
      entry, same date), always after its original.
   Order: all of them in ONE timeline by entry date, then by the time it
@@ -372,6 +377,30 @@ then npm run backfill:journal): created 9, failed 0. 9 entries (1 reversal):
   3,089.76. Run again: created 0, skipped 9.
 
 
+The entry of a voucher (سند قبض / سند صرف) - Task 7
+----------------------------------------------------
+POST /receipt-vouchers/:id/post and POST /payment-vouchers/:id/post write it
+in the same transaction (JournalService.recordDocument 'RV' / 'PV', code:
+src/journal/voucher-entries.ts); cancel reverses it (same date). Base
+currency (decision 14), not linked to an invoice (decision 9).
+  RV سند قبض:  cash box (cashAccountId) Dr amount / the party Cr amount
+  PV سند صرف:  the party Dr amount / cash box (cashAccountId) Cr amount
+  the party = 1103 + customerId (CUSTOMER), 2101 + supplierId (SUPPLIER), or
+  accountId (ACCOUNT: a leaf, not the cash box, not 1103 / 2101 / 1104).
+  entryDate = voucherDate, branch = the voucher's, sourceType RV / PV,
+  description "سند قبض RV-2026-000001 - صيدلية الشفاء" (the notes instead of
+  the party name when the voucher has notes).
+A POSTED / CANCELLED voucher also locks the openingBalance of its customer /
+supplier, and a customer / supplier with a not-deleted voucher can't be
+deleted (FRONTEND PART 0 entries 0.4 / 0.5). All the rules and the 7
+endpoints: doc/week4/vouchers.txt.
+Example (requests.http "WEEK 4 - SAMPLES (task 7)", after W3-22):
+  RV-2026-000001 300 الشفاء   -> JE-2026-000010  1101 Dr 300 / 1103 Cr 300
+  PV-2026-000001 1,039 النيل  -> JE-2026-000011  2101 Dr 1,039 / 1101 Cr 1,039
+  PV-2026-000002 250 كهرباء   -> JE-2026-000012  5201 Dr 250 / 1101 Cr 250
+  (the samples cancel them at the end: the balances go back to the story's).
+
+
 New enum values
 ---------------
   DocumentType (document number prefix, e.g. JE-2026-000001):
@@ -385,6 +414,9 @@ New enum values
     EQUITY    = حقوق الملكية   grows with a credit
     REVENUE   = إيرادات       grows with a credit
     EXPENSE   = مصروفات       grows with a debit
+
+  VoucherType (new, Task 7):       RECEIPT = سند قبض · PAYMENT = سند صرف
+  VoucherPartyType (new, Task 7):  CUSTOMER = عميل · SUPPLIER = مورد · ACCOUNT = حساب آخر
 
 
 The default chart of accounts (inserted by the migration, fixed ids)
@@ -456,5 +488,6 @@ Files in this folder
   accounts.txt                    دليل الحسابات: the 7 /accounts endpoints + the branch's cash box (Task 2)
   journal-entries.txt             القيود: the 7 /journal-entries endpoints, the line rules, reversals (Task 3)
                                   (the automatic entries of Tasks 4 and 5 are described in THIS file)
+  vouchers.txt                    سندات القبض والصرف: /receipt-vouchers + /payment-vouchers, 7 endpoints each (Task 7)
   CHANGES_TO_PREVIOUS_WEEKS.txt   every change Week 4 makes to Week 1 / 2 / 3 things (old docs,
                                   README, old modules, models, rules, responses), task by task

@@ -6,6 +6,7 @@ import {
   JournalSource,
   Role,
   StockMovementType,
+  VoucherType,
 } from '../../generated/prisma/enums.js';
 import { cairoDate } from '../utils/document/document-lines';
 import {
@@ -87,8 +88,10 @@ const cancelSelect = { cancelledBy: true, cancelledDate: true };
  *      movement's day in Cairo. old value = balanceAfter x avgCostAfter of the
  *      previous movement of the same product + warehouse (none -> 0), new
  *      value = the same for the movement itself
- *   3. every active POSTED / CANCELLED PI PR SI SR ST SC -> recordDocument
- *      (dated the document date)
+ *   3. every active POSTED / CANCELLED PI PR SI SR ST SC RV PV ->
+ *      recordDocument (dated the document date; RV / PV = the vouchers of
+ *      Task 7, which always get their entry at posting: the backfill only
+ *      writes one if it went missing, and leaves Voucher.journalEntryId alone)
  *   4. every CANCELLED one of them -> reverseDocument, after the original
  * All the sources are run in ONE timeline, ordered by entry date, then by the
  * time it happened (posting / cancel / movement / creation), then by step, so
@@ -341,7 +344,7 @@ export class JournalBackfillService {
   /** Every active POSTED / CANCELLED document, + a reversal for CANCELLED ones. */
   private async documentSources(): Promise<Source[]> {
     const select = { ...docSelect, ...cancelSelect };
-    const [pi, pr, si, sr, st, sc] = await Promise.all([
+    const [pi, pr, si, sr, st, sc, vouchers] = await Promise.all([
       this.prisma.purchaseInvoice.findMany({
         where: docWhere,
         select: { ...select, invoiceDate: true },
@@ -366,6 +369,10 @@ export class JournalBackfillService {
         where: docWhere,
         select: { ...docSelect, countDate: true },
       }),
+      this.prisma.voucher.findMany({
+        where: docWhere,
+        select: { ...select, voucherDate: true, voucherType: true },
+      }),
     ]);
     const docs: TypedDoc[] = [
       ...pi.map((d): TypedDoc => ['PI', { ...d, date: d.invoiceDate }]),
@@ -374,6 +381,10 @@ export class JournalBackfillService {
       ...sr.map((d): TypedDoc => ['SR', { ...d, date: d.returnDate }]),
       ...st.map((d): TypedDoc => ['ST', { ...d, date: d.transferDate }]),
       ...sc.map((d): TypedDoc => ['SC', { ...d, date: d.countDate }]),
+      ...vouchers.map((d): TypedDoc => [
+        d.voucherType === VoucherType.RECEIPT ? 'RV' : 'PV',
+        { ...d, date: d.voucherDate },
+      ]),
     ];
     return docs.flatMap(([type, doc]) => this.docSources(type, doc));
   }

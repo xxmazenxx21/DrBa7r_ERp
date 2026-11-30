@@ -11,6 +11,7 @@ model Supplier {
   purchaseQuotations PurchaseQuotation[]
   purchaseReturns    PurchaseReturn[]
   journalLines       JournalLine[]
+  vouchers           Voucher[] // سندات القبض / الصرف
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   deletedAt          DateTime?

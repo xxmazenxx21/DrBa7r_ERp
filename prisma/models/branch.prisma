@@ -16,6 +16,7 @@ model Branch {
   cashAccount        Account?            @relation("BranchCashAccount", fields: [cashAccountId], references: [id])
   journalEntries     JournalEntry[]
   journalLines       JournalLine[]
+  vouchers           Voucher[] // سندات القبض / الصرف
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   deletedAt          DateTime?

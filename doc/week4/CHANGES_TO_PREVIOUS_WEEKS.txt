@@ -20,7 +20,7 @@ One section per task. Each entry says:
 
 Every Week 4 task updates this file in the same commit.
 
-Last update: Week 4 Task 6 (commit "week4 task 6: retroactive journal entries (backfill)").
+Last update: Week 4 Task 7 (commit "week4 task 7: receipt and payment vouchers").
 
 
 =====================================================================
@@ -468,3 +468,75 @@ JournalBackfillService), JournalService.recordStockAdjustment (optional `date`
 parameter, the default is still today in Cairo; result.balance only needs
 quantity + costPrice), doc/week4/00-overview.txt (new section "The
 retroactive entries (backfill)"), the FRONTEND file's "Last update" line.
+
+
+=====================================================================
+Task 7 - receipt and payment vouchers  (commit "week4 task 7: receipt and payment vouchers")
+=====================================================================
+
+7.1 File / module : src/customer/customer.service.ts (DELETE /customer/:id,
+                     PATCH /customer/:id openingBalance)
+    Week           : Week 1 (customer)
+    Change         : - DELETE: BEFORE refused only while a sales invoice uses
+                       the customer. AFTER also 400 "Customer is used by N
+                       voucher(s) and cannot be deleted" while a not-deleted
+                       voucher (any status) uses it.
+                     - openingBalance lock (Task 5): a POSTED / CANCELLED
+                       voucher of the customer locks it too (the Task 5 TODO).
+                     - assertOpeningNotLocked: the counts run one after the
+                       other (no Promise.all on the transaction).
+    Why            : Task 7 (a voucher is a posted document of the customer;
+                     the pg warning).
+    Frontend       : yes, see PART 0 entry 0.4.
+
+7.2 File / module : src/supplier/supplier.service.ts (DELETE /supplier/:id,
+                     PATCH /supplier/:id openingBalance)
+    Week           : Week 1 (supplier)
+    Change         : - DELETE: BEFORE always deleted. AFTER 400 "Supplier is
+                       used by N voucher(s) and cannot be deleted" while a
+                       not-deleted voucher (any status) uses it.
+                     - openingBalance lock: a POSTED / CANCELLED voucher
+                       locks it too; the counts run one after the other.
+    Why            : Task 7.
+    Frontend       : yes, see PART 0 entry 0.5.
+
+7.3 File / module : prisma/models/branch.prisma, customer.prisma,
+                     supplier.prisma, user.prisma (migration vouchers)
+    Week           : Week 1 (Branch, Customer, Supplier, User)
+    Change         : back-relations only (Branch.vouchers, Customer.vouchers,
+                     Supplier.vouchers, User.created/modified/posted/
+                     cancelledVouchers). No column changed in these tables:
+                     the migration only CREATEs the Voucher table + 2 enums.
+    Why            : the Voucher model's relations.
+    Frontend       : no (no response of these modules changes).
+
+7.4 File / module : doc/week1/customer.txt, doc/week1/supplier.txt
+    Week           : Week 1 (docs)
+    Change         : Update: the openingBalance lock lists vouchers; Delete:
+                     the new 400 "... is used by N voucher(s) ..." body.
+    Why            : 7.1 / 7.2.
+    Frontend       : see PART 0 entries 0.4 / 0.5.
+
+7.5 File / module : CLAUDE.md
+    Week           : all weeks (project file)
+    Change         : modules (vouchers; the customer / supplier delete rule),
+                     models (Voucher + enums), openingBalance convention (the
+                     TODO removed), journal "Voucher entries", requests.http
+                     layout + "WEEK 4 - SAMPLES (task 7)", new rule "never run
+                     queries in parallel on a transaction client" + the known
+                     Prisma leftover, Week 4 progress: Task 7 done.
+    Why            : keep CLAUDE.md true.
+    Frontend       : no.
+
+Not changed by Task 7: no Week 1-3 column, route, DTO or response shape
+(except 7.1 / 7.2). The Week 2 / Week 3 big tests are untouched and still
+green on an empty database (W3-21: Maadi 145 @ 10.6818; W3-22: Nasr City
+24), with the same 9 entries.
+Not logged here (Week 4 things): the vouchers module, prisma/models/
+voucher.prisma + the migration, back-relations on Account / JournalEntry,
+src/journal/voucher-entries.ts, JournalService (recordDocument RV / PV;
+recordStockAdjustment reads the warehouse and the product one after the
+other), the backfill (vouchers), doc/week4/vouchers.txt,
+doc/week4/00-overview.txt, FRONTEND PART 7, requests.http "WEEK 4 - SAMPLES
+(task 7)" (new, at the end). prisma format only re-aligned the columns of
+prisma/models/account.prisma (no change).

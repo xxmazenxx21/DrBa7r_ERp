@@ -112,9 +112,10 @@ export class CustomerService {
 
   /**
    * openingBalance is locked once the customer has a posted document: a
-   * not-deleted sales invoice or sales return that is not DRAFT (POSTED or
-   * CANCELLED). -> 400 BAD_REQUEST field openingBalance.
-   * TODO(Task 7): a receipt voucher (سند قبض) of the customer locks it too.
+   * not-deleted sales invoice or sales return or voucher (سند قبض / صرف, Task 7) that is not DRAFT
+   * (POSTED or CANCELLED). -> 400 BAD_REQUEST field openingBalance.
+   * The counts run one after the other: `tx` is ONE connection and can't run
+   * two queries at the same time.
    */
   private async assertOpeningNotLocked(tx: Tx, customerId: string) {
     const where = {
@@ -122,11 +123,10 @@ export class CustomerService {
       deletedAt: null,
       status: { not: DocumentStatus.DRAFT },
     };
-    const [invoices, returns] = await Promise.all([
-      tx.salesInvoice.count({ where }),
-      tx.salesReturn.count({ where }),
-    ]);
-    if (invoices + returns > 0) {
+    const invoices = await tx.salesInvoice.count({ where });
+    const returns = await tx.salesReturn.count({ where });
+    const vouchers = await tx.voucher.count({ where });
+    if (invoices + returns + vouchers > 0) {
       throw new BadRequestException(
         errorBody(
           400,
@@ -148,6 +148,15 @@ export class CustomerService {
     if (invoices > 0) {
       throw new BadRequestException(
         `Customer is used by ${invoices} sales invoice(s) and cannot be deleted`,
+      );
+    }
+    // Week 4 Task 7: nor while a (not deleted) voucher of any status uses it.
+    const vouchers = await this.prisma.voucher.count({
+      where: { customerId: id, deletedAt: null },
+    });
+    if (vouchers > 0) {
+      throw new BadRequestException(
+        `Customer is used by ${vouchers} voucher(s) and cannot be deleted`,
       );
     }
     await this.prisma.customer.update({

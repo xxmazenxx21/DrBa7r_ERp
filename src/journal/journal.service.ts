@@ -11,6 +11,7 @@ import {
   ItemType,
   JournalSource,
   StockMovementType,
+  VoucherType,
 } from '../../generated/prisma/enums.js';
 import { NumberingService } from '../numbering/numbering.service';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
@@ -32,6 +33,7 @@ import {
   PartyType,
   stockAdjustmentValue,
 } from './stock-entries';
+import { buildVoucherEntry } from './voucher-entries';
 import type { StockResult } from '../stock/stock.service';
 
 type Tx = Prisma.TransactionClient;
@@ -111,9 +113,13 @@ type TradeDocumentType = 'PI' | 'PR' | 'SI' | 'SR';
 
 /**
  * The documents that recordDocument() / reverseDocument() handle: the trade
- * documents (Task 4) + stock transfer ST and stock count SC (Task 5).
+ * documents (Task 4) + stock transfer ST and stock count SC (Task 5) +
+ * receipt voucher RV and payment voucher PV (Task 7).
  */
-export type EntryDocumentType = TradeDocumentType | 'ST' | 'SC';
+export type EntryDocumentType = TradeDocumentType | 'ST' | 'SC' | 'RV' | 'PV';
+
+/** The voucherType that each voucher document type must have. */
+const VOUCHER_TYPE = { RV: VoucherType.RECEIPT, PV: VoucherType.PAYMENT };
 
 /** The stock movements that carry the value of each document's goods. */
 const DOCUMENT_MOVEMENT: Record<TradeDocumentType, StockMovementType> = {
@@ -159,7 +165,8 @@ const fail = (message: string, code: ErrorCode, field: string) =>
  * - recordDocument(tx, 'PI' | 'PR' | 'SI' | 'SR', id, userId) /
  *   reverseDocument(...): the entry of a purchase / sales invoice or return,
  *   built by document-entries.ts from what is stored in the db (Task 4);
- *   also 'ST' | 'SC' (stock transfer / count, stock-entries.ts, Task 5).
+ *   also 'ST' | 'SC' (stock transfer / count, stock-entries.ts, Task 5) and
+ *   'RV' | 'PV' (receipt / payment voucher, voucher-entries.ts, Task 7).
  * - recordStockAdjustment(tx, result, 'OPENING' | 'ADJUSTMENT', userId): the
  *   entry of POST / PATCH / DELETE product-inventory (Task 5).
  * - recordPartyOpening / replacePartyOpening: the opening balance of a
@@ -528,7 +535,9 @@ export class JournalService {
         ? await this.transferEntryInput(tx, id, userId)
         : type === 'SC'
           ? await this.stockCountEntryInput(tx, id, userId)
-          : await this.tradeEntryInput(tx, type, id, userId);
+          : type === 'RV' || type === 'PV'
+            ? await this.voucherEntryInput(tx, type, id, userId)
+            : await this.tradeEntryInput(tx, type, id, userId);
     return this.recordIfAny(tx, input);
   }
 
@@ -716,6 +725,33 @@ export class JournalService {
     });
   }
 
+  /** RV / PV (Task 7): the voucher + the name of its party. */
+  private async voucherEntryInput(
+    tx: Tx,
+    type: 'RV' | 'PV',
+    id: string,
+    userId: string,
+  ): Promise<RecordEntryInput> {
+    const name = { select: { name: true } };
+    const doc = await tx.voucher.findUniqueOrThrow({
+      where: { id },
+      include: { customer: name, supplier: name, account: name },
+    });
+    this.assertHasEffect(type, doc);
+    if (doc.voucherType !== VOUCHER_TYPE[type]) {
+      throw new InternalServerErrorException(
+        `${doc.code} is a ${doc.voucherType} voucher, not ${type}`,
+      );
+    }
+    return buildVoucherEntry({
+      ...doc,
+      date: doc.voucherDate,
+      partyName:
+        (doc.customer ?? doc.supplier ?? doc.account)?.name ?? doc.partyType,
+      userId,
+    });
+  }
+
   /**
    * Cancels the automatic entry of a document: the LAST step of its cancel(),
    * in the same transaction. = reverseBySource(): the entry becomes CANCELLED
@@ -761,16 +797,17 @@ export class JournalService {
     if (!movement || !previous || movement.sourceType) return null;
     const value = stockAdjustmentValue(previous, balance);
     if (value.isZero()) return null;
-    const [warehouse, product] = await Promise.all([
-      tx.inventory.findUniqueOrThrow({
-        where: { id: movement.warehouseId },
-        select: { id: true, name: true, branchId: true },
-      }),
-      tx.product.findUniqueOrThrow({
-        where: { id: movement.productId },
-        select: { code: true, name: true },
-      }),
-    ]);
+    // One after the other: a transaction is ONE connection, which can't run
+    // two queries at the same time (pg warns "client.query() when the client
+    // is already executing a query").
+    const warehouse = await tx.inventory.findUniqueOrThrow({
+      where: { id: movement.warehouseId },
+      select: { id: true, name: true, branchId: true },
+    });
+    const product = await tx.product.findUniqueOrThrow({
+      where: { id: movement.productId },
+      select: { code: true, name: true },
+    });
     return this.record(
       tx,
       buildStockAdjustmentEntry({

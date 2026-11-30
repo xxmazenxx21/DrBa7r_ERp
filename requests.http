@@ -2232,3 +2232,366 @@ Authorization: Bearer {{ex4sttoken}}
 ### Undo: delete the new customer -> 200
 DELETE {{baseUrl}}/customer/{{ex4stCustomer.response.body.$.data.id}}
 Authorization: Bearer {{ex4sttoken}}
+
+### =====================================================================
+### WEEK 4 - SAMPLES (task 7): receipt and payment vouchers (سندات القبض والصرف)
+### =====================================================================
+# Own login. Runs after W2-0 ... W3-22 (+ the other samples) and uses the
+# story's names: w2branch (فرع المعادي), w3customer (صيدلية الشفاء),
+# w2supplier (النيل). The numbers in the comments are the ones right after
+# W3-22 on an empty database (the next entry is JE-2026-000010).
+# RV 300 from الشفاء, PV 1,039 to النيل and PV 250 for electricity (5201) are
+# posted, then everything is CANCELLED at the end (reversing entries), so
+# every balance is back to the story's: الشفاء 379.76, النيل 1,039, cash -100.
+# It leaves one customer "عميل سند" with balance 0 (a voucher uses it, so it
+# can't be deleted). Names start with ex4v.
+# (doc/week4/vouchers.txt)
+
+### Login -> @ex4vtoken
+# @name ex4vlogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin123"
+}
+
+###
+@ex4vtoken = {{ex4vlogin.response.body.$.data.access_token}}
+
+### The cash dropdown of the voucher screens -> acc-1101 الخزنة الرئيسية, acc-1102 البنك (default = the branch's cashAccountId, null -> acc-1101)
+GET {{baseUrl}}/accounts/cash
+Authorization: Bearer {{ex4vtoken}}
+
+### RV: 300 from صيدلية الشفاء -> 201 RV-2026-000001 DRAFT, journalEntry null
+# @name ex4vRv
+POST {{baseUrl}}/receipt-vouchers
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "voucherDate": "2026-11-30",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "partyType": "CUSTOMER",
+  "customerId": "{{w3customer.response.body.$.data.id}}",
+  "amount": 250,
+  "reference": "إيصال 15"
+}
+
+### Edit the DRAFT: amount 250 -> 300 + notes -> 200
+PATCH {{baseUrl}}/receipt-vouchers/{{ex4vRv.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "amount": 300,
+  "notes": "دفعة من حساب الشفاء"
+}
+
+### The wrong type: a receipt voucher through /payment-vouchers -> 404 NOT_FOUND
+GET {{baseUrl}}/payment-vouchers/{{ex4vRv.response.body.$.data.id}}
+Authorization: Bearer {{ex4vtoken}}
+
+### Post it -> 201 POSTED, journalEntry JE-2026-000010
+POST {{baseUrl}}/receipt-vouchers/{{ex4vRv.response.body.$.data.id}}/post
+Authorization: Bearer {{ex4vtoken}}
+
+### Post it again -> 409 INVALID_STATUS, field status
+POST {{baseUrl}}/receipt-vouchers/{{ex4vRv.response.body.$.data.id}}/post
+Authorization: Bearer {{ex4vtoken}}
+
+### Its entry -> JE-2026-000010 RV, 300: 1101 الخزنة Dr 300 / 1103 العملاء Cr 300 (customerId = الشفاء), "سند قبض RV-2026-000001 - دفعة من حساب الشفاء"
+GET {{baseUrl}}/journal-entries?sourceType=RV&sourceCode=RV-2026-000001
+Authorization: Bearer {{ex4vtoken}}
+
+### A POSTED voucher can't be edited -> 409 INVALID_STATUS
+PATCH {{baseUrl}}/receipt-vouchers/{{ex4vRv.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "amount": 400
+}
+
+### ... nor deleted -> 409 INVALID_STATUS
+DELETE {{baseUrl}}/receipt-vouchers/{{ex4vRv.response.body.$.data.id}}
+Authorization: Bearer {{ex4vtoken}}
+
+### PV: 1,039 to النيل -> 201 PV-2026-000001 DRAFT
+# @name ex4vPvNil
+POST {{baseUrl}}/payment-vouchers
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "voucherDate": "2026-11-30",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "partyType": "SUPPLIER",
+  "supplierId": "{{w2supplier.response.body.$.data.id}}",
+  "amount": 1039
+}
+
+### Post it -> POSTED, JE-2026-000011: 2101 الموردين Dr 1,039 (supplierId = النيل) / 1101 Cr 1,039, "سند صرف PV-2026-000001 - النيل"
+POST {{baseUrl}}/payment-vouchers/{{ex4vPvNil.response.body.$.data.id}}/post
+Authorization: Bearer {{ex4vtoken}}
+
+### PV: 250 electricity on 5201 مصروفات عامة -> 201 PV-2026-000002 DRAFT
+# @name ex4vPvExp
+POST {{baseUrl}}/payment-vouchers
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "voucherDate": "2026-11-30",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "partyType": "ACCOUNT",
+  "accountId": "acc-5201",
+  "amount": 250,
+  "notes": "كهرباء"
+}
+
+### Post it -> POSTED, JE-2026-000012: 5201 Dr 250 / 1101 Cr 250, "سند صرف PV-2026-000002 - كهرباء" (cash 1101 is now -1,089: allowed, decision 13)
+POST {{baseUrl}}/payment-vouchers/{{ex4vPvExp.response.body.$.data.id}}/post
+Authorization: Bearer {{ex4vtoken}}
+
+### The list -> 2 payment vouchers, newest first (meta.total 2)
+GET {{baseUrl}}/payment-vouchers?status=POSTED&dateFrom=2026-11-30&dateTo=2026-11-30
+Authorization: Bearer {{ex4vtoken}}
+
+### Search (code / reference / notes) -> RV-2026-000001
+GET {{baseUrl}}/receipt-vouchers?search=إيصال
+Authorization: Bearer {{ex4vtoken}}
+
+### Error: partyType CUSTOMER with a supplierId -> 400 BAD_REQUEST, field supplierId ("supplierId must be empty when partyType is CUSTOMER")
+POST {{baseUrl}}/receipt-vouchers
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "voucherDate": "2026-11-30",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "partyType": "CUSTOMER",
+  "customerId": "{{w3customer.response.body.$.data.id}}",
+  "supplierId": "{{w2supplier.response.body.$.data.id}}",
+  "amount": 10
+}
+
+### Error: partyType CUSTOMER without customerId -> 400 VALIDATION_FAILED, field customerId
+POST {{baseUrl}}/receipt-vouchers
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "voucherDate": "2026-11-30",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "partyType": "CUSTOMER",
+  "amount": 10
+}
+
+### Error: the cash account is not a cash account (1103) -> 400 BAD_REQUEST, field cashAccountId
+POST {{baseUrl}}/payment-vouchers
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "voucherDate": "2026-11-30",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "cashAccountId": "acc-1103",
+  "partyType": "ACCOUNT",
+  "accountId": "acc-5201",
+  "amount": 10
+}
+
+### Error: accountId = the customers account 1103 -> 400 BAD_REQUEST, field accountId ("accountId: use partyType CUSTOMER ...")
+POST {{baseUrl}}/payment-vouchers
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "voucherDate": "2026-11-30",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "partyType": "ACCOUNT",
+  "accountId": "acc-1103",
+  "amount": 10
+}
+
+### Error: accountId = the cash account itself -> 400 BAD_REQUEST, field accountId
+POST {{baseUrl}}/payment-vouchers
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "voucherDate": "2026-11-30",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "partyType": "ACCOUNT",
+  "accountId": "acc-1101",
+  "amount": 10
+}
+
+### Error: accountId = a group account (52) -> 400 BAD_REQUEST, field accountId
+POST {{baseUrl}}/payment-vouchers
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "voucherDate": "2026-11-30",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "partyType": "ACCOUNT",
+  "accountId": "acc-52",
+  "amount": 10
+}
+
+### Error: amount with 3 decimals -> 400 VALIDATION_FAILED, field amount (0 / negative -> the same)
+POST {{baseUrl}}/payment-vouchers
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "voucherDate": "2026-11-30",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "partyType": "ACCOUNT",
+  "accountId": "acc-5201",
+  "amount": 10.125
+}
+
+### Error: voucherType in the body (it comes from the route) -> 400 VALIDATION_FAILED, field voucherType
+POST {{baseUrl}}/payment-vouchers
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "voucherDate": "2026-11-30",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "partyType": "ACCOUNT",
+  "accountId": "acc-5201",
+  "amount": 10,
+  "voucherType": "RECEIPT"
+}
+
+### Delete a DRAFT: a new PV draft -> 201 PV-2026-000003
+# @name ex4vDraft
+POST {{baseUrl}}/payment-vouchers
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "voucherDate": "2026-11-30",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "cashAccountId": "acc-1102",
+  "partyType": "ACCOUNT",
+  "accountId": "acc-5201",
+  "amount": 75
+}
+
+### Switch the party of the DRAFT to the supplier النيل (the old accountId is cleared) -> 200, partyType SUPPLIER, accountId null
+PATCH {{baseUrl}}/payment-vouchers/{{ex4vDraft.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "partyType": "SUPPLIER",
+  "supplierId": "{{w2supplier.response.body.$.data.id}}"
+}
+
+### Delete it -> 200, data null
+DELETE {{baseUrl}}/payment-vouchers/{{ex4vDraft.response.body.$.data.id}}
+Authorization: Bearer {{ex4vtoken}}
+
+### ... it is gone -> 404
+GET {{baseUrl}}/payment-vouchers/{{ex4vDraft.response.body.$.data.id}}
+Authorization: Bearer {{ex4vtoken}}
+
+### The lock: a new customer (openingBalance 0) -> 201
+# @name ex4vCustomer
+POST {{baseUrl}}/customer
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "name": "عميل سند"
+}
+
+### A DRAFT receipt voucher of 100 from it -> 201 RV-2026-000002
+# @name ex4vRv2
+POST {{baseUrl}}/receipt-vouchers
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "voucherDate": "2026-11-30",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "partyType": "CUSTOMER",
+  "customerId": "{{ex4vCustomer.response.body.$.data.id}}",
+  "amount": 100
+}
+
+### Delete the customer while a voucher uses it -> 400 BAD_REQUEST ("Customer is used by 1 voucher(s) and cannot be deleted")
+DELETE {{baseUrl}}/customer/{{ex4vCustomer.response.body.$.data.id}}
+Authorization: Bearer {{ex4vtoken}}
+
+### A DRAFT voucher doesn't lock the opening balance: 0 -> 20 -> 200 (JE-2026-000013 CUSTOMER_OPENING 20)
+PATCH {{baseUrl}}/customer/{{ex4vCustomer.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "openingBalance": 20
+}
+
+### ... and back to 0 -> 200 (JE-2026-000013 CANCELLED + its reversal JE-2026-000014)
+PATCH {{baseUrl}}/customer/{{ex4vCustomer.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "openingBalance": 0
+}
+
+### Post the voucher -> POSTED, JE-2026-000015 (1101 Dr 100 / 1103 Cr 100)
+POST {{baseUrl}}/receipt-vouchers/{{ex4vRv2.response.body.$.data.id}}/post
+Authorization: Bearer {{ex4vtoken}}
+
+### Now openingBalance is locked -> 400 BAD_REQUEST, field openingBalance ("openingBalance can't change after the customer has posted documents")
+PATCH {{baseUrl}}/customer/{{ex4vCustomer.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4vtoken}}
+
+{
+  "openingBalance": 50
+}
+
+### Cancel it -> CANCELLED; JE-2026-000015 CANCELLED + its reversal JE-2026-000016 with the SAME date (2026-11-30)
+POST {{baseUrl}}/receipt-vouchers/{{ex4vRv2.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex4vtoken}}
+
+### Cancel it again -> 409 INVALID_STATUS
+POST {{baseUrl}}/receipt-vouchers/{{ex4vRv2.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex4vtoken}}
+
+### Undo: cancel RV-2026-000001 -> CANCELLED + reversal (الشفاء back to 379.76)
+POST {{baseUrl}}/receipt-vouchers/{{ex4vRv.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex4vtoken}}
+
+### Undo: cancel PV-2026-000001 -> CANCELLED + reversal (النيل back to 1,039)
+POST {{baseUrl}}/payment-vouchers/{{ex4vPvNil.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex4vtoken}}
+
+### Undo: cancel PV-2026-000002 -> CANCELLED + reversal (cash 1101 back to -100)
+POST {{baseUrl}}/payment-vouchers/{{ex4vPvExp.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex4vtoken}}
+
+### The cancelled voucher: status CANCELLED, journalEntry = the original entry JE-2026-000010 (now CANCELLED; its reversal is in GET /journal-entries/:id reversedBy)
+GET {{baseUrl}}/receipt-vouchers/{{ex4vRv.response.body.$.data.id}}
+Authorization: Bearer {{ex4vtoken}}

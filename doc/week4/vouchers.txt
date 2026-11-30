@@ -1,0 +1,234 @@
+Vouchers API Documentation (سندات القبض والصرف - Receipt and Payment Vouchers)
+==============================================================================
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+Authentication & access
+-----------------------
+All endpoints require:  Authorization: Bearer <access_token>   (see doc/week1/auth.txt)
+Only SUPERADMIN can call them:
+  - no / invalid token  -> 401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
+  - other roles         -> 403 { "statusCode": 403, "message": "You do not have the required roles to access this resource", "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+
+Response shape: every success is { "message": "...", "data": ... }
+Every error has { statusCode, message, error, code, field } (see doc/week1/00-overview.txt)
+Unknown fields in a body or in the query -> 400 "property <name> should not exist"
+Decimals (amount) are returned as STRINGS: "300", "1039", "250.5".
+Delete is a SOFT delete (DRAFT only).
+
+What is it?
+-----------
+  - سند قبض (receipt voucher, RV): money comes IN to a cash box / bank
+    (e.g. صيدلية الشفاء paid us 300).
+  - سند صرف (payment voucher, PV): money goes OUT of a cash box / bank
+    (e.g. we paid the supplier النيل 1,039, or the electricity bill 250).
+ONE table with a type, and TWO modules with exactly the same shape, so the
+frontend builds two screens from the same component:
+  /receipt-vouchers   (type RECEIPT, numbers RV-2026-000001 ...)
+  /payment-vouchers   (type PAYMENT, numbers PV-2026-000001 ...)
+The type comes from the URL, never from the body ("voucherType" in a body ->
+400 "property voucherType should not exist"). A voucher of the other type is
+404 on every route (GET /payment-vouchers/<id of a receipt voucher> -> 404).
+
+Life cycle (like every document): DRAFT -> POSTED -> CANCELLED
+  - DRAFT   (مسودة): no effect. Edit (PATCH) and delete (DELETE) only here.
+  - POSTED  (مرحّل): POST /:id/post writes the journal entry (القيد).
+  - CANCELLED (ملغي): POST /:id/cancel reverses the entry. Never edited again.
+
+Decisions (doc/week4/00-overview.txt):
+  - 9: a voucher is NOT linked to an invoice. It lowers the party's WHOLE
+    balance; an invoice's remainingAmount does NOT change.
+  - 13: a negative cash balance is allowed, with no warning.
+  - 14: base currency only (no currency, no exchange rate).
+
+Voucher fields (Arabic label = what the screen shows)
+------------------------------------------------------
+  id              string                          the voucher id
+  code            string                          رقم السند: RV-2026-000001 / PV-2026-000001 (server, by voucherDate's year)
+  voucherType     RECEIPT | PAYMENT               نوع السند (from the URL)
+  voucherDate     "2026-11-30T00:00:00.000Z"      تاريخ السند (send "2026-11-30")
+  status          DRAFT | POSTED | CANCELLED      الحالة
+  branchId        string                          الفرع
+  cashAccountId   string                          الخزنة / البنك
+  partyType       CUSTOMER | SUPPLIER | ACCOUNT   نوع الطرف: عميل / مورد / حساب آخر
+  customerId      string | null                   العميل   (partyType CUSTOMER)
+  supplierId      string | null                   المورد   (partyType SUPPLIER)
+  accountId       string | null                   الحساب   (partyType ACCOUNT)
+  amount          "300"                           المبلغ
+  reference       string | null                   رقم الإيصال / التحويل (max 100)
+  notes           string | null                   البيان / ملاحظات (max 500)
+  journalEntryId  string | null                   القيد (set on post; stays on the original entry after cancel)
+  postedDate / postedBy, cancelledDate / cancelledBy, createdDate / createdBy,
+  modifiedDate / modifiedBy, deletedAt (null)
+  + objects: branch { id, code, name }, cashAccount { id, code, name },
+    customer / supplier / account { id, code, name } (null when not the
+    party), journalEntry { id, code } (null until posted).
+  GET /:id (and the create / update / post / cancel responses) also have
+  createdByUser / modifiedByUser / postedByUser / cancelledByUser
+  { id, username } (null when empty).
+
+The rules (create, update, and checked AGAIN when posting)
+-----------------------------------------------------------
+  - voucherDate: required, a date.
+  - branchId: an active branch (else 400 DOES_NOT_EXIST field branchId).
+  - cashAccountId: an active LEAF account with isCash = the list of
+    GET /accounts/cash.
+      missing / deleted -> 400 DOES_NOT_EXIST field cashAccountId
+      not a cash account -> 400 BAD_REQUEST field cashAccountId
+        "cashAccountId must be a cash account (a leaf account with isCash)"
+    The screen suggests the branch's cash box: branch.cashAccountId, or
+    acc-1101 when the branch has none.
+  - partyType decides the ONE id that is required:
+      CUSTOMER -> customerId, SUPPLIER -> supplierId, ACCOUNT -> accountId
+      the required one missing / null -> 400 VALIDATION_FAILED on it
+        ["customerId is required when partyType is CUSTOMER"]
+      one of the other two sent -> 400 BAD_REQUEST on it
+        "supplierId must be empty when partyType is CUSTOMER"
+      the id: active (else 400 DOES_NOT_EXIST, field customerId / supplierId / accountId)
+  - accountId (partyType ACCOUNT): -> 400 BAD_REQUEST field accountId when
+      a group account   "accountId must be a leaf account (entries never go on a group account)"
+      the cash account  "accountId must be different from cashAccountId"
+      1103 العملاء      "accountId: use partyType CUSTOMER for the customers account (1103)"
+      2101 الموردين     "accountId: use partyType SUPPLIER for the suppliers account (2101)"
+      1104 المخزون      "accountId: the inventory account (1104) can't be used in a voucher"
+    Another cash box IS allowed (e.g. a PV from the cash box to the bank 1102
+    = moving cash to the bank).
+  - amount: > 0, at most 2 decimals (else 400 VALIDATION_FAILED field amount:
+    "amount must be a positive number" / "amount must have at most 2 decimal places").
+  - reference / notes: optional, trimmed, null clears.
+
+The journal entry (written by POST /:id/post, in the same transaction)
+-----------------------------------------------------------------------
+  سند قبض RV:  1  cash box (cashAccountId)    debit   amount
+               2  the party                   credit  amount
+  سند صرف PV:  1  the party                   debit   amount
+               2  cash box (cashAccountId)    credit  amount
+  the party = 1103 العملاء + customerId / 2101 الموردين + supplierId / accountId.
+  entryDate = voucherDate, branch = the voucher's, sourceType RV / PV,
+  sourceCode = the voucher code. Description (البيان):
+  "سند قبض RV-2026-000001 - صيدلية الشفاء" (the voucher's notes instead of
+  the party name when it has notes: "سند صرف PV-2026-000002 - كهرباء").
+  Cancel: the entry becomes CANCELLED and a reversing entry (debit <-> credit)
+  with the SAME date is POSTED (decision 11).
+  Find it: GET /journal-entries?sourceType=RV&sourceCode=RV-2026-000001, or
+  GET /journal-entries/<journalEntryId>.
+
+The customer / supplier rules (PART 0 of the FRONTEND file)
+------------------------------------------------------------
+  - A voucher that is not DRAFT (POSTED or CANCELLED, not deleted) LOCKS the
+    openingBalance of its customer / supplier, like a posted invoice:
+    PATCH /customer/:id with a different openingBalance -> 400 BAD_REQUEST
+    field openingBalance "openingBalance can't change after the customer has
+    posted documents" (supplier: "... the supplier ...").
+  - DELETE /customer/:id and DELETE /supplier/:id -> 400 BAD_REQUEST while a
+    not-deleted voucher (any status, DRAFT too) uses them:
+    "Customer is used by 1 voucher(s) and cannot be deleted" /
+    "Supplier is used by 1 voucher(s) and cannot be deleted" (field null).
+
+Endpoints (the same 7 for /receipt-vouchers and /payment-vouchers)
+------------------------------------------------------------------
+Below with /receipt-vouchers; /payment-vouchers is identical (PV numbers,
+messages "Payment voucher ...").
+
+1) POST /receipt-vouchers                      -> 201 a new DRAFT
+   Body:
+   {
+     "voucherDate": "2026-11-30",
+     "branchId": "<branch id>",
+     "cashAccountId": "acc-1101",
+     "partyType": "CUSTOMER",
+     "customerId": "<customer id>",
+     "amount": 300,
+     "reference": "إيصال 15",                 (optional)
+     "notes": "دفعة من حساب الشفاء"           (optional)
+   }
+   Response 201:
+   {
+     "message": "Receipt voucher created successfully",
+     "data": {
+       "id": "cmx2y1pl00030gvijhzciqzt8",
+       "code": "RV-2026-000001",
+       "voucherType": "RECEIPT",
+       "voucherDate": "2026-11-30T00:00:00.000Z",
+       "status": "DRAFT",
+       "branchId": "cmx2y1l3m0001gvijog8dge9m",
+       "cashAccountId": "acc-1101",
+       "partyType": "CUSTOMER",
+       "customerId": "cmx2y1nkr001kgvijfdn4z2ok",
+       "supplierId": null,
+       "accountId": null,
+       "amount": "300",
+       "reference": "إيصال 15",
+       "notes": "دفعة من حساب الشفاء",
+       "journalEntryId": null,
+       "postedDate": null, "postedBy": null,
+       "cancelledDate": null, "cancelledBy": null,
+       "createdBy": "<user id>", "createdDate": "2026-11-30T07:25:46.308Z",
+       "modifiedBy": null, "modifiedDate": "2026-11-30T07:25:46.308Z",
+       "deletedAt": null,
+       "branch": { "id": "...", "code": "branch-138980", "name": "فرع المعادي" },
+       "cashAccount": { "id": "acc-1101", "code": "1101", "name": "الخزنة الرئيسية" },
+       "customer": { "id": "...", "code": "CUS-467524", "name": "صيدلية الشفاء" },
+       "supplier": null,
+       "account": null,
+       "journalEntry": null,
+       "createdByUser": { "id": "...", "username": "admin" },
+       "modifiedByUser": null, "postedByUser": null, "cancelledByUser": null
+     }
+   }
+   Payment voucher to a supplier: "partyType": "SUPPLIER", "supplierId": "..."
+   Payment voucher for an expense: "partyType": "ACCOUNT", "accountId": "acc-5201"
+
+2) GET /receipt-vouchers                       -> 200 paginated list
+   Query (all optional): page, pageSize (1-100, default 20), partyType,
+   customerId, supplierId, accountId, cashAccountId, branchId, status,
+   dateFrom, dateTo (voucherDate, inclusive), search (part of code /
+   reference / notes, any case).
+   Order: voucherDate newest first, then created newest first.
+   data = { "items": [ <voucher with branch, cashAccount, customer, supplier,
+   account, journalEntry; no user objects> ],
+   "meta": { "page": 1, "pageSize": 20, "total": 2, "totalPages": 1 } }
+   message "Receipt vouchers returned successfully".
+
+3) GET /receipt-vouchers/:id                    -> 200 the voucher (all objects)
+   missing / deleted / the other type -> 404 NOT_FOUND
+   "Receipt voucher with id <id> not found"
+
+4) PATCH /receipt-vouchers/:id                  -> 200 the voucher (DRAFT only)
+   Any field of the create body. The request is merged with the saved
+   voucher and every rule is checked again. Changing partyType clears the
+   old party's id (e.g. { "partyType": "SUPPLIER", "supplierId": "..." } on
+   a voucher of a customer -> customerId becomes null); sending the old id
+   too -> 400 "... must be empty ...". null clears reference / notes; null
+   on voucherDate / branchId / cashAccountId / partyType / amount -> 400.
+   The code never changes. Not DRAFT -> 409 INVALID_STATUS field status
+   "This voucher is POSTED: only a DRAFT voucher can be edited".
+
+5) DELETE /receipt-vouchers/:id                 -> 200 { "message": "Receipt voucher deleted successfully", "data": null }
+   DRAFT only (soft delete; its number is not reused). Not DRAFT -> 409
+   INVALID_STATUS "This voucher is POSTED: only a DRAFT voucher can be deleted".
+
+6) POST /receipt-vouchers/:id/post              -> 201 the voucher, status POSTED, journalEntry { id, code }
+   Checks every rule again (an account / customer may have been deleted
+   since the save), writes the entry, saves journalEntryId.
+   Not DRAFT (e.g. posted twice) -> 409 INVALID_STATUS field status
+   "This voucher is POSTED: only a DRAFT voucher can be posted".
+
+7) POST /receipt-vouchers/:id/cancel            -> 201 the voucher, status CANCELLED
+   The entry is reversed (same date). journalEntry stays = the original
+   entry (now CANCELLED; GET /journal-entries/<id> shows its reversedBy).
+   Not POSTED -> 409 INVALID_STATUS
+   "This voucher is CANCELLED: only a POSTED voucher can be cancelled".
+
+The story's numbers (requests.http "WEEK 4 - SAMPLES (task 7)", run right
+after W2-0 ... W3-22 on an empty database; the next entry is JE-2026-000010)
+-----------------------------------------------------------------------------
+  RV-2026-000001  300 from صيدلية الشفاء  -> JE-2026-000010: 1101 Dr 300 / 1103 Cr 300 (الشفاء)
+  PV-2026-000001  1,039 to النيل          -> JE-2026-000011: 2101 Dr 1,039 (النيل) / 1101 Cr 1,039
+  PV-2026-000002  250 on 5201 (كهرباء)    -> JE-2026-000012: 5201 Dr 250 / 1101 Cr 250
+  With the three posted: الشفاء 79.76, النيل 0, cash 1101 -1,089.
+  The samples then cancel them (reversals JE-2026-000017 ... 000019, same
+  date 2026-11-30), so the balances are back to الشفاء 379.76, النيل 1,039,
+  cash -100; SUM(debit) - SUM(credit) = 0.
