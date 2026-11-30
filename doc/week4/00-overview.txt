@@ -71,6 +71,10 @@ The 18 decisions (taken; they don't change without asking the owner)
   17. Deleting a product: refused while it has stock in any warehouse; its
       product units are deleted with it.
   18. Return date: before the invoice date -> 400 from the server.
+  16 - 18 are done in Task 9 (exact errors: doc/FRONTEND_WEEK4_READ_FIRST.txt
+  PART 0 entries 0.9, 0.10, 0.11; the module docs doc/week2/purchase-invoices.txt,
+  doc/week2/purchase-returns.txt, doc/week1/products.txt,
+  doc/week3/sales-returns.txt).
 
 
 The 7 rules of the week

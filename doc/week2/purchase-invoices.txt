@@ -74,7 +74,8 @@ Header fields (Arabic label = what the screen shows)
   ---------------------  ------------------  ----------------  ----------------------------------------
   id                     -                   server
   code                   رقم الفاتورة          server            PI-2026-000001 (year = invoiceDate's year)
-  supplierInvoiceNumber  رقم فاتورة المورد    user, optional    written on the supplier's paper; null clears
+  supplierInvoiceNumber  رقم فاتورة المورد    user, optional    written on the supplier's paper; null clears;
+                                                               unique per supplier among POSTED invoices (checked on post, see 6)
   invoiceDate            تاريخ الفاتورة       user              "2026-11-24" (required)
   dueDate                تاريخ الاستحقاق      user, optional    >= invoiceDate (for CREDIT); null clears
   status                 الحالة              server            DRAFT / POSTED / CANCELLED
@@ -287,10 +288,20 @@ PURCHASE INVOICE APIs
                 entry is read with GET /journal-entries?sourceType=PI&sourceCode=...
                 (the lines: doc/week4/00-overview.txt "The journal entry of every
                 document").
+   Supplier invoice number (since Week 4 Task 9, decision 16): posting is
+                refused when ANOTHER not-deleted POSTED invoice of the SAME
+                supplier has the same supplierInvoiceNumber (trimmed, upper /
+                lower case ignored). Drafts are free (saving / editing never
+                checks it); no number, another supplier, or a CANCELLED / DRAFT
+                / deleted other invoice -> no problem. Two posts at the same
+                moment wait for each other (the supplier row is locked), so only
+                one of them passes.
    Response (201): { "message": "Purchase invoice posted successfully", "data": { ...invoice object, "status": "POSTED" } }
    Errors:
    - 409 not DRAFT
      { "statusCode": 409, "message": "This invoice is POSTED: only a DRAFT invoice can be posted", "error": "Conflict", "code": "INVALID_STATUS", "field": "status" }
+   - 400 the supplier invoice number is already posted for this supplier (Week 4 Task 9)
+     { "statusCode": 400, "message": "This supplier invoice number is already posted on PI-2026-000001", "error": "Bad Request", "code": "BAD_REQUEST", "field": "supplierInvoiceNumber" }
    - 400 a line's product was deleted after the draft was saved
      { "statusCode": 400, "message": "productId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "lines.1.productId" }
    - 400 a line still has no expiry date (e.g. converted from a quotation)

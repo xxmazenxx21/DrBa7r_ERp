@@ -162,11 +162,47 @@ export class ProductsService {
     return ok('Product updated successfully', product);
   }
 
+  /**
+   * DELETE /products/:id (Week 4 decision 17), ONE transaction:
+   * 1. Lock the product's stock rows, then the product row (FOR UPDATE), so a
+   *    stock change of this product that is running right now finishes first
+   *    (a new stock row holds a key-share lock on the product until it
+   *    commits) and the count below sees it.
+   * 2. Any active ProductInventory row with quantity > 0 -> 400 BAD_REQUEST
+   *    field `id`: the stock must be moved or adjusted to 0 first.
+   * 3. Soft delete the product AND its active product units (their barcodes
+   *    stay taken, like every soft-deleted row).
+   */
   async remove(id: string) {
-    await this.findOne(id);
-    await this.prisma.product.update({
-      where: { id },
-      data: { deletedAt: new Date() },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT 1 FROM "ProductInventory" WHERE "productId" = ${id} ORDER BY "id" FOR UPDATE`;
+      const locked = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT "id" FROM "Product" WHERE "id" = ${id} AND "deletedAt" IS NULL FOR UPDATE`;
+      if (locked.length === 0) {
+        throw new NotFoundException(`Product with ID ${id} not found`);
+      }
+
+      const withStock = await tx.productInventory.count({
+        where: { productId: id, deletedAt: null, quantity: { gt: 0 } },
+      });
+      if (withStock > 0) {
+        throw new BadRequestException(
+          errorBody(
+            400,
+            `Product has stock in ${withStock} warehouse(s): move or adjust it to 0 first`,
+            ErrorCode.BAD_REQUEST,
+            'id',
+          ),
+        );
+      }
+
+      const deletedAt = new Date();
+      await tx.productUnit.updateMany({
+        where: { productId: id, deletedAt: null },
+        data: { deletedAt },
+      });
+      await tx.product.update({ where: { id }, data: { deletedAt } });
     });
     return ok('Product deleted successfully', null);
   }

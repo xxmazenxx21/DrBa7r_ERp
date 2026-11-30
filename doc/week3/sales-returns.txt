@@ -99,7 +99,7 @@ Header fields (Arabic label = what the screen shows)
   ---------------  ----------------------  ----------------  ----------------------------------------
   id               -                       server
   code             رقم المرتجع              server            SR-2026-000001 (year = returnDate's year)
-  returnDate       تاريخ المرتجع            user              "2026-11-28" (required)
+  returnDate       تاريخ المرتجع            user              "2026-11-28" (required); >= the invoice's invoiceDate (Week 4 Task 9)
   status           الحالة                   server            DRAFT / POSTED / CANCELLED
   reason           سبب الإرجاع              user, optional    max 250; null clears
   salesInvoiceId   فاتورة البيع الأصلية      user              REQUIRED, an active POSTED sales invoice
@@ -226,6 +226,9 @@ SALES RETURN APIs
      { "statusCode": 400, "message": "salesInvoiceId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "salesInvoiceId" }
    - 400 the invoice is not POSTED (DRAFT or CANCELLED)
      { "statusCode": 400, "message": "salesInvoiceId must be a POSTED invoice (this one is DRAFT)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "salesInvoiceId" }
+   - 400 dated before the invoice (Week 4 Task 9, decision 18; the same day is OK),
+     e.g. returnDate "2026-11-26" on an invoice of 2026-11-27
+     { "statusCode": 400, "message": "returnDate must be on or after invoiceDate", "error": "Bad Request", "code": "BAD_REQUEST", "field": "returnDate" }
    - 400 customerId / branchId / warehouseId sent and different from the invoice's
      { "statusCode": 400, "message": "customerId must be the invoice's customer", "error": "Bad Request", "code": "BAD_REQUEST", "field": "customerId" }
      ("branchId must be the invoice's branch", "warehouseId must be the invoice's warehouse")
@@ -310,6 +313,8 @@ SALES RETURN APIs
      { "statusCode": 409, "message": "This return is POSTED: only a DRAFT return can be posted", "error": "Conflict", "code": "INVALID_STATUS", "field": "status" }
    - 400 the invoice was cancelled after the draft was saved (the return stays DRAFT)
      { "statusCode": 400, "message": "salesInvoiceId must be a POSTED invoice (this one is CANCELLED)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "salesInvoiceId" }
+   - 400 dated before the invoice (Week 4 Task 9; checked again on post, the return stays DRAFT)
+     { "statusCode": 400, "message": "returnDate must be on or after invoiceDate", "error": "Bad Request", "code": "BAD_REQUEST", "field": "returnDate" }
    - 400 another return of the same line was posted in between
      { "statusCode": 400, "message": "Only 2 can still be returned on this invoice line (sold 5, already returned 3)", "error": "Bad Request", "code": "QUANTITY_EXCEEDED", "field": "lines.0.quantity" }
    - 400 the warehouse was deleted

@@ -622,6 +622,44 @@ export class PurchaseInvoicesService {
   // ------------------------------------------------------------ post / cancel
 
   /**
+   * Week 4 decision 16 (inside post, after the claim): another not-deleted
+   * POSTED invoice of the SAME supplier with the same supplierInvoiceNumber
+   * (trimmed, case-insensitive) -> 400 BAD_REQUEST field supplierInvoiceNumber.
+   * Drafts are free (two drafts may share a number; only the 2nd post fails).
+   * The supplier row is locked first (FOR NO KEY UPDATE, like the credit limit
+   * of a customer), so two invoices of the same supplier posted at the same
+   * moment wait for each other and the second one sees the first.
+   */
+  private async assertSupplierInvoiceNumberFree(
+    tx: Tx,
+    invoice: {
+      id: string;
+      supplierId: string;
+      supplierInvoiceNumber: string | null;
+    },
+  ) {
+    const number = invoice.supplierInvoiceNumber?.trim();
+    if (!number) return;
+    await tx.$executeRaw`SELECT 1 FROM "Supplier" WHERE "id" = ${invoice.supplierId} FOR NO KEY UPDATE`;
+    const taken = await tx.$queryRaw<{ code: string }[]>`
+      SELECT "code" FROM "PurchaseInvoice"
+      WHERE "supplierId" = ${invoice.supplierId}
+        AND "id" <> ${invoice.id}
+        AND "deletedAt" IS NULL
+        AND "status" = 'POSTED'
+        AND lower(btrim("supplierInvoiceNumber")) = lower(${number})
+      ORDER BY "code"
+      LIMIT 1`;
+    if (taken.length > 0) {
+      throw badRequest(
+        `This supplier invoice number is already posted on ${taken[0].code}`,
+        ErrorCode.BAD_REQUEST,
+        'supplierInvoiceNumber',
+      );
+    }
+  }
+
+  /**
    * POST /purchase-invoices/:id/post  (ترحيل) - all in ONE transaction:
    * 1. DRAFT -> POSTED with a conditional update. 0 rows changed = it wasn't
    *    DRAFT -> 409 INVALID_STATUS (pressing the button twice can't post twice).
@@ -660,6 +698,7 @@ export class PurchaseInvoicesService {
         },
       });
       await assertExists(tx.inventory, 'warehouseId', invoice.warehouseId);
+      await this.assertSupplierInvoiceNumberFree(tx, invoice);
 
       // the share of every line that is left after the document discount
       const keep = invoice.subTotal.gt(0)

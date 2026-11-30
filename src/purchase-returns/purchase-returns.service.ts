@@ -24,6 +24,7 @@ import {
   DecimalInput,
 } from '../utils/document/document-totals';
 import {
+  assertNotBefore,
   assertWarehouseInBranch,
   dateFilter,
   headerDiscount,
@@ -248,6 +249,15 @@ export class PurchaseReturnsService {
         `purchaseInvoiceId must be a POSTED invoice (this one is ${invoice.status})`,
         ErrorCode.BAD_REQUEST,
         'purchaseInvoiceId',
+      );
+    }
+    // Week 4 decision 18: a linked return can't be dated before its invoice.
+    if (invoice) {
+      assertNotBefore(
+        input.returnDate,
+        invoice.invoiceDate,
+        'returnDate',
+        'invoiceDate',
       );
     }
     if (
@@ -646,6 +656,12 @@ export class PurchaseReturnsService {
             'purchaseInvoiceId',
           );
         }
+        assertNotBefore(
+          ret.returnDate,
+          invoice.invoiceDate,
+          'returnDate',
+          'invoiceDate',
+        );
         await this.assertQuantities(tx, invoice.lines, ret.lines, ret.id);
       }
       await assertExists(tx.inventory, 'warehouseId', ret.warehouseId);

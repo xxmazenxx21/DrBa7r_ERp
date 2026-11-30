@@ -73,7 +73,7 @@ Header fields (Arabic label = what the screen shows)
   -----------------  -------------------  ---------------  ------------------------------------------
   id                 -                    server
   code               رقم المرتجع           server           PR-2026-000001 (year = returnDate's year)
-  returnDate         تاريخ المرتجع         user             "2026-11-25" (required)
+  returnDate         تاريخ المرتجع         user             "2026-11-25" (required); linked: >= the invoice's invoiceDate (Week 4 Task 9)
   status             الحالة               server           DRAFT / POSTED / CANCELLED
   reason             سبب الإرجاع           user, optional   تالف، زيادة، غلط... max 250; null clears
   supplierId         المورد               user             linked: = the invoice's supplier
@@ -201,6 +201,9 @@ PURCHASE RETURN APIs
      { "statusCode": 400, "message": "purchaseInvoiceId must be a POSTED invoice (this one is DRAFT)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "purchaseInvoiceId" }
    - 400 the invoice does not exist / is deleted
      { "statusCode": 400, "message": "purchaseInvoiceId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "purchaseInvoiceId" }
+   - 400 a linked return dated before its invoice (Week 4 Task 9, decision 18; the same day is OK;
+     a return NOT linked to an invoice is not checked)
+     { "statusCode": 400, "message": "returnDate must be on or after invoiceDate", "error": "Bad Request", "code": "BAD_REQUEST", "field": "returnDate" }
    - 400 another supplier on a linked return
      { "statusCode": 400, "message": "supplierId must be the invoice's supplier", "error": "Bad Request", "code": "BAD_REQUEST", "field": "supplierId" }
    - 400 a line of another invoice
@@ -241,6 +244,7 @@ PURCHASE RETURN APIs
                 and supplier / branch / warehouse). A NEW purchaseInvoiceId
                 takes that invoice's supplier / branch / warehouse.
    Response (200): { "message": "Purchase return updated successfully", "data": { ...return object } }
+   Errors: every Create error (e.g. 400 "returnDate must be on or after invoiceDate"), and
    Error (409): { "statusCode": 409, "message": "This return is POSTED: only a DRAFT return can be edited", "error": "Conflict", "code": "INVALID_STATUS", "field": "status" }
 
 5) Delete (DRAFT only)
@@ -269,6 +273,8 @@ PURCHASE RETURN APIs
    Errors:
    - 409 not DRAFT: { "statusCode": 409, "message": "This return is POSTED: only a DRAFT return can be posted", "error": "Conflict", "code": "INVALID_STATUS", "field": "status" }
    - 400 QUANTITY_EXCEEDED (another return was posted first), same body as Create
+   - 400 linked and dated before the invoice (Week 4 Task 9; checked again on post)
+     { "statusCode": 400, "message": "returnDate must be on or after invoiceDate", "error": "Bad Request", "code": "BAD_REQUEST", "field": "returnDate" }
    - 400 the invoice was cancelled meanwhile
      { "statusCode": 400, "message": "purchaseInvoiceId must be a POSTED invoice (this one is CANCELLED)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "purchaseInvoiceId" }
    - 400 not enough stock

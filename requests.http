@@ -2749,3 +2749,160 @@ Authorization: Bearer {{ex4rtoken}}
 ### Undo: delete it -> 200
 DELETE {{baseUrl}}/customer/{{ex4rCustomer.response.body.$.data.id}}
 Authorization: Bearer {{ex4rtoken}}
+
+### =====================================================================
+### WEEK 4 - SAMPLES (task 9): supplier invoice number, product delete, return date
+### =====================================================================
+# Own login. Runs after W2-0 ... W3-22 (and the other samples) and uses the
+# story's names (w2supplier = النيل, w2branch, w2warehouse, w2category,
+# w2piece, w2carton, w2brush, w2invoiceId / w2post = PI-2026-000001 of
+# 2026-11-24, w3invoiceId / w3post = SI-2026-000001 of 2026-11-27).
+# Undoes what it adds: the posted invoice is cancelled (a SERVICE line, so no
+# stock moves and its entry is reversed), the second one is a DRAFT that is
+# deleted, the new service product is deleted, the returns are never saved.
+# Names start with ex49. (PART 0 entries 0.9, 0.10, 0.11)
+
+### Login -> @ex49token
+# @name ex49login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin123"
+}
+
+###
+@ex49token = {{ex49login.response.body.$.data.access_token}}
+
+### A SERVICE product (no stock) for the invoices below -> 201
+# @name ex49service
+POST {{baseUrl}}/products
+Content-Type: application/json
+Authorization: Bearer {{ex49token}}
+
+{
+  "name": "نقل بضاعة",
+  "itemType": "SERVICE",
+  "categoryId": "{{w2category.response.body.$.data.id}}",
+  "primaryItemUnitId": "{{w2piece.response.body.$.data.id}}",
+  "retailPrice": 0,
+  "wholesalePrice": 0,
+  "bulkWholesalePrice": 0
+}
+
+### ... with one product unit (carton = 12) -> 201
+POST {{baseUrl}}/products/{{ex49service.response.body.$.data.id}}/units
+Content-Type: application/json
+Authorization: Bearer {{ex49token}}
+
+{
+  "itemUnitId": "{{w2carton.response.body.$.data.id}}",
+  "factor": 12
+}
+
+### Decision 16: invoice A of النيل, supplier invoice number "NILE-T9" -> 201 DRAFT
+# @name ex49invoiceA
+POST {{baseUrl}}/purchase-invoices
+Content-Type: application/json
+Authorization: Bearer {{ex49token}}
+
+{
+  "invoiceDate": "2026-11-28",
+  "supplierInvoiceNumber": "NILE-T9",
+  "paymentType": "CASH",
+  "supplierId": "{{w2supplier.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "lines": [
+    {
+      "productId": "{{ex49service.response.body.$.data.id}}",
+      "itemUnitId": "{{w2piece.response.body.$.data.id}}",
+      "quantity": 1,
+      "unitCost": 50
+    }
+  ]
+}
+
+### Invoice B, the same paper typed again as "  nile-t9 " -> 201 DRAFT (drafts are free; saved as "nile-t9")
+# @name ex49invoiceB
+POST {{baseUrl}}/purchase-invoices
+Content-Type: application/json
+Authorization: Bearer {{ex49token}}
+
+{
+  "invoiceDate": "2026-11-28",
+  "supplierInvoiceNumber": "  nile-t9 ",
+  "paymentType": "CASH",
+  "supplierId": "{{w2supplier.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "lines": [
+    {
+      "productId": "{{ex49service.response.body.$.data.id}}",
+      "itemUnitId": "{{w2piece.response.body.$.data.id}}",
+      "quantity": 1,
+      "unitCost": 50
+    }
+  ]
+}
+
+### Post A -> 201 POSTED (entry 5201 Dr 50 / 1101 Cr 50)
+POST {{baseUrl}}/purchase-invoices/{{ex49invoiceA.response.body.$.data.id}}/post
+Authorization: Bearer {{ex49token}}
+
+### Post B -> 400 BAD_REQUEST, field supplierInvoiceNumber ("This supplier invoice number is already posted on PI-…" = A's code); B stays DRAFT
+POST {{baseUrl}}/purchase-invoices/{{ex49invoiceB.response.body.$.data.id}}/post
+Authorization: Bearer {{ex49token}}
+
+### Undo: delete the DRAFT B -> 200
+DELETE {{baseUrl}}/purchase-invoices/{{ex49invoiceB.response.body.$.data.id}}
+Authorization: Bearer {{ex49token}}
+
+### Undo: cancel A -> 201 CANCELLED (its entry is reversed)
+POST {{baseUrl}}/purchase-invoices/{{ex49invoiceA.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex49token}}
+
+### Decision 17: delete the brush (stock in Maadi and Nasr City) -> 400 BAD_REQUEST, field id ("Product has stock in 2 warehouse(s): move or adjust it to 0 first")
+DELETE {{baseUrl}}/products/{{w2brush.response.body.$.data.id}}
+Authorization: Bearer {{ex49token}}
+
+### Delete the service product (no stock, 1 unit) -> 200; its carton unit is deleted with it
+DELETE {{baseUrl}}/products/{{ex49service.response.body.$.data.id}}
+Authorization: Bearer {{ex49token}}
+
+### ... it is gone -> 404
+GET {{baseUrl}}/products/{{ex49service.response.body.$.data.id}}
+Authorization: Bearer {{ex49token}}
+
+### Decision 18: a sales return dated 2026-11-26 on SI-2026-000001 (2026-11-27) -> 400 BAD_REQUEST, field returnDate ("returnDate must be on or after invoiceDate"); nothing saved
+POST {{baseUrl}}/sales-returns
+Content-Type: application/json
+Authorization: Bearer {{ex49token}}
+
+{
+  "returnDate": "2026-11-26",
+  "salesInvoiceId": "{{w3invoiceId}}",
+  "lines": [
+    {
+      "salesInvoiceLineId": "{{w3post.response.body.$.data.lines[0].id}}",
+      "quantity": 1
+    }
+  ]
+}
+
+### A purchase return dated 2026-11-23 on PI-2026-000001 (2026-11-24) -> 400 BAD_REQUEST, field returnDate; nothing saved
+POST {{baseUrl}}/purchase-returns
+Content-Type: application/json
+Authorization: Bearer {{ex49token}}
+
+{
+  "returnDate": "2026-11-23",
+  "purchaseInvoiceId": "{{w2invoiceId}}",
+  "lines": [
+    {
+      "purchaseInvoiceLineId": "{{w2post.response.body.$.data.lines[0].id}}",
+      "quantity": 1
+    }
+  ]
+}

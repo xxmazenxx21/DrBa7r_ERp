@@ -20,7 +20,7 @@ One section per task. Each entry says:
 
 Every Week 4 task updates this file in the same commit.
 
-Last update: Week 4 Task 8 (commit "week4 task 8: statements, trial balance, integrity check, credit limit").
+Last update: Week 4 Task 9 (commit "week4 task 9: frontend questions - supplier invoice number, product delete, return date").
 
 
 =====================================================================
@@ -615,3 +615,80 @@ JournalService.buildDocumentEntry + hasAmounts (recordDocument unchanged in
 behavior), doc/week4/statements.txt (new), doc/week4/accounts.txt,
 doc/week4/00-overview.txt, FRONTEND PART 7 "بعد الترحيل" + PART 8,
 requests.http "WEEK 4 - SAMPLES (task 8)" (new, at the end).
+
+
+=====================================================================
+Task 9 - frontend questions: supplier invoice number, product delete, return date  (commit "week4 task 9: frontend questions - supplier invoice number, product delete, return date")
+=====================================================================
+
+9.1 File / module : src/purchase-invoices/purchase-invoices.service.ts (POST /purchase-invoices/:id/post)
+    Week           : Week 2 (purchase invoices)
+    Change         : BEFORE: the same supplierInvoiceNumber could be posted
+                     twice for the same supplier.
+                     AFTER:  after the DRAFT -> POSTED claim,
+                     assertSupplierInvoiceNumberFree(): when the invoice has a
+                     number, the Supplier row is locked (FOR NO KEY UPDATE) and
+                     another not-deleted POSTED invoice of the same supplier with
+                     the same number (btrim + lower) -> 400 BAD_REQUEST field
+                     supplierInvoiceNumber "This supplier invoice number is
+                     already posted on PI-2026-000001"; everything rolls back
+                     (still DRAFT). Create / update of a DRAFT never check it.
+    Why            : decision 16.
+    Frontend       : yes, see PART 0 entry 0.9.
+
+9.2 File / module : src/products/products.service.ts (DELETE /products/:id)
+    Week           : Week 1 (products)
+    Change         : BEFORE: soft delete of the product only, even with stock;
+                     its product units stayed active.
+                     AFTER:  ONE transaction: lock the product's
+                     ProductInventory rows and the Product row (FOR UPDATE),
+                     an active ProductInventory row with quantity > 0 -> 400
+                     BAD_REQUEST field id "Product has stock in N
+                     warehouse(s): move or adjust it to 0 first"; else the
+                     product AND its active ProductUnits get the same deletedAt.
+                     404 unchanged.
+    Why            : decision 17.
+    Frontend       : yes, see PART 0 entry 0.10.
+
+9.3 File / module : src/purchase-returns/purchase-returns.service.ts,
+                     src/sales-returns/sales-returns.service.ts
+                     (create, PATCH, post)
+    Week           : Week 2 (purchase returns) / Week 3 (sales returns)
+    Change         : BEFORE: a return could be dated before its invoice.
+                     AFTER:  build() (create + update) and post() call
+                     assertNotBefore(returnDate, invoice.invoiceDate) for a
+                     return linked to an invoice (every sales return; a
+                     purchase return with purchaseInvoiceId) -> 400
+                     BAD_REQUEST field returnDate "returnDate must be on or
+                     after invoiceDate". The same day is allowed; an unlinked
+                     purchase return is not checked.
+    Why            : decision 18.
+    Frontend       : yes, see PART 0 entry 0.11.
+
+9.4 File / module : doc/week2/purchase-invoices.txt, doc/week2/purchase-returns.txt,
+                     doc/week1/products.txt, doc/week3/sales-returns.txt
+    Week           : Week 1 / Week 2 / Week 3 (docs)
+    Change         : the new rules and their 400 bodies (6) Post of purchase
+                     invoices; Create / Update / Post of both returns +
+                     returnDate in the field tables; 5) Delete Product).
+    Why            : 9.1 - 9.3.
+    Frontend       : see PART 0 entries 0.9 - 0.11.
+
+9.5 File / module : CLAUDE.md
+    Week           : all weeks (project file)
+    Change         : products / purchase invoices / both returns conventions
+                     (the 3 rules), Week 4 progress: Task 9 done; Postponed:
+                     "Deleting a product that still has stock or product units
+                     (not blocked; its unit barcodes stay taken)" removed.
+    Why            : keep CLAUDE.md true.
+    Frontend       : no.
+
+Not changed by Task 9: no Prisma model or migration, no DTO, no other route
+or response. The Week 2 / Week 3 big tests are untouched and still green on
+an empty database (W2-16: 218 @ 10.6818, 5 movements; W3-21: Maadi 145 @
+10.6818, 9 movements; W3-22: Nasr City 24, 1 movement): none of their
+returns is dated before its invoice, no invoice of the story has a repeated
+supplier invoice number, and no product is deleted.
+Not logged here (Week 4 things): doc/FRONTEND_WEEK4_READ_FIRST.txt PART 0
+entries 0.9 - 0.11, doc/week4/00-overview.txt (a pointer under the 18
+decisions), requests.http "WEEK 4 - SAMPLES (task 9)" (new, at the end).

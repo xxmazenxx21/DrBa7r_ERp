@@ -23,6 +23,7 @@ import {
   DecimalInput,
 } from '../utils/document/document-totals';
 import {
+  assertNotBefore,
   assertWarehouseInBranch,
   dateFilter,
   inLine,
@@ -245,6 +246,13 @@ export class SalesReturnsService {
     if (!invoice) throw doesNotExist('salesInvoiceId');
     if (invoice.status !== DocumentStatus.POSTED)
       throw notPosted(invoice.status);
+    // Week 4 decision 18: a return can't be dated before its invoice.
+    assertNotBefore(
+      input.returnDate,
+      invoice.invoiceDate,
+      'returnDate',
+      'invoiceDate',
+    );
 
     for (const [field, sent, expected, what] of [
       ['customerId', input.customerId, invoice.customerId, 'customer'],
@@ -529,6 +537,12 @@ export class SalesReturnsService {
       if (invoice.status !== DocumentStatus.POSTED || invoice.deletedAt) {
         throw notPosted(invoice.status);
       }
+      assertNotBefore(
+        ret.returnDate,
+        invoice.invoiceDate,
+        'returnDate',
+        'invoiceDate',
+      );
       await this.assertQuantities(tx, invoice.lines, ret.lines, ret.id);
       await assertExists(tx.inventory, 'warehouseId', ret.warehouseId);
 

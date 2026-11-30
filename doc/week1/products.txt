@@ -239,7 +239,15 @@ PRODUCTS APIs
 5) Delete Product
    Method: DELETE
    URL: /products/:id
-   Description: Soft delete (sets deletedAt).
+   Description: Soft delete (sets deletedAt). Since Week 4 Task 9 (decision 17):
+                - refused while the product has stock (quantity > 0) in ANY
+                  warehouse (an active product-inventory row); a row with
+                  quantity 0 doesn't block it. Move the stock out or set it
+                  to 0 (PATCH /product-inventory/:id) first;
+                - otherwise the product AND all its active product units
+                  (doc/week2/product-units.txt) are soft-deleted together, in
+                  one transaction. The units' barcodes stay taken (like every
+                  deleted row: re-using one -> 409 BELONGS_TO_DELETED).
 
    Response Example:
    {
@@ -247,4 +255,8 @@ PRODUCTS APIs
      "data": null
    }
 
-   Error Response (404): same as Get Product By ID.
+   Error Responses:
+   - 404: same as Get Product By ID.
+   - 400 the product still has stock (N = the number of warehouses with stock):
+     { "statusCode": 400, "message": "Product has stock in 2 warehouse(s): move or adjust it to 0 first", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+     Arabic: لا يمكن حذف الصنف: له رصيد في 2 مخزن. انقل الرصيد أو اجعله صفراً أولاً

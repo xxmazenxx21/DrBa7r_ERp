@@ -4,13 +4,17 @@ FRONTEND - READ THIS FIRST (Week 4 backend changes: accounting / الحسابا�
 >>> This file is updated with every Week 4 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 4 Task 8 (NEW: statements, account ledger, trial balance,
+Last update: Week 4 Task 9 (your 3 questions, all CHANGES to old screens ->
+PART 0 entries 0.9, 0.10, 0.11: posting a purchase invoice whose supplier
+invoice number is already posted for the same supplier is refused; deleting
+a product that still has stock is refused (and its units are deleted with
+it); a return dated before its invoice is refused).
+Previous: Task 8 (NEW: statements, account ledger, trial balance,
 integrity check, "balance" on accounts / customers / suppliers -> PART 8;
 the answer about paidAmount / remainingAmount after posting -> PART 7 "بعد
 الترحيل"; CHANGED: the credit limit on posting a sales invoice, the customer
 / supplier delete rules, "balance" on GET /customer and GET /supplier ->
-PART 0 entries 0.6, 0.7, 0.8).
-Previous: Task 7 (NEW: the two voucher screens, سند قبض /receipt-vouchers and
+PART 0 entries 0.6, 0.7, 0.8), Task 7 (NEW: the two voucher screens, سند قبض /receipt-vouchers and
 سند صرف /payment-vouchers -> PART 7; CHANGED: a voucher locks the customer's
 / supplier's openingBalance and blocks deleting the customer / supplier ->
 PART 0 entries 0.4 and 0.5), Task 6 (old documents now have entries; nothing changes on screens:
@@ -186,6 +190,81 @@ last). The new Week 4 screens are in PART 1 onwards.
               "Supplier balance is 200.00: settle it before deleting"
     Suggested Arabic: "لا يمكن حذف المورد: عليه فواتير / مرتجعات / سندات"
     and "لا يمكن حذف المورد: رصيده 200.00، سوِّ الرصيد أولاً"
+
+0.9 Purchase invoice screen: "ترحيل فاتورة شراء" (POST /purchase-invoices/:id/post)
+    (Task 9, decision 16)
+    BEFORE: two invoices of the same supplier could both be posted with the
+            same supplierInvoiceNumber (رقم فاتورة المورد) - the same paper
+            entered twice.
+    AFTER:  posting is refused when ANOTHER not-deleted POSTED invoice of the
+            SAME supplier has the same supplierInvoiceNumber (spaces around
+            it and upper / lower case don't matter: " nile-901 " = "NILE-901").
+            Nothing changes (the invoice stays DRAFT, no stock moves):
+      400 {
+        "statusCode": 400,
+        "message": "This supplier invoice number is already posted on PI-2026-000001",
+        "error": "Bad Request",
+        "code": "BAD_REQUEST",
+        "field": "supplierInvoiceNumber"
+      }
+    Not refused: saving / editing a DRAFT (drafts are free, only the post is
+    checked), an invoice without a number, the same number for ANOTHER
+    supplier, or when the other invoice is CANCELLED / DRAFT / deleted.
+    What to do: show the message under "رقم فاتورة المورد" (the PI code of
+    the other invoice is at the end of the message, after "posted on "); the
+    user fixes the number (PATCH the draft) or deletes the duplicate draft.
+    Suggested Arabic: "رقم فاتورة المورد مسجل من قبل على الفاتورة المرحّلة
+    PI-2026-000001" (or without the code: "رقم فاتورة المورد مسجل على فاتورة
+    مرحّلة أخرى لنفس المورد").
+
+0.10 Product screen: "حذف صنف" (DELETE /products/:id)  (Task 9, decision 17)
+    BEFORE: a product was deleted even with stock in a warehouse; its product
+            units (كرتونة ...) stayed active.
+    AFTER:  refused while the product has stock (quantity > 0) in ANY
+            warehouse; N = the number of those warehouses:
+      400 {
+        "statusCode": 400,
+        "message": "Product has stock in 2 warehouse(s): move or adjust it to 0 first",
+        "error": "Bad Request",
+        "code": "BAD_REQUEST",
+        "field": "id"
+      }
+            Otherwise the product AND all its product units are deleted
+            together (200 "Product deleted successfully", data null, as
+            before). A deleted unit keeps its barcode taken (re-using it on
+            another product -> 409 BELONGS_TO_DELETED, like any deleted row).
+            A warehouse row with quantity 0 doesn't block the delete.
+    What to do: show the message; the user moves the stock out (transfer,
+    sale, return) or sets it to 0 (PATCH /product-inventory/:id), then
+    deletes again. GET /products/:id "productInventories" shows where the
+    stock is. Tip: you can disable the delete button when every
+    productInventories[].quantity is "0".
+    Suggested Arabic: "لا يمكن حذف الصنف: له رصيد في 2 مخزن. انقل الرصيد أو
+    اجعله صفراً أولاً"
+
+0.11 Purchase return and sales return screens: "تاريخ المرتجع"
+     (POST / PATCH /purchase-returns, POST /purchase-returns/:id/post,
+      POST / PATCH /sales-returns, POST /sales-returns/:id/post)
+     (Task 9, decision 18)
+    BEFORE: a return could be dated before its invoice (only your screen
+            checked it).
+    AFTER:  a return LINKED to an invoice (every sales return; a purchase
+            return with purchaseInvoiceId) dated BEFORE the invoice's
+            invoiceDate is refused on save (create / edit) AND on post. The
+            same day is allowed. Nothing is saved / posted:
+      400 {
+        "statusCode": 400,
+        "message": "returnDate must be on or after invoiceDate",
+        "error": "Bad Request",
+        "code": "BAD_REQUEST",
+        "field": "returnDate"
+      }
+    A purchase return NOT linked to an invoice has no invoice date, so it
+    is not checked.
+    What to do: keep your own check (returnDate >= the invoice's
+    invoiceDate, e.g. min of the date picker) and show this message under
+    "تاريخ المرتجع" if the server sends it.
+    Suggested Arabic: "يجب أن يكون تاريخ المرتجع في يوم الفاتورة أو بعده"
 
 
 Get the new backend
