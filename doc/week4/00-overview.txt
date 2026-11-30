@@ -22,8 +22,11 @@ http://localhost:3000   (the backend runs on your machine with Docker, see READM
 
 The Week 4 story
 ----------------
-It continues the same story right after W3-22. After the retroactive entries
-(Task 6) for the Week 2 / Week 3 documents: "صيدلية الشفاء" owes us 379.76, we
+It continues the same story right after W3-22 (requests.http "WEEK 4 - THE
+BIG TEST", W4-0 ... W4-24; every step with its real answer in
+doc/week4/week4flow.txt). The Week 2 / Week 3 documents already wrote their
+entries when they were posted (JE-2026-000001 ... 000009; an old database
+gets them from the backfill of Task 6): "صيدلية الشفاء" owes us 379.76, we
 owe "النيل" 1,039, and the cash box is at -100. Then the accountant records a
 capital of 10,000, Al-Shifa pays 300, we pay Al-Nil 1,039 and the electricity
 250, the system refuses a credit invoice because of the credit limit, then
@@ -119,7 +122,8 @@ Modules (task number = the order they are built in)
   9     (small changes)                     the client's requests (decisions 16, 17, 18)     -
   10    docs + the big test                 week4flow.txt + requests.http W4-0 ... W4-24     -
 
-  Done so far: Task 1 (the Account table with the default chart below,
+  All 10 tasks are done (+ a fix after Task 9: "The reversing entry of a
+  cancel" below). In order: Task 1 (the Account table with the default chart below,
   Branch.cashAccountId, the new enum values and error codes) and Task 2 (the
   accounts module: tree, flat list, cash list, add / rename / delete accounts,
   and PATCH /branch/:id cashAccountId; doc/week4/accounts.txt) and Task 3
@@ -137,7 +141,9 @@ Modules (task number = the order they are built in)
   supplier statements, account ledger, trial balance, integrity check,
   "balance" on accounts / customers / suppliers, the credit limit on posting
   a sales invoice, the customer / supplier delete rules; see "Balances and
-  reports" below and doc/week4/statements.txt).
+  reports" below and doc/week4/statements.txt) and Task 9 (decisions 16 - 18)
+  and Task 10 (the big test W4-0 ... W4-24 + "WEEK 4 - MORE EXAMPLES" in
+  requests.http, and doc/week4/week4flow.txt).
 
 
 The journal entry of every document (القيد) - Task 4
@@ -327,7 +333,8 @@ product-inventory (رصيد افتتاحي / تسوية): the only exception of 
                               value - : 5102 INVENTORY_VARIANCE debit / 1104 INVENTORY credit
   value 0 or no movement (nothing changed) -> no entry. sourceCode null.
   A PATCH that changes ONLY costPrice: value = quantity x (new - old cost),
-  e.g. 145 x (11 - 10.6818) = 46.14 -> 1104 Dr 46.14 / 5102 Cr 46.14.
+  e.g. Maadi 145 after W3-22: 145 x (11 - 10.6818) = 46.14 -> 1104 Dr 46.14
+  / 5102 Cr 46.14 (after W4-24, Maadi 97: 30.87).
   A stock count's movements are NOT handled here (they belong to its SC entry).
 
 Customer / supplier opening balance (decision 5: account 3102)
@@ -440,11 +447,10 @@ A POSTED / CANCELLED voucher also locks the openingBalance of its customer /
 supplier, and a customer / supplier with a not-deleted voucher can't be
 deleted (FRONTEND PART 0 entries 0.4 / 0.5). All the rules and the 7
 endpoints: doc/week4/vouchers.txt.
-Example (requests.http "WEEK 4 - SAMPLES (task 7)", after W3-22):
-  RV-2026-000001 300 الشفاء   -> JE-2026-000010  1101 Dr 300 / 1103 Cr 300
-  PV-2026-000001 1,039 النيل  -> JE-2026-000011  2101 Dr 1,039 / 1101 Cr 1,039
-  PV-2026-000002 250 كهرباء   -> JE-2026-000012  5201 Dr 250 / 1101 Cr 250
-  (the samples cancel them at the end: the balances go back to the story's).
+Example (requests.http "WEEK 4 - THE BIG TEST" W4-7 ... W4-12):
+  RV-2026-000001 300 الشفاء   -> JE-2026-000011  1101 Dr 300 / 1103 Cr 300
+  PV-2026-000001 1,039 النيل  -> JE-2026-000012  2101 Dr 1,039 / 1101 Cr 1,039
+  PV-2026-000002 250 كهرباء   -> JE-2026-000013  5201 Dr 250 / 1101 Cr 250
 
 
 Balances and reports - Task 8
@@ -551,13 +557,17 @@ Same error shape as always: { statusCode, message, error, code, field }.
                                  creditLimit (Task 8)
 
 UNBALANCED_ENTRY is returned since Task 3 (doc/week4/journal-entries.txt has
-the exact bodies); CREDIT_LIMIT_EXCEEDED comes with Task 8. The full list of codes is in doc/week1/00-overview.txt (+ the Week 2
+the exact bodies); CREDIT_LIMIT_EXCEEDED since Task 8 (doc/week4/statements.txt).
+The full list of codes is in doc/week1/00-overview.txt (+ the Week 2
 codes in doc/week2/00-overview.txt + these two).
 
 
 Files in this folder
 --------------------
-  00-overview.txt                 this file (more module files come with each task)
+  00-overview.txt                 this file
+  week4flow.txt                   THE WHOLE WEEK IN ONE FILE (self-contained): an accounting
+                                  primer, the big test W4-0 ... W4-24 step by step with the
+                                  real answers, state machines, dropdowns, build order
   accounts.txt                    دليل الحسابات: the 7 /accounts endpoints + the branch's cash box (Task 2)
   journal-entries.txt             القيود: the 7 /journal-entries endpoints, the line rules, reversals (Task 3)
                                   (the automatic entries of Tasks 4 and 5 are described in THIS file)

@@ -64,7 +64,8 @@ Statement shape (customer, supplier, account ledger)
   (else 400 VALIDATION_FAILED).
 
 The examples below are REAL answers: an empty database, the Week 2 + Week 3
-big tests (requests.http W2-0 ... W3-22), then the Week 4 story so far:
+big tests (requests.http W2-0 ... W3-22), then the Week 4 big test
+(W4-0 ... W4-24):
 capital 10,000 (manual entry 2026-11-01: 1101 Dr / 3101 Cr, posted), RV
 300 from صيدلية الشفاء, PV 1,039 to النيل, PV 250 on 5201 (كهرباء),
 creditLimit 1000 on الشفاء, a CREDIT invoice of 5 cartons (974.70) refused,
@@ -248,5 +249,9 @@ The delete rules (PART 0 of the FRONTEND file)
   "... purchase return(s) ...", "... voucher(s) ...") or its balance != 0
   ("Supplier balance is 200.00: settle it before deleting", field id).
 
-Samples: requests.http "WEEK 4 - SAMPLES (task 8)" (right after W3-22:
-الشفاء 379.76, النيل 1,039, cash -100, trial balance 3,089.76 = 3,089.76).
+Samples: requests.http "WEEK 4 - THE BIG TEST" W4-2 / W4-3 (the numbers right
+after W3-22: الشفاء 379.76, cash -100, trial balance 3,089.76 = 3,089.76),
+W4-13 ... W4-24 (the credit limit, the statements, the ledger, the trial
+balance 12,730.52, the integrity check), and "WEEK 4 - MORE EXAMPLES" part 6
+(the filters dateFrom / branchId / includeZero, the delete rules). The whole
+story: doc/week4/week4flow.txt.

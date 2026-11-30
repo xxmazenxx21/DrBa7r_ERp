@@ -4,7 +4,14 @@ FRONTEND - READ THIS FIRST (Week 4 backend changes: accounting / الحسابا�
 >>> This file is updated with every Week 4 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: fix after Week 4 Task 9 (the reversing entry of a cancelled
+Last update: Week 4 Task 10 (docs only, no request or response changes):
+NEW doc/week4/week4flow.txt = the whole Week 4 in ONE self-contained file
+(an accounting primer, the big test W4-0 ... W4-24 step by step with the real
+answers, state machines, dropdowns, build order) - start there; requests.http
+has "WEEK 4 - THE BIG TEST" and ONE "WEEK 4 - MORE EXAMPLES" section (the old
+per-task sample sections were merged into it); a few wrong / old lines of this
+file were corrected (PART 3, PART 4).
+Previous: fix after Week 4 Task 9 (the reversing entry of a cancelled
 purchase invoice / sales return / stock transfer can have one extra line on
 5102 "فرق تكلفة إلغاء ..." -> PART 4; no request or response shape changes).
 Previous: Week 4 Task 9 (your 3 questions, all CHANGES to old screens ->
@@ -39,6 +46,8 @@ stock (transfers, counts, opening stock, adjustments) and of the customer /
 supplier opening balances: PART 5. The receipt / payment vouchers: PART 7
 (Task 6 has no screen, so there is no PART 6). Statements, trial balance,
 integrity, balances: PART 8.
+The whole week as one story (the 25 steps of the big test with their real
+answers): doc/week4/week4flow.txt.
 The Week 3 file (doc/FRONTEND_WEEK3_READ_FIRST.txt) is still valid for the
 Week 3 screens.
 
@@ -283,9 +292,13 @@ Base URL: http://localhost:3000 (login admin / admin123). Full steps: README.md.
 How to read the docs
 --------------------
   1. THIS file (what is new / changed in Week 4)
-  2. doc/week4/00-overview.txt (the Week 4 story, the 18 decisions, the 7
-     rules, the module list, the default chart with its ids)
-  3. the module files in doc/week4/ (one per module, added with each task)
+  2. doc/week4/week4flow.txt (the whole week, self-contained: an accounting
+     primer, the big test step by step, state machines, dropdowns, build
+     order; paste it into a Claude chat)
+  3. doc/week4/00-overview.txt (the 18 decisions, the 7 rules, the module
+     list, the exact lines of every automatic entry, the default chart)
+  4. the module files in doc/week4/: accounts.txt, journal-entries.txt,
+     vouchers.txt, statements.txt
   The Week 3 flow is in doc/week3/week3flow.txt, the Week 2 flow in
   doc/week2/week2flow.txt.
 
@@ -321,7 +334,7 @@ Add these labels now; the accounts screen (Task 2) and the journal entries
 PART 2 - ACCOUNTS (دليل الحسابات)
 =====================================================================
 Full details (every body, response and error): doc/week4/accounts.txt.
-Samples: requests.http "WEEK 4 - SAMPLES (task 2)".
+Samples: requests.http W4-1 and "WEEK 4 - MORE EXAMPLES" part 1.
 
 The accounts screen (شاشة دليل الحسابات)
 -----------------------------------------
@@ -420,7 +433,7 @@ Arabic labels for the keys of the accounts screen:
 PART 3 - JOURNAL ENTRIES (القيود) + THE NEW ERROR CODES
 =====================================================================
 Full details (every body, response and error): doc/week4/journal-entries.txt.
-Samples: requests.http "WEEK 4 - SAMPLES (task 3)".
+Samples: requests.http W4-4 ... W4-6 and "WEEK 4 - MORE EXAMPLES" part 2.
 
 Two kinds of entries, one list:
   - AUTOMATIC (قيد آلي): made by the server when a document is posted /
@@ -457,10 +470,12 @@ DRAFT is SAVED: an unbalanced draft is not saved):
   - Buttons: Edit / Delete / Post only for MANUAL + DRAFT; Cancel only for
     MANUAL + POSTED + isReversal false (a reversing entry can't be
     cancelled: 400 field isReversal).
-  Example: the capital, 2026-11-01: 1101 debit 10,000 / 3101 credit 10,000
-    -> JE-2026-000001 DRAFT -> post -> POSTED -> cancel -> CANCELLED, and
-    JE-2026-000003 "عكس قيد JE-2026-000001" (POSTED, 2026-11-01, 1101 credit
-    10,000 / 3101 debit 10,000).
+  Example (the big test W4-4 / W4-5): the capital, 2026-11-01, branch
+    Maadi: 1101 debit 10,000 / 3101 credit 10,000 -> JE-2026-000010 DRAFT
+    -> post -> POSTED. Cancel (MORE EXAMPLES part 2) -> the entry becomes
+    CANCELLED and a NEW entry "عكس قيد JE-..." is POSTED with the SAME date
+    (2026-11-01) and the lines flipped (1101 credit 10,000 / 3101 debit
+    10,000); "reversedBy" / "reversalOf" link the two.
 
 New enum JournalSource (sourceType, نوع المصدر) - labels:
   PI فاتورة مشتريات · PR مرتجع مشتريات · SI فاتورة مبيعات · SR مرتجع مبيعات ·
@@ -489,7 +504,8 @@ Translate with "code" (+ "field").
   CREDIT_LIMIT_EXCEEDED  400  posting a sales invoice with a remaining amount
                               would take the customer over its creditLimit.
       Arabic: تجاوز الحد الائتماني للعميل
-      No endpoint returns it yet (Task 8 will, with the exact body).
+      Returned since Task 8 by POST /sales-invoices/:id/post, field
+      customerId; the exact body: PART 0 entry 0.6.
 
 All suggested Arabic messages of the journal screen: the end of
 doc/week4/journal-entries.txt.
@@ -516,8 +532,9 @@ No screen changes: this is what happens behind the post / cancel buttons
     المخزون "فرق تكلفة إلغاء PI-..." balances it. Nothing to change on your
     side: show the lines as they come (a reversal can have one more line
     than its original).
-  - A DRAFT document has no entry. A document posted before this change has no
-    entry yet (it comes with the retroactive entries, Task 6).
+  - A DRAFT document has no entry. A document posted before Week 4 gets its
+    entry from the retroactive entries (Task 6), written when the backend
+    starts; after that it looks like any other automatic entry.
 
 To show the entry of a document (optional button "القيد" on a POSTED /
 CANCELLED document):
@@ -530,7 +547,7 @@ field sourceType ("This is an automatic entry (SI SI-2026-000001): cancel the
 document itself").
 
 Example (the story): SI-2026-000001 (credit, net 974.70, paid 400, cost
-640.91) -> JE-2026-000004, total 2,015.61:
+640.91) -> JE-2026-000006, total 2,015.61:
     1103 العملاء                 مدين 974.70   (customer)  فاتورة بيع SI-2026-000001
     4101 المبيعات                دائن 855.00               مبيعات SI-2026-000001
     2102 ضريبة المبيعات (مخرجات)  دائن 119.70               ضريبة مبيعات
@@ -581,8 +598,8 @@ Example (the story, after W3-22): ST-2026-000001 -> 1104 المخزون مدين
 =====================================================================
 PART 7 - RECEIPT AND PAYMENT VOUCHERS (سندات القبض والصرف, Task 7)
 =====================================================================
-Full API: doc/week4/vouchers.txt. Samples: requests.http "WEEK 4 - SAMPLES
-(task 7)".
+Full API: doc/week4/vouchers.txt. Samples: requests.http W4-7 ... W4-12 and
+"WEEK 4 - MORE EXAMPLES" part 5.
 
 Two screens, ONE component: "سند قبض" (/receipt-vouchers, money in, RV-...)
 and "سند صرف" (/payment-vouchers, money out, PV-...). Same 7 endpoints, same
@@ -675,7 +692,8 @@ So on the invoice screen / customer screen:
 PART 8 - STATEMENTS, TRIAL BALANCE, INTEGRITY, BALANCES (Task 8)
 =====================================================================
 Full API with real examples: doc/week4/statements.txt. Samples:
-requests.http "WEEK 4 - SAMPLES (task 8)". Everything is read only, every
+requests.http W4-13 ... W4-24 and "WEEK 4 - MORE EXAMPLES" part 6.
+Everything is read only, every
 amount is a string with 2 decimals ("859.52", "-100.00").
 
 New screens / buttons:

@@ -20,7 +20,7 @@ One section per task. Each entry says:
 
 Every Week 4 task updates this file in the same commit.
 
-Last update: fix after Week 4 Task 9 (commit "week4 fix: cancel entries take inventory from the cancel movements").
+Last update: Week 4 Task 10 (commit "week4 task 10: docs + week4flow + the big test").
 
 
 =====================================================================
@@ -756,3 +756,68 @@ or migration. The Week 2 / Week 3 big tests are untouched and still green on
 an empty database (218 @ 10.6818; Maadi 145; Nasr City 24); PR-2026-000001's
 reversal JE-2026-000004 is still the exact mirror (difference 0); trial
 balance 3,089.76 = 3,089.76.
+
+
+=====================================================================
+Task 10 - docs + week4flow + the big test  (commit "week4 task 10: docs + week4flow + the big test")
+=====================================================================
+No code, no route, DTO, response, model or migration changed. The new Week 4
+things (doc/week4/week4flow.txt, requests.http "WEEK 4 - THE BIG TEST" W4-0
+... W4-24 and "WEEK 4 - MORE EXAMPLES" = the per-task Week 4 sample sections
+merged, with one login and the numbers of the real run; the corrections in
+doc/week4/*.txt and doc/FRONTEND_WEEK4_READ_FIRST.txt) are not logged here.
+Old-week things it touched:
+
+10.1 File / module : requests.http, "WEEK 2 - THE BIG TEST" header comment
+     Week           : Week 2 (sample requests)
+     Change         : BEFORE: "WEEK 3 - THE BIG TEST comes right after it".
+                      AFTER:  "... and WEEK 4 - THE BIG TEST (W4-0 ... W4-24)
+                      come right after it". No request changed.
+     Why            : the Week 4 big test continues on the same data.
+     Frontend       : no.
+
+10.2 File / module : requests.http, "WEEK 2 - MORE EXAMPLES" and "WEEK 3 -
+                      MORE EXAMPLES" (titles, header and comments)
+     Week           : Weeks 2 / 3 (sample requests)
+     Change         : they now run after the THREE big tests (the Week 4 big
+                      test must follow W3-22 directly, its numbers start at
+                      JE-2026-000010 / SI-2026-000003), so the expected
+                      numbers in the comments moved: Maadi 145 -> 97 (133 ->
+                      85, 169 -> 121), SI-2026-000003 / 4 / 5 -> 000004 / 5 / 6,
+                      the SALE movements 3 -> 4, the Maadi card "9 big-test
+                      movements" -> 10.
+                      ONE body changed: the W3 sample "A direct CREDIT
+                      invoice" (ex3invoice) now sends "paidAmount": 100
+                      (remainingAmount 105.20 instead of 205.20): W4-13 gives
+                      الشفاء creditLimit 1,000, and 859.52 + 205.20 > 1,000
+                      would make its post fail with CREDIT_LIMIT_EXCEEDED
+                      (859.52 + 105.20 = 964.72 passes). It is still posted
+                      and then cancelled, so nothing stays.
+     Why            : keep every sample green in a full top-to-bottom run.
+     Frontend       : no (samples only; no behavior changed).
+
+10.3 File / module : README.md ("API documentation" reading order + the
+                      requests.http paragraph)
+     Week           : all weeks (project file)
+     Change         : + doc/week4/week4flow.txt (item 2 of the reading
+                      order); the requests.http paragraph names "WEEK 4 - THE
+                      BIG TEST" with its final numbers and "WEEK 4 - MORE
+                      EXAMPLES".
+     Why            : the new flow file and the new big test.
+     Frontend       : yes, read week4flow.txt (docs only).
+
+10.4 File / module : CLAUDE.md
+     Week           : all weeks (project file)
+     Change         : Week 4 progress = all 10 tasks done, how to run the
+                      three big tests, the requests.http layout (W4 big test
+                      after W3-22; ONE "WEEK 4 - MORE EXAMPLES" section),
+                      Next = owner review, then merge dev into main.
+     Why            : keep CLAUDE.md true.
+     Frontend       : no.
+
+Test (empty database, the whole requests.http top to bottom, 323 requests):
+every status as its title says; W2-16 218 @ 10.6818 (5 movements); W3-21
+Maadi 145 (9 movements), W3-22 Nasr City 24; W4-19 859.52, W4-20 0.00,
+W4-21 8,911.00, W4-22 12,730.52 = 12,730.52, W4-23 Maadi 97 (10 movements),
+W4-24 ok true; after all the MORE EXAMPLES the same final numbers again
+(the last part re-reads them) and SUM(debit) - SUM(credit) = 0.

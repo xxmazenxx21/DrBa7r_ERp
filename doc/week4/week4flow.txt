@@ -1,0 +1,1103 @@
+DrBa7r ERP - WEEK 4 FLOW (accounting / الحسابات), start to finish
+=================================================================
+
+This file is SELF-CONTAINED: you can understand and build the whole Week 4
+frontend from it alone, even if you know nothing about accounting (section
+1.1 is a short primer). Every term has its Arabic screen label next to it,
+e.g. Post (ترحيل), Debit (مدين). Every request, field, status rule and error
+below was checked against the backend code, and every number in section 5
+comes from a real run of requests.http ("WEEK 4 - THE BIG TEST", W4-0 ...
+W4-24) on an empty database, right after the Week 2 and Week 3 big tests.
+
+Two readers:
+  - the frontend developer (paste this file into a Claude chat and ask), and
+  - Claude Code on the frontend repo (build the screens module by module from
+    section 11, using sections 5-10 for the exact requests, fields and errors).
+
+Backend: run it locally with Docker (git pull origin main, then
+docker compose up -d --build). Base URL: http://localhost:3000
+Login: POST /auth/login { "username": "admin", "password": "admin123" }
+-> data.access_token. Send it on EVERY request:  Authorization: Bearer <token>
+Only SUPERADMIN users can call the API for now (any other role gets 403).
+
+General API rules (they apply to everything below):
+  - Every success response is   { "message": "...", "data": ... }
+  - Every error response is     { "statusCode", "message", "error", "code", "field" }
+    Translate errors with "code" (+ "field"), never by reading "message".
+    "message" is a string, or an ARRAY of strings for validation errors.
+  - Numbers are SENT as JSON numbers and RETURNED as STRINGS. Two forms:
+      * fields of a record (a document, an entry, a voucher, a customer):
+        no trailing zeros: 974.70 comes back as "974.7", 10000 as "10000";
+      * the computed amounts of Week 4 (every "balance", statements, ledger,
+        trial balance, integrity): ALWAYS 2 decimals: "859.52", "0.00", "-100.00".
+    Use Number(value) before doing any math or comparing.
+  - Dates are SENT as "YYYY-MM-DD" and RETURNED as "YYYY-MM-DDT00:00:00.000Z":
+    show the first 10 characters.
+  - Unknown fields in a body or query string -> 400 "property X should not exist".
+  - Delete is always a SOFT delete (the row is hidden, kept in the database).
+  - In PATCH, a field not sent = unchanged; null CLEARS an optional field.
+  - "N" in a field name like "lines.N.accountId" is the line index, starting
+    at 0: highlight row N+1 of the lines table.
+  - The 25 default accounts have FIXED ids: "acc-1101" is always the main cash
+    box (الخزنة الرئيسية), "acc-3101" the capital (رأس المال)... (table in 1.1).
+  - Week 2 (purchasing) is in doc/week2/week2flow.txt, Week 3 (sales, transfers,
+    counts) in doc/week3/week3flow.txt. Week 4 uses them as they are; the
+    changes to old screens are in section 12.
+
+
+=====================================================================
+1. WHAT WEEK 4 IS
+=====================================================================
+Week 4 adds ACCOUNTING (المحاسبة) on top of the documents of Weeks 2 and 3:
+  - the chart of accounts (دليل الحسابات): the list of accounts, as a tree,
+  - journal entries (قيود اليومية): EVERY posted / cancelled document now
+    writes an entry automatically (قيد آلي); the accountant can also write a
+    manual entry (قيد يدوي),
+  - receipt and payment vouchers (سندات القبض والصرف): money in / out,
+  - the reports: customer / supplier statements (كشف حساب عميل / مورد), the
+    ledger of any account (كشف حساب), the trial balance (ميزان المراجعة), an
+    integrity check (فحص السلامة), and a "balance" (الرصيد) on accounts,
+    customers and suppliers,
+  - the credit limit (الحد الائتماني): a credit sale over the customer's limit
+    is refused.
+The documents are made exactly as before; posting / cancelling them now ALSO
+writes / reverses their entry, in the same transaction. The server writes
+every automatic entry; the frontend only shows them.
+
+
+1.1 Accounting in 5 minutes (المحاسبة باختصار)
+----------------------------------------------
+a) Account (حساب) and the chart of accounts (دليل الحسابات)
+   An account is a "box" that collects money movements of one kind: the cash
+   box, what customers owe us, the stock, sales... They form a tree: GROUP
+   accounts (حساب رئيسي, isGroup true) are folders, LEAF accounts (حساب فرعي)
+   receive the entries. Every account has one of 5 TYPES (نوع الحساب):
+
+     type       Arabic          what it is                      grows with
+     ---------  --------------  ------------------------------  -------------
+     ASSET      أصول            what we HAVE (cash, stock,      debit  (مدين)
+                                what customers owe us)
+     LIABILITY  خصوم            what we OWE (suppliers, tax)    credit (دائن)
+     EQUITY     حقوق الملكية     the owner's money (capital)     credit (دائن)
+     REVENUE    إيرادات         what we EARN (sales)            credit (دائن)
+     EXPENSE    مصروفات         what we SPEND (cost, bills)     debit  (مدين)
+
+   The 25 default accounts (every database has them; fixed ids; "group" =
+   folder, "cash" = shown in the vouchers' cash list, systemKey = used by the
+   automatic entries, can't be deleted):
+
+     id        code  name (الاسم)                 type       parent    group cash systemKey
+     --------  ----  ---------------------------  ---------  --------  ----- ---- ------------------
+     acc-1     1     الأصول                        ASSET      -         yes
+     acc-11    11      الأصول المتداولة             ASSET      acc-1     yes
+     acc-1101  1101      الخزنة الرئيسية            ASSET      acc-11          yes  CASH
+     acc-1102  1102      البنك                     ASSET      acc-11          yes
+     acc-1103  1103      العملاء                   ASSET      acc-11               CUSTOMERS
+     acc-1104  1104      المخزون                   ASSET      acc-11               INVENTORY
+     acc-1105  1105      ضريبة المشتريات (مدخلات)   ASSET      acc-11               VAT_INPUT
+     acc-2     2     الخصوم                        LIABILITY  -         yes
+     acc-21    21      الخصوم المتداولة             LIABILITY  acc-2     yes
+     acc-2101  2101      الموردين                  LIABILITY  acc-21               SUPPLIERS
+     acc-2102  2102      ضريبة المبيعات (مخرجات)    LIABILITY  acc-21               VAT_OUTPUT
+     acc-3     3     حقوق الملكية                   EQUITY     -         yes
+     acc-31    31      رأس المال والأرصدة           EQUITY     acc-3     yes
+     acc-3101  3101      رأس المال                 EQUITY     acc-31               CAPITAL
+     acc-3102  3102      أرصدة افتتاحية             EQUITY     acc-31               OPENING_BALANCE
+     acc-4     4     الإيرادات                      REVENUE    -         yes
+     acc-41    41      إيرادات النشاط               REVENUE    acc-4     yes
+     acc-4101  4101      المبيعات                  REVENUE    acc-41               SALES
+     acc-4102  4102      مردودات المبيعات           REVENUE    acc-41               SALES_RETURNS
+     acc-5     5     المصروفات                     EXPENSE    -         yes
+     acc-51    51      تكلفة المبيعات               EXPENSE    acc-5     yes
+     acc-5101  5101      تكلفة البضاعة المباعة      EXPENSE    acc-51               COGS
+     acc-5102  5102      فروق وتسويات المخزون       EXPENSE    acc-51               INVENTORY_VARIANCE
+     acc-52    52      مصروفات التشغيل              EXPENSE    acc-5     yes
+     acc-5201  5201      مصروفات عامة               EXPENSE    acc-52               GENERAL_EXPENSES
+   (11 groups, 14 leaves, 13 system accounts, 2 cash accounts.)
+
+b) Debit and credit (مدين ودائن)
+   Every money event touches AT LEAST TWO accounts: one side is a DEBIT
+   (مدين, left column), the other a CREDIT (دائن, right column), and the
+   two sides are always EQUAL. A debit makes an ASSET / EXPENSE account
+   bigger; a credit makes a LIABILITY / EQUITY / REVENUE account bigger (and
+   each one the other way round). Examples from the story:
+     the owner puts 10,000 in the cash box   1101 الخزنة   Dr 10,000 / 3101 رأس المال   Cr 10,000
+     the customer pays us 300                1101 الخزنة   Dr 300    / 1103 العملاء     Cr 300
+     we pay the supplier 1,039               2101 الموردين Dr 1,039  / 1101 الخزنة      Cr 1,039
+     we pay the electricity bill 250         5201 مصروفات  Dr 250    / 1101 الخزنة      Cr 250
+   So "Dr" (مدين) is not "good" and "Cr" (دائن) is not "bad": they are just
+   the two columns.
+
+c) Journal entry (قيد يومية)
+   One event = one entry: a number (JE-2026-000010), a date (تاريخ القيد), a
+   description (البيان) and 2+ LINES (سطور). Each line = one account + a debit
+   OR a credit (+ the customer / supplier / warehouse it is about). Total
+   debit = total credit, ALWAYS (else 400 UNBALANCED_ENTRY, nothing saved).
+   A POSTED entry is never edited or deleted: to undo it, it is CANCELLED
+   and a REVERSING entry (قيد عكسي, "عكس قيد JE-...") with the same date and
+   the lines flipped (debit <-> credit) is written. Original + reversal = 0.
+
+d) The entry of every document (قيد المستند) - written by the server
+   (the real entries of the story; the exact rules in section 9):
+     W2 opening stock 100 @ 10      JE-2026-000001  1104 المخزون Dr 1,000 / 3102 أرصدة افتتاحية Cr 1,000
+     PI-2026-000001 purchase        JE-2026-000002  1104 المخزون Dr 1,350 + 1105 ضريبة المشتريات Dr 189
+       (120 brushes, net 1,539,                     / 2101 الموردين (النيل) Cr 1,539;
+        paid 500 cash)                              paid: 2101 الموردين Dr 500 / 1101 الخزنة Cr 500
+     PR-2026-000001 purchase return JE-2026-000003  2101 Dr 307.80 / 1104 Cr 256.36 + 1105 Cr 37.80
+                                                    + 5102 Cr 13.64 (price vs average cost)
+       cancelled in W2-14           JE-2026-000004  "عكس قيد JE-2026-000003" (the same lines flipped)
+     W2 stock adjustment 220 -> 218 JE-2026-000005  5102 فروق Dr 21.36 / 1104 المخزون Cr 21.36
+     SI-2026-000001 sale            JE-2026-000006  1103 العملاء (الشفاء) Dr 974.70 / 4101 المبيعات Cr 855
+       (5 cartons, net 974.70,                      + 2102 ضريبة المبيعات Cr 119.70;
+        paid 400, cost 640.91)                      paid: 1101 Dr 400 / 1103 Cr 400;
+                                                    cost: 5101 تكلفة البضاعة المباعة Dr 640.91 / 1104 Cr 640.91
+     SR-2026-000001 sales return    JE-2026-000007  4102 مردودات المبيعات Dr 171 + 2102 Dr 23.94
+                                                    / 1103 Cr 194.94; goods back: 1104 Dr 128.18 / 5101 Cr 128.18
+     ST-2026-000001 transfer        JE-2026-000008  1104 (مخزن مدينة نصر) Dr 256.36 / 1104 (مخزن المعادي) Cr 256.36
+     SC-2026-000001 stock count -1  JE-2026-000009  5102 Dr 10.68 / 1104 Cr 10.68
+   Week 4 then adds (section 5): the capital JE-2026-000010, RV-2026-000001
+   JE-2026-000011, PV-2026-000001 JE-2026-000012, PV-2026-000002
+   JE-2026-000013, SI-2026-000003 JE-2026-000014.
+
+e) Balance (الرصيد)
+   The balance of an account = the sum of its lines (entries that are not
+   DRAFT and not deleted; a CANCELLED entry and its reversal cancel out).
+   Nothing is stored: it is always computed.
+     ASSET / EXPENSE account               balance = debits - credits
+     LIABILITY / EQUITY / REVENUE account  balance = credits - debits
+     a group account                       = the sum of its leaves
+     a customer (on 1103)   balance = debits - credits   (+ = he owes us عليه لنا, - = we owe him له عندنا)
+     a supplier (on 2101)   balance = credits - debits   (+ = we owe him علينا له, - = he owes us عليه لنا)
+   4102 مردودات المبيعات is a REVENUE account that receives debits, so its
+   balance is NEGATIVE ("-171.00"): it lowers the sales.
+
+f) Statement (كشف حساب) and trial balance (ميزان المراجعة)
+   A statement = the lines of ONE customer / supplier / account in date order,
+   with the running balance after each line (رصيد بعد الحركة), an opening
+   balance (الرصيد الافتتاحي, everything before dateFrom) and a closing
+   balance (الرصيد الختامي). Example: صيدلية الشفاء, W4-19.
+   The trial balance = one row per leaf account: total debits, total
+   credits, and the balance on the debit OR the credit side. The two balance
+   columns must have the SAME total (12,730.52 = 12,730.52 at the end of the
+   story): that proves every entry balanced.
+
+
+1.2 The story (القصة) - used everywhere in this file
+----------------------------------------------------
+It starts where Week 3 ended (W3-22) on the same database. The Week 2 / 3
+documents already wrote their entries JE-2026-000001 ... 000009 when they
+were posted (1.1 d). At that point:
+    صيدلية الشفاء owes us 379.76 · we owe النيل 1,039 · cash 1101 = -100
+    trial balance 3,089.76 = 3,089.76 · Maadi 145 brushes @ 10.6818
+Then (every document dated 2026-11-30, the capital 2026-11-01):
+  1. The accountant records the capital (رأس المال): 10,000 into the cash box
+     (a manual entry, JE-2026-000010). An unbalanced entry is refused.
+  2. Al-Shifa pays 300 (receipt voucher RV-2026-000001)        -> Al-Shifa 79.76
+  3. We pay Al-Nil his 1,039 (payment voucher PV-2026-000001)    -> Al-Nil 0.00
+  4. We pay the electricity 250 (PV-2026-000002 on 5201)
+  5. Al-Shifa gets a credit limit of 1,000.
+  6. A CREDIT invoice of 5 cartons (974.70) is REFUSED: 79.76 + 974.70 =
+     1,054.46 > 1,000. Reduced to 4 cartons (779.76) it is posted
+     (SI-2026-000003): 79.76 + 779.76 = 859.52 <= 1,000. Maadi 145 - 48 = 97.
+  7. Al-Shifa's opening balance can't be changed any more.
+  8. The reports: statements, the cash ledger, the trial balance, the item
+     card, the integrity check.
+
+    Al-Shifa 859.52 · Al-Nil 0.00 · Cash 8,911.00
+    Trial balance 12,730.52 = 12,730.52 · Maadi 97 (10 movements) · integrity ok
+
+
+=====================================================================
+2. THE BIG PICTURE
+=====================================================================
+
+  WHAT THE USER DOES                  WHAT THE SERVER WRITES (same transaction)
+  ----------------------------------  ------------------------------------------------
+  post a document (ترحيل)              stock movements (Week 2/3)  +  ONE journal entry
+    PI PR SI SR ST SC                                                (قيد آلي, POSTED)
+  cancel a document (إلغاء)            opposite stock movements    +  the entry becomes CANCELLED
+    PI PR SI SR ST                                                    + a reversing entry (same date)
+  product-inventory POST / PATCH /     an OPENING / ADJUSTMENT     +  OPENING_STOCK / STOCK_ADJUSTMENT
+    DELETE (opening / adjustment)      movement                       entry (when the value changes)
+  customer / supplier with an          -                           +  CUSTOMER_OPENING / SUPPLIER_OPENING
+    openingBalance                                                    entry
+  post a voucher (سند قبض / صرف)        -                           +  RV / PV entry
+  cancel a voucher                     -                           +  CANCELLED + reversal
+  manual entry (قيد يدوي)               DRAFT -> post -> POSTED -> cancel -> CANCELLED + reversal
+
+            every entry (POSTED, and CANCELLED + its reversal)
+                                 |
+                                 v
+  READ ONLY REPORTS: balance on accounts / customers / suppliers,
+  statements (كشف حساب), ledger, trial balance (ميزان المراجعة), integrity (فحص السلامة)
+
+  BLOCKS: credit limit on posting a credit sales invoice; openingBalance locked
+  after the first posted document; delete rules on customers / suppliers /
+  accounts / products.
+
+  Setup with the Week 1 / 4 screens: nothing is required: the 25 accounts
+  exist on every database. Optional: a cash box per branch (Branch.cashAccountId).
+
+
+=====================================================================
+3. GLOSSARY
+=====================================================================
+  Account (حساب)                 A box that collects one kind of money movement (1101, 4101 ...).
+  Chart of accounts (دليل الحسابات) The tree of all accounts (GET /accounts).
+  Group / leaf account           Group (رئيسي, isGroup true) = a folder, no entries.
+  (حساب رئيسي / فرعي)               Leaf (فرعي) = receives the entries.
+  Account type (نوع الحساب)       ASSET أصول, LIABILITY خصوم, EQUITY حقوق الملكية,
+                                 REVENUE إيرادات, EXPENSE مصروفات.
+  System account (حساب نظام)      systemKey not null: used by the automatic entries; never deleted.
+  Cash account (خزنة / بنك)       isCash true: a cash box or a bank; the vouchers' cash list.
+  Branch cash box (خزنة الفرع)     Branch.cashAccountId: where the money paid with that branch's
+                                 invoices goes; null = 1101 الخزنة الرئيسية.
+  Debit / Credit (مدين / دائن)     The two columns of every entry line (1.1 b).
+  Journal entry (قيد يومية)        A dated event with 2+ lines, debit total = credit total.
+  Line (سطر القيد)                One account + a debit OR a credit (+ customer / supplier / warehouse).
+  Automatic entry (قيد آلي)        Written by the server when a document / voucher / opening
+                                 balance / stock adjustment happens. Read only.
+  Manual entry (قيد يدوي)          sourceType MANUAL: written by the accountant (capital, ...).
+  Reversing entry (قيد عكسي)       The undo of a POSTED entry: same date, lines flipped,
+                                 isReversal true, "عكس قيد JE-...".
+  Source (المصدر)                 sourceType + sourceCode: which document made an entry
+                                 (SI + SI-2026-000003).
+  Receipt voucher (سند قبض)        RV: money IN to a cash box (a customer pays us).
+  Payment voucher (سند صرف)        PV: money OUT of a cash box (we pay a supplier / a bill).
+  Party (الطرف)                    Who a voucher is with: a customer (عميل), a supplier (مورد)
+                                 or another account (حساب آخر, e.g. 5201 for a bill).
+  Balance (الرصيد)                 Sum of the lines (1.1 e). Customer + = he owes us.
+  Opening balance (رصيد افتتاحي)    What a customer / supplier owed before the system
+                                 (openingBalance); it is an entry on 3102.
+  Statement (كشف حساب)             The lines of one customer / supplier / account with a running balance.
+  Ledger (كشف حساب الحساب)         The statement of any account (a group = all its leaves).
+  Trial balance (ميزان المراجعة)    One row per leaf: debits, credits, balance; totals must match.
+  Integrity check (فحص السلامة)     5 automatic checks that the books are right.
+  Credit limit (الحد الائتماني)     creditLimit of a customer: the most he may owe (0 = no limit).
+  Cost of goods sold (تكلفة البضاعة المباعة) 5101: what the sold goods cost us.
+  Variance (فروق وتسويات المخزون)  5102: stock shortages / surpluses, adjustments, cost
+                                 differences and rounding cents.
+  Base currency (العملة الأساسية)   Every entry amount is in it: amount x exchangeRate, 2 decimals.
+
+
+=====================================================================
+4. THE DECISIONS AND THE RULES OF THE WEEK (and what they mean for the UI)
+=====================================================================
+The 18 decisions (taken by the owner; they don't change without asking):
+   1. 25 default accounts with FIXED ids; a new account's code is made by
+      the server (parent code + a number). UI: never ask for a code.
+   2. ONE control account for customers (1103) and one for suppliers (2101);
+      the line carries customerId / supplierId. UI: no account per customer.
+   3. Sales are recorded AFTER the discount (855, not 900 - 45). No
+      "discount allowed" (خصم مسموح به) account.
+   4. Tax: 1105 input VAT (ضريبة مدخلات, an asset), 2102 output VAT (ضريبة
+      مخرجات, a liability).
+   5. Opening balances go to 3102 أرصدة افتتاحية.
+   6. Differences and rounding: ONE account, 5102.
+   7. Inventory: ONE account 1104 + warehouseId on the line.
+   8. Cash: 1101 + an optional cash box per branch (Branch.cashAccountId);
+      money paid WITH an invoice goes to the invoice branch's cash box.
+   9. A voucher is NOT linked to an invoice: it lowers the party's WHOLE
+      balance; the invoice's paidAmount / remainingAmount don't change.
+      UI: show the customer's CURRENT balance (GET /customer/:id "balance"),
+      not remainingAmount, as "what he owes now".
+  10. Credit limit: creditLimit 0 = no limit; checked when posting a sales
+      invoice with remainingAmount > 0.
+  11. A reversing entry has the SAME date as the original.
+  12. Manual entry: DRAFT -> POSTED -> CANCELLED; never on 1104 المخزون.
+  13. A negative cash balance is allowed, with no warning.
+  14. Vouchers: base currency only (no currency field).
+  15. A return's entry uses its invoice's exchange rate (a purchase return
+      without an invoice: 1).
+  16. Posting a purchase invoice whose supplierInvoiceNumber is already
+      POSTED for the same supplier -> 400.
+  17. A product with stock can't be deleted; its product units are deleted with it.
+  18. A return dated before its invoice -> 400.
+
+The 7 rules:
+  1. Only the server writes entries (the frontend never sends an entry of a document).
+  2. Every entry: >= 2 lines, each a debit OR a credit (> 0), debit total =
+     credit total; else 400 UNBALANCED_ENTRY and nothing is saved.
+     UI: on the manual-entry form show the two totals and the difference
+     live, and disable Save while they differ.
+  3. The automatic entry is written INSIDE the post / cancel: if it fails,
+     nothing is posted. (Never happens normally; an UNBALANCED_ENTRY on a
+     document post is a backend bug: show it and report it.)
+  4. A POSTED entry is never edited or deleted; cancel = a reversing entry.
+     UI: POSTED / CANCELLED entries are READ ONLY.
+  5. Balance = the sum of the lines of entries that are not DRAFT and not
+     deleted; no stored balance. UI: refresh balances after every post / cancel.
+  6. Amounts in the base currency: m2(amount x exchangeRate) (2 decimals,
+     half up); a rounding cent goes to 5102.
+  7. The inventory value of an entry = the totalCost of the document's stock
+     movements (only exception: a manual cost change = new value - old value).
+
+
+=====================================================================
+5. THE FULL FLOW, STEP BY STEP (the 25 steps of the big test)
+=====================================================================
+These are exactly the requests in requests.http, section
+"WEEK 4 - THE BIG TEST" (W4-0 ... W4-24). It runs right after
+"WEEK 2 - THE BIG TEST" (W2-0 ... W2-16) and "WEEK 3 - THE BIG TEST"
+(W3-0 ... W3-22) on the same database, which was EMPTY before W2-0
+(docker compose down -v, then docker compose up -d --build).
+Names from the earlier weeks: <maadiBranchId> (فرع المعادي), <maadiId>
+(مخزن المعادي), <brushId> (فرشة), <cartonId> (كرتونة = 12), <shifaId>
+(صيدلية الشفاء), <nilId> (النيل). Ids below are shown as <...Id>; take them
+from earlier responses (data.id). All requests need
+Authorization: Bearer <token> and Content-Type: application/json.
+(JE-2026-000001 / 000005 of W2-4 / W2-15 are dated the day W2 ran, Cairo
+time; the numbers assume a run in 2026, like every date here.)
+
+---------------------------------------------------------------------
+STEP W4-0 - Login (تسجيل الدخول)
+---------------------------------------------------------------------
+  POST /auth/login
+  { "username": "admin", "password": "admin123" }
+Response 201 "Logged in successfully": data.access_token,
+data.user { id, username, role: "SUPERADMIN" }
+
+---------------------------------------------------------------------
+STEP W4-1 - The chart of accounts (دليل الحسابات)
+---------------------------------------------------------------------
+Screen: Chart of accounts (a tree).
+  GET /accounts
+Response 200 "Chart of accounts returned successfully": data = the 5 roots
+(1 الأصول, 2 الخصوم, 3 حقوق الملكية, 4 الإيرادات, 5 المصروفات), each with
+nested "children", by code; 25 accounts in all. Every account:
+  { id: "acc-1", code: "1", name: "الأصول", type: "ASSET", parentId: null,
+    isGroup: true, isCash: false, systemKey: null, createdAt, updatedAt,
+    deletedAt: null, balance: "2273.99", children: [ ...same shape... ] }
+acc-1101: { code "1101", name "الخزنة الرئيسية", isGroup false, isCash true,
+systemKey "CASH", balance "-100.00", children [] }.
+The balances at this point (before Week 4's steps): 1 الأصول "2273.99" (1101
+-100, 1103 379.76, 1104 1805.23, 1105 189), 2 الخصوم "1134.76", 3 "1000.00",
+4 الإيرادات "684.00" (4101 855 - 4102 171), 5 المصروفات "544.77".
+Flat list for dropdowns: GET /accounts?flat=true (same objects, no children,
+filters type, leafOnly=true, search = code / name).
+
+---------------------------------------------------------------------
+STEP W4-2 - The trial balance after Week 3 (ميزان المراجعة)
+---------------------------------------------------------------------
+Screen: Trial balance.
+  GET /accounts/trial-balance
+Response 200 "Trial balance returned successfully":
+  data = { dateTo: null,
+           accounts: [ 11 rows, by code, e.g.
+             { accountId: "acc-1101", code: "1101", name: "الخزنة الرئيسية", type: "ASSET",
+               debit: "400.00", credit: "500.00", balanceDebit: "0.00", balanceCredit: "100.00" },
+             ... ],
+           totals: { debit: "6281.73", credit: "6281.73",
+                     balanceDebit: "3089.76", balanceCredit: "3089.76" },
+           balanced: true }
+The 11 rows: 1101 Cr 100 · 1103 Dr 379.76 · 1104 Dr 1805.23 · 1105 Dr 189 ·
+2101 Cr 1039 · 2102 Cr 95.76 · 3102 Cr 1000 · 4101 Cr 855 · 4102 Dr 171 ·
+5101 Dr 512.73 · 5102 Dr 32.04 (balance columns).
+The cash box is at -100: 500 paid with PI-2026-000001, 400 received with
+SI-2026-000001 (a negative cash box is allowed, decision 13).
+
+---------------------------------------------------------------------
+STEP W4-3 - صيدلية الشفاء and her balance (رصيد العميل)
+---------------------------------------------------------------------
+Screen: Customer details.
+  GET /customer/<shifaId>
+Response 200 "Customer returned successfully":
+  data = { id, code: "CUS-735303", name: "صيدلية الشفاء", taxNumber: null,
+           commercialRecord: null, phone: null, address: null, creditLimit: "0",
+           openingBalance: "0", createdAt, updatedAt, deletedAt: null,
+           balance: "379.76" }
+379.76 = 974.70 (SI-2026-000001) - 400 (paid with it) - 194.94 (SR-2026-000001).
+GET /customer (the list) has "balance" on every customer too.
+
+---------------------------------------------------------------------
+STEP W4-4 - A manual entry: the capital (قيد يدوي: رأس المال)
+---------------------------------------------------------------------
+Screen: Journal entries -> "قيد جديد". Header: date (تاريخ القيد),
+description (البيان), branch (الفرع, optional). Lines table: account (only
+leaf accounts, never 1104), debit (مدين), credit (دائن), customer / supplier
+(only on 1103 / 2101), line description (بيان السطر). Show the debit total,
+the credit total and the difference under the table.
+  POST /journal-entries
+  {
+    "entryDate": "2026-11-01",
+    "description": "رأس المال",
+    "branchId": "<maadiBranchId>",
+    "lines": [
+      { "accountId": "acc-1101", "debit": 10000, "description": "إيداع رأس المال في الخزنة" },
+      { "accountId": "acc-3101", "credit": 10000 }
+    ]
+  }
+Response 201 "Journal entry created successfully":
+  data = { id: <capitalId>, code: "JE-2026-000010", entryDate: "2026-11-01T00:00:00.000Z",
+           description: "رأس المال", status: "DRAFT", sourceType: "MANUAL", sourceId: null,
+           sourceCode: null, sourceKey: null, isReversal: false, reversalOfId: null,
+           branchId, totalDebit: "10000", totalCredit: "10000", postedDate: null,
+           postedBy: null, cancelledDate: null, cancelledBy: null, createdBy,
+           createdDate, modifiedBy: null, modifiedDate, deletedAt: null,
+           branch { id, code, name: "فرع المعادي" }, createdByUser { id, username },
+           modifiedByUser: null, postedByUser: null, cancelledByUser: null,
+           reversalOf: null, reversedBy: null,
+           lines: [
+             { id, journalEntryId, lineNo: 1, accountId: "acc-1101", debit: "10000", credit: "0",
+               customerId: null, supplierId: null, warehouseId: null, branchId,
+               description: "إيداع رأس المال في الخزنة",
+               account { id: "acc-1101", code: "1101", name: "الخزنة الرئيسية", type: "ASSET" },
+               customer: null, supplier: null, warehouse: null, branch { id, code, name } },
+             { ... lineNo: 2, accountId: "acc-3101", debit: "0", credit: "10000",
+               account { code: "3101", name: "رأس المال", type: "EQUITY" } ... } ] }
+JE-2026-000010 because the Week 2 / 3 documents wrote JE-...001 ... 009.
+A DRAFT counts in NO balance. It can be edited (PATCH, "lines" REPLACES all
+lines) or deleted (DELETE) while DRAFT.
+Errors (all 400, nothing saved; the line rules are checked on SAVE too):
+  UNBALANCED_ENTRY field "lines" "The entry is not balanced: total debit X != total credit Y"
+      -> "القيد غير متوازن: مجموع المدين لا يساوي مجموع الدائن"
+  UNBALANCED_ENTRY field "lines" "An entry needs at least 2 lines with an amount (a debit and a credit)"
+      -> "القيد يحتاج سطرين على الأقل (مدين ودائن)"
+  UNBALANCED_ENTRY field "lines.N" "A line is a debit OR a credit, not both"
+      -> "السطر يكون مدين أو دائن، ليس الاثنين"
+  BAD_REQUEST field "lines.N.accountId" "The inventory account (1104) can't be used in a manual entry: ..."
+      -> "لا يمكن استخدام حساب المخزون في قيد يدوي"
+  BAD_REQUEST field "lines.N.accountId" "accountId must be a leaf account (entries never go on a group account)"
+      -> "اختر حساباً فرعياً (لا قيود على الحسابات الرئيسية)"
+  BAD_REQUEST field "lines.N.supplierId" "supplierId is required on the suppliers account (2101)"
+      (customerId on 1103 the same; on any other account: "... is only allowed on the ... account")
+      -> "اختر المورد لسطر حساب الموردين" / "اختر العميل لسطر حساب العملاء"
+  DOES_NOT_EXIST field "lines.N.accountId" / "lines.N.customerId" / "lines.N.supplierId" / "branchId"
+      -> "<الحقل> غير موجود أو محذوف"
+  VALIDATION_FAILED field "lines.N.debit" (negative, > 2 decimals) -> "المبلغ صفر أو أكثر، رقمين عشريين بحد أقصى"
+
+---------------------------------------------------------------------
+STEP W4-5 - Post the capital (ترحيل القيد)
+---------------------------------------------------------------------
+Screen: Entry details -> "ترحيل" (MANUAL + DRAFT only).
+  POST /journal-entries/<capitalId>/post
+Response 201 "Journal entry posted successfully": the same object, status
+"POSTED", postedDate / postedBy / postedByUser set. Now it counts: 1101
++10,000, 3101 +10,000. From now on it is READ ONLY (cancel only).
+Errors: 409 INVALID_STATUS field "status" "This entry is POSTED: only a DRAFT entry can be posted"
+  -> "لا يمكن تنفيذ العملية في حالة القيد الحالية".
+  An automatic entry: 400 BAD_REQUEST field "sourceType"
+  "This is an automatic entry (SI SI-2026-000001): cancel the document itself"
+  -> "هذا قيد آلي؛ ألغِ المستند نفسه".
+
+---------------------------------------------------------------------
+STEP W4-6 - An unbalanced entry is refused (قيد غير متوازن)
+---------------------------------------------------------------------
+  POST /journal-entries
+  { "entryDate": "2026-11-01", "description": "قيد غير متوازن", "branchId": "<maadiBranchId>",
+    "lines": [ { "accountId": "acc-1101", "debit": 10000 }, { "accountId": "acc-3101", "credit": 9000 } ] }
+Response 400:
+  { "statusCode": 400, "message": "The entry is not balanced: total debit 10000.00 != total credit 9000.00",
+    "error": "Bad Request", "code": "UNBALANCED_ENTRY", "field": "lines" }
+Nothing is saved and no number is used (the next entry is still JE-2026-000011).
+
+---------------------------------------------------------------------
+STEP W4-7 - Receipt voucher: Al-Shifa pays 300 (سند قبض)
+---------------------------------------------------------------------
+Screen: Receipt vouchers (سندات القبض) -> "سند جديد". Form: date (تاريخ
+السند), branch (الفرع), cash box (الخزنة / البنك: default = the branch's
+cashAccountId, or acc-1101 when null), party type (نوع الطرف: عميل / مورد /
+حساب آخر) + the party, amount (المبلغ), reference (رقم الإيصال, optional),
+notes (البيان, optional).
+  POST /receipt-vouchers
+  { "voucherDate": "2026-11-30", "branchId": "<maadiBranchId>", "cashAccountId": "acc-1101",
+    "partyType": "CUSTOMER", "customerId": "<shifaId>", "amount": 300 }
+Response 201 "Receipt voucher created successfully":
+  data = { id: <rvId>, code: "RV-2026-000001", voucherType: "RECEIPT",
+           voucherDate: "2026-11-30T00:00:00.000Z", status: "DRAFT", branchId,
+           cashAccountId: "acc-1101", partyType: "CUSTOMER", customerId, supplierId: null,
+           accountId: null, amount: "300", reference: null, notes: null,
+           journalEntryId: null, postedDate: null, postedBy: null, cancelledDate: null,
+           cancelledBy: null, createdBy, createdDate, modifiedBy: null, modifiedDate,
+           deletedAt: null, branch { id, code, name }, cashAccount { id: "acc-1101",
+           code: "1101", name: "الخزنة الرئيسية" }, customer { id, code, name: "صيدلية الشفاء" },
+           supplier: null, account: null, journalEntry: null, createdByUser { id, username },
+           modifiedByUser: null, postedByUser: null, cancelledByUser: null }
+No effect while DRAFT. Never send "voucherType" (the URL decides it: 400).
+Errors (field -> under that input):
+  VALIDATION_FAILED field "customerId" ["customerId is required when partyType is CUSTOMER"] -> "اختر العميل"
+  BAD_REQUEST field "supplierId" "supplierId must be empty when partyType is CUSTOMER" (send only one party)
+  BAD_REQUEST field "cashAccountId" "cashAccountId must be a cash account (a leaf account with isCash)"
+      -> "اختر خزنة أو بنك"
+  BAD_REQUEST field "accountId" (ACCOUNT party): a group, the cash box itself, 1103 ("use partyType
+      CUSTOMER ..."), 2101 ("use partyType SUPPLIER ..."), 1104 -> "لا يمكن استخدام هذا الحساب في السند"
+  DOES_NOT_EXIST field "branchId" / "cashAccountId" / "customerId" / "supplierId" / "accountId"
+  VALIDATION_FAILED field "amount" ["amount must have at most 2 decimal places"] (0 / negative the same)
+      -> "المبلغ لازم يكون أكبر من صفر وبحد أقصى رقمين عشريين"
+
+---------------------------------------------------------------------
+STEP W4-8 - Post the receipt voucher (ترحيل السند)
+---------------------------------------------------------------------
+  POST /receipt-vouchers/<rvId>/post
+Response 201 "Receipt voucher posted successfully": status "POSTED",
+journalEntryId, journalEntry { id, code: "JE-2026-000011" }, postedByUser.
+The entry JE-2026-000011 (RV, 2026-11-30, "سند قبض RV-2026-000001 - صيدلية الشفاء"):
+    1101 الخزنة الرئيسية   مدين 300
+    1103 العملاء (الشفاء)  دائن 300
+Al-Shifa: 379.76 - 300 = 79.76. The invoices' remainingAmount don't change
+(decision 9). Errors: 409 INVALID_STATUS (not DRAFT); all the W4-7 rules are
+checked again.
+
+---------------------------------------------------------------------
+STEP W4-9 / W4-10 - Payment voucher to Al-Nil 1,039 (سند صرف لمورد)
+---------------------------------------------------------------------
+Screen: Payment vouchers (سندات الصرف): the SAME component as receipts.
+  POST /payment-vouchers
+  { "voucherDate": "2026-11-30", "branchId": "<maadiBranchId>", "cashAccountId": "acc-1101",
+    "partyType": "SUPPLIER", "supplierId": "<nilId>", "amount": 1039 }
+Response 201 "Payment voucher created successfully": code "PV-2026-000001",
+voucherType "PAYMENT", status "DRAFT", supplier { id, code, name: "النيل" }.
+  POST /payment-vouchers/<pv1Id>/post
+Response 201 "Payment voucher posted successfully": POSTED, journalEntry
+{ code: "JE-2026-000012" }:
+    2101 الموردين (النيل)  مدين 1039
+    1101 الخزنة الرئيسية   دائن 1039
+Al-Nil: 1,039 - 1,039 = 0.00.
+
+---------------------------------------------------------------------
+STEP W4-11 / W4-12 - Payment voucher for the electricity 250 (سند صرف لمصروف)
+---------------------------------------------------------------------
+  POST /payment-vouchers
+  { "voucherDate": "2026-11-30", "branchId": "<maadiBranchId>", "cashAccountId": "acc-1101",
+    "partyType": "ACCOUNT", "accountId": "acc-5201", "amount": 250, "notes": "كهرباء" }
+Response 201: code "PV-2026-000002", account { id: "acc-5201", code: "5201", name: "مصروفات عامة" }.
+  POST /payment-vouchers/<pv2Id>/post
+Response 201: POSTED, journalEntry { code: "JE-2026-000013" }
+("سند صرف PV-2026-000002 - كهرباء": the notes replace the party name):
+    5201 مصروفات عامة      مدين 250
+    1101 الخزنة الرئيسية   دائن 250
+
+---------------------------------------------------------------------
+STEP W4-13 - Credit limit 1,000 on Al-Shifa (الحد الائتماني)
+---------------------------------------------------------------------
+Screen: Customer edit (Week 1) -> "الحد الائتماني".
+  PATCH /customer/<shifaId>   { "creditLimit": 1000 }
+Response 200 "customer updated successfully": data.creditLimit "1000" (the
+PATCH response has no "balance"; GET has it).
+
+---------------------------------------------------------------------
+STEP W4-14 - A CREDIT sales invoice of 5 cartons (فاتورة بيع آجل)
+---------------------------------------------------------------------
+Screen: Sales invoices (Week 3) -> "فاتورة جديدة".
+  POST /sales-invoices
+  { "invoiceDate": "2026-11-30", "paymentType": "CREDIT", "customerId": "<shifaId>",
+    "branchId": "<maadiBranchId>", "warehouseId": "<maadiId>", "discountPercent": 5, "taxPercent": 14,
+    "lines": [ { "productId": "<brushId>", "itemUnitId": "<cartonId>", "quantity": 5, "unitPrice": 180 } ] }
+Response 201 "Sales invoice created successfully": code "SI-2026-000003"
+(SI-2026-000002 was the deleted draft of W3-10), status "DRAFT", subTotal
+"900", discountValue "45", taxValue "119.7", netTotal "974.7", paidAmount
+"0", remainingAmount "974.7", totalCost "0", grossProfit null,
+currency { code: "EGP", name: "جنيه مصري", symbol: "ج.م" }, exchangeRate "1".
+Tip: GET /customer/<shifaId> gives balance "79.76" and creditLimit "1000":
+the screen can warn BEFORE posting (79.76 + 974.70 > 1000).
+
+---------------------------------------------------------------------
+STEP W4-15 - Post it -> refused by the credit limit (تجاوز الحد الائتماني)
+---------------------------------------------------------------------
+  POST /sales-invoices/<invoiceId>/post
+Response 400:
+  { "statusCode": 400,
+    "message": "Credit limit exceeded: balance 79.76 + this invoice 974.70 = 1054.46 > limit 1000.00",
+    "error": "Bad Request", "code": "CREDIT_LIMIT_EXCEEDED", "field": "customerId" }
+Nothing changes: the invoice stays DRAFT, Maadi still 145, no entry.
+Show it near the customer: "تم تجاوز الحد الائتماني للعميل: الرصيد 79.76 +
+هذه الفاتورة 974.70 = 1054.46 أكبر من الحد 1000.00". The user can lower the
+amount, collect more now (paidAmount), add a receipt voucher, or raise the
+limit, then post again.
+
+---------------------------------------------------------------------
+STEP W4-16 - Make it 4 cartons (تعديل الفاتورة)
+---------------------------------------------------------------------
+  PATCH /sales-invoices/<invoiceId>
+  { "lines": [ { "productId": "<brushId>", "itemUnitId": "<cartonId>", "quantity": 4, "unitPrice": 180 } ] }
+Response 200 "Sales invoice updated successfully": subTotal "720",
+discountValue "36", taxValue "95.76", netTotal "779.76", remainingAmount
+"779.76" (the discount 5% and tax 14% stay; "lines" replaces all lines).
+
+---------------------------------------------------------------------
+STEP W4-17 - Post it (79.76 + 779.76 = 859.52 <= 1000)
+---------------------------------------------------------------------
+  POST /sales-invoices/<invoiceId>/post
+Response 201 "Sales invoice posted successfully": status "POSTED", totalCost
+"512.73", grossProfit "171.27" ((720 - 36) - 512.73), lines[0] { quantity
+"4", baseQuantity "48", stockUnitCost "10.6818", lineCost "512.73" }.
+Stock: SALE -48 at 10.6818 -> Maadi 97.
+The entry JE-2026-000014 (SI, 2026-11-30, "فاتورة بيع SI-2026-000003 - صيدلية الشفاء"):
+    1103 العملاء (الشفاء)          مدين 779.76   فاتورة بيع SI-2026-000003
+    4101 المبيعات                  دائن 684.00   مبيعات SI-2026-000003
+    2102 ضريبة المبيعات (مخرجات)    دائن  95.76   ضريبة مبيعات
+    5101 تكلفة البضاعة المباعة      مدين 512.73   تكلفة مبيعات SI-2026-000003
+    1104 المخزون (مخزن المعادي)     دائن 512.73   تكلفة مبيعات SI-2026-000003
+  (nothing paid -> no cash lines; total 1,292.49 = 1,292.49)
+Find it: GET /journal-entries?sourceType=SI&sourceCode=SI-2026-000003.
+
+---------------------------------------------------------------------
+STEP W4-18 - Al-Shifa's opening balance is locked (قفل الرصيد الافتتاحي)
+---------------------------------------------------------------------
+  PATCH /customer/<shifaId>   { "openingBalance": 100 }
+Response 400:
+  { "statusCode": 400, "message": "openingBalance can't change after the customer has posted documents",
+    "error": "Bad Request", "code": "BAD_REQUEST", "field": "openingBalance" }
+Nothing is saved (the other fields of that request neither). Sending the
+SAME value is fine. -> "لا يمكن تعديل الرصيد الافتتاحي بعد ترحيل مستندات لهذا العميل"
+(supplier: "... after the supplier has posted documents").
+
+---------------------------------------------------------------------
+STEP W4-19 - Al-Shifa's statement (كشف حساب عميل)
+---------------------------------------------------------------------
+Screen: Customer details -> "كشف حساب" (filters: from / to date).
+  GET /customer/<shifaId>/statement            (?dateFrom=&dateTo= optional)
+Response 200 "Customer statement returned successfully":
+  data = { customer { id, code, name: "صيدلية الشفاء", creditLimit: "1000" },
+           openingBalance: "0.00",
+           lines: [ { date: "2026-11-27T00:00:00.000Z", entryId, entryCode: "JE-2026-000006",
+                      sourceType: "SI", sourceId: <the invoice id>, sourceCode: "SI-2026-000001",
+                      description: "فاتورة بيع SI-2026-000001", debit: "974.70", credit: "0.00",
+                      balance: "974.70" }, ... 5 lines ],
+           totalDebit: "1754.46", totalCredit: "894.94", closingBalance: "859.52" }
+    التاريخ     رقم القيد        المستند          البيان                              مدين     دائن    الرصيد
+    2026-11-27  JE-2026-000006   SI-2026-000001   فاتورة بيع SI-2026-000001           974.70           974.70
+    2026-11-27  JE-2026-000006   SI-2026-000001   مدفوع مع الفاتورة                            400.00   574.70
+    2026-11-27  JE-2026-000007   SR-2026-000001   مرتجع بيع SR-2026-000001                     194.94   379.76
+    2026-11-30  JE-2026-000011   RV-2026-000001   سند قبض RV-2026-000001 - صيدلية الشفاء       300.00    79.76
+    2026-11-30  JE-2026-000014   SI-2026-000003   فاتورة بيع SI-2026-000003           779.76           859.52
+An invoice paid in part gives TWO lines (the invoice debit and the paid
+credit). Order: entry date, then the entry's creation time, then line number.
+With ?dateFrom=2026-11-28: openingBalance "379.76", 2 lines, closing "859.52".
+Errors: 404 "customer not found"; dateFrom / dateTo not dates -> 400 VALIDATION_FAILED.
+
+---------------------------------------------------------------------
+STEP W4-20 - Al-Nil's statement (كشف حساب مورد)
+---------------------------------------------------------------------
+  GET /supplier/<nilId>/statement
+Response 200 "Supplier statement returned successfully": the same shape with
+supplier { id, code, name }; balance = what WE owe him:
+    2026-11-24  JE-2026-000002  PI-2026-000001  فاتورة شراء PI-2026-000001             1539.00  1539.00
+    2026-11-24  JE-2026-000002  PI-2026-000001  مدفوع مع الفاتورة            500.00            1039.00
+    2026-11-25  JE-2026-000003  PR-2026-000001  مرتجع شراء PR-2026-000001    307.80             731.20
+    2026-11-25  JE-2026-000004  PR-2026-000001  مرتجع شراء PR-2026-000001             307.80   1039.00  (the reversal: the return was cancelled)
+    2026-11-30  JE-2026-000012  PV-2026-000001  سند صرف PV-2026-000001 - النيل 1039.00              0.00
+  (the columns: مدين, دائن, الرصيد) openingBalance "0.00", totalDebit "1846.80",
+  totalCredit "1846.80", closingBalance "0.00".
+
+---------------------------------------------------------------------
+STEP W4-21 - The ledger of the cash box (كشف حساب الخزنة)
+---------------------------------------------------------------------
+Screen: Chart of accounts -> an account -> "كشف حساب".
+  GET /accounts/acc-1101/ledger                 (?dateFrom&dateTo&branchId optional)
+Response 200 "Account ledger returned successfully": the same shape with
+account { id: "acc-1101", code: "1101", name: "الخزنة الرئيسية", type: "ASSET",
+isGroup: false }; every line also has accountId / accountCode:
+    2026-11-01  JE-2026-000010  MANUAL           إيداع رأس المال في الخزنة             10000.00            10000.00
+    2026-11-24  JE-2026-000002  PI-2026-000001   مدفوع مع الفاتورة PI-2026-000001                 500.00    9500.00
+    2026-11-27  JE-2026-000006  SI-2026-000001   مقبوض مع الفاتورة SI-2026-000001        400.00             9900.00
+    2026-11-30  JE-2026-000011  RV-2026-000001   سند قبض RV-2026-000001 - صيدلية الشفاء  300.00            10200.00
+    2026-11-30  JE-2026-000012  PV-2026-000001   سند صرف PV-2026-000001 - النيل                 1039.00    9161.00
+    2026-11-30  JE-2026-000013  PV-2026-000002   سند صرف PV-2026-000002 - كهرباء                 250.00    8911.00
+  openingBalance "0.00", totalDebit "10700.00", totalCredit "1789.00", closingBalance "8911.00".
+A MANUAL line has sourceType "MANUAL", sourceId null, sourceCode null (link it
+to the entry, entryId). A GROUP account (e.g. acc-11) = the lines of all its
+leaves; branchId = only that branch's lines. Errors: 404 "Account with id X
+not found" / "Branch with id X not found".
+
+---------------------------------------------------------------------
+STEP W4-22 - The trial balance at the end (ميزان المراجعة)
+---------------------------------------------------------------------
+  GET /accounts/trial-balance                   (?dateTo=YYYY-MM-DD&includeZero=true optional)
+Response 200: 13 rows, totals { debit: "19163.22", credit: "19163.22",
+balanceDebit: "12730.52", balanceCredit: "12730.52" }, balanced: true.
+    الكود  الحساب                       مدين       دائن       رصيد مدين  رصيد دائن
+    1101  الخزنة الرئيسية             10700.00    1789.00    8911.00       0.00
+    1103  العملاء                      1754.46     894.94     859.52       0.00
+    1104  المخزون                      2990.90    1698.40    1292.50       0.00
+    1105  ضريبة المشتريات (مدخلات)      226.80      37.80     189.00       0.00
+    2101  الموردين                     1846.80    1846.80       0.00       0.00
+    2102  ضريبة المبيعات (مخرجات)        23.94     215.46       0.00     191.52
+    3101  رأس المال                       0.00   10000.00       0.00   10000.00
+    3102  أرصدة افتتاحية                  0.00    1000.00       0.00    1000.00
+    4101  المبيعات                        0.00    1539.00       0.00    1539.00
+    4102  مردودات المبيعات              171.00       0.00     171.00       0.00
+    5101  تكلفة البضاعة المباعة         1153.64     128.18    1025.46       0.00
+    5102  فروق وتسويات المخزون            45.68      13.64      32.04       0.00
+    5201  مصروفات عامة                  250.00       0.00     250.00       0.00
+    المجموع                           19163.22   19163.22   12730.52   12730.52
+A row = a LEAF account with counted lines up to dateTo (2101 has lines, so
+it shows with 0.00); includeZero=true adds every active leaf (14 rows).
+includeZero accepts only true / false (else 400 VALIDATION_FAILED).
+
+---------------------------------------------------------------------
+STEP W4-23 - The item card of Maadi (كارت الصنف)
+---------------------------------------------------------------------
+  GET /stock-movements/item-card?productId=<brushId>&warehouseId=<maadiId>
+Response 200 "Item card returned successfully": quantity "97", avgCost
+"10.6818", 10 movements: the 9 of W3-21 + the new last one:
+    SALE  -48  unitCost 10.6818  totalCost -512.73  balanceAfter 97  sourceType SI  sourceCode SI-2026-000003
+Check: 145 - 48 = 97. The SALE totalCost (-512.73) is the 1104 credit and the
+5101 debit of JE-2026-000014 (rule 7).
+
+---------------------------------------------------------------------
+STEP W4-24 - The integrity check (فحص السلامة)
+---------------------------------------------------------------------
+Screen: Integrity (a page with 5 green / red rows).
+  GET /accounts/integrity
+Response 200 "Integrity check done":
+  data = { ok: true, checks: [
+    { name: "ENTRIES_BALANCED",       ok: true, details: { unbalanced: 0, entries: [] } },
+    { name: "LEDGER_BALANCED",        ok: true, details: { totalDebit: "19163.22", totalCredit: "19163.22", difference: "0.00" } },
+    { name: "DOCUMENTS_HAVE_ENTRIES", ok: true, details: { documents: 10, noEntryOnPurpose: 0, problemCount: 0, problems: [] } },
+    { name: "PARTY_LINES",            ok: true, details: { customersLinesWithoutCustomerId: 0,
+                                                           suppliersLinesWithoutSupplierId: 0,
+                                                           inventoryLinesWithoutWarehouseId: 0 } },
+    { name: "INVENTORY_VALUE",        ok: true, details: {
+        warehouses: [ { warehouseId, name: "مخزن المعادي",   ledger: "1036.14", stockValue: "1036.13", difference: "0.01" },
+                      { warehouseId, name: "مخزن مدينة نصر", ledger: "256.36",  stockValue: "256.36",  difference: "0.00" } ],
+        total: { ledger: "1292.50", stockValue: "1292.50", difference: "0.00" } } } ] }
+Maadi's 0.01 is a rounding cent (every entry rounds its cost to 2 decimals;
+97 x 10.6818 = 1036.1346); the check is ok while the TOTAL difference is
+under 1.00. "ok": false = a backend bug or a manual database change: report
+it with the details. The 10 documents = PI, PR, SI x2, SR, ST, SC, RV, PV x2.
+SELECT SUM(debit) - SUM(credit) FROM "JournalLine" = 0.00 (14 entries).
+
+
+=====================================================================
+6. STATE MACHINES (status -> actions -> buttons -> editable fields)
+=====================================================================
+6.1 Manual journal entry (قيد يدوي, sourceType MANUAL)
+  status              allowed actions (API)                      buttons to show       editable?
+  ------------------  -----------------------------------------  --------------------  ---------------------------
+  DRAFT مسودة          PATCH /:id, DELETE /:id, POST /:id/post     حفظ، حذف، ترحيل        everything (date, description,
+                                                                                       branch, lines)
+  POSTED مُرحّل         POST /:id/cancel (if isReversal false)      إلغاء                  read only
+  CANCELLED ملغي        (nothing)                                  "القيد العكسي" link     read only
+  A reversing entry (isReversal true) is POSTED and can't be cancelled
+  (400 BAD_REQUEST field "isReversal" -> "لا يمكن إلغاء قيد عكسي").
+  Cancel = the entry becomes CANCELLED and a NEW entry "عكس قيد JE-..." is
+  POSTED with the same date; the response has reversedBy { id, code, entryDate, status }.
+
+6.2 Automatic entry (قيد آلي: PI PR SI SR ST SC RV PV OPENING_STOCK
+    STOCK_ADJUSTMENT CUSTOMER_OPENING SUPPLIER_OPENING)
+  POSTED   -> no button: cancel the DOCUMENT (or voucher) instead; its entry
+              then becomes CANCELLED + a reversal. Edit / delete / post / cancel
+              of an automatic entry -> 400 BAD_REQUEST field "sourceType"
+              "This is an automatic entry (SR SR-2026-000001): cancel the document itself".
+  Show "المستند" = sourceCode as a link to the document (sourceId).
+
+6.3 Receipt / payment voucher (سند قبض / سند صرف) - DocumentStatus
+  DRAFT مسودة          PATCH /:id, DELETE /:id, POST /:id/post     تعديل، حذف، ترحيل      everything
+  POSTED مُرحّل         POST /:id/cancel                            إلغاء، عرض القيد       read only
+  CANCELLED ملغي        (nothing)                                  عرض القيد              read only
+  journalEntry { id, code } = the original entry (after a cancel it is
+  CANCELLED; its reversal = GET /journal-entries/<id> -> reversedBy).
+
+6.4 The documents of Weeks 2 / 3 (unchanged statuses, new effects)
+  post   (PI PR SI SR ST SC)  -> + its entry (POSTED)
+  cancel (PI PR SI SR ST)     -> + the entry CANCELLED + a reversal (same date)
+  Optional button "عرض القيد" on a POSTED / CANCELLED document:
+  GET /journal-entries?sourceType=<type>&sourceCode=<code>.
+
+Any action that is not allowed -> 409 INVALID_STATUS (field "status")
+-> "لا يمكن تنفيذ العملية في حالة المستند الحالية". Status labels:
+DRAFT مسودة, POSTED مُرحّل, CANCELLED ملغي.
+
+
+=====================================================================
+7. LINKS BETWEEN RECORDS AND THE BLOCKS
+=====================================================================
+7.1 Document -> its entry
+  - An automatic entry has sourceType (PI / PR / SI / SR / ST / SC / RV / PV /
+    OPENING_STOCK / STOCK_ADJUSTMENT / CUSTOMER_OPENING / SUPPLIER_OPENING),
+    sourceId (the document / movement / party id) and sourceCode (the
+    document number; null for OPENING_STOCK / STOCK_ADJUSTMENT, the customer /
+    supplier code for an opening balance).
+  - From a document: GET /journal-entries?sourceType=SI&sourceCode=SI-2026-000003
+    -> data.items (the entry, and its reversal after a cancel).
+  - A voucher has journalEntry { id, code } directly.
+7.2 Entry -> its reversal
+  - The original: status CANCELLED, reversedBy { id, code, entryDate, status }.
+  - The reversal: isReversal true, reversalOf { id, code, entryDate, status },
+    description "عكس قيد JE-...". Show both as links.
+7.3 Statement line -> what made it
+  - Every statement / ledger line has entryId / entryCode (the entry) and
+    sourceType / sourceId / sourceCode (the document): link SI -> the sales
+    invoice, RV -> the receipt voucher, MANUAL -> the journal entry.
+7.4 The blocks (what the server refuses, and the error)
+  - Post a CREDIT sales invoice over the customer's limit
+      -> 400 CREDIT_LIMIT_EXCEEDED field "customerId" (W4-15)
+  - A different openingBalance after the first posted document / voucher
+      -> 400 BAD_REQUEST field "openingBalance" (W4-18)
+  - Delete a customer: used by a (not deleted) sales invoice or voucher
+      -> 400 field null "Customer is used by N sales invoice(s) / voucher(s) and cannot be deleted";
+      balance != 0 -> 400 field "id" "Customer balance is 150.00: settle it before deleting"
+  - Delete a supplier: used by a purchase invoice / purchase return / voucher
+      -> 400 field null "Supplier is used by N purchase invoice(s) and cannot be deleted";
+      balance != 0 -> 400 field "id" "Supplier balance is 200.00: settle it before deleting"
+  - Accounts: add under a system account / an account with entries / a branch
+    cash box -> 400 field "parentId"; delete a system account / an account
+    with sub-accounts / with entries / a branch cash box -> 400 field "id";
+    isCash on a group / a system account / a branch cash box -> 400 field "isCash"
+  - Manual entry on 1104 / a group account -> 400 field "lines.N.accountId"
+  - Cancel a reversing entry -> 400 field "isReversal"
+  - Edit / cancel an automatic entry -> 400 field "sourceType"
+  - (Task 9) post a purchase invoice whose supplier invoice number is already
+    POSTED for the same supplier -> 400 field "supplierInvoiceNumber";
+    delete a product with stock -> 400 field "id"; a return dated before its
+    invoice -> 400 field "returnDate" (section 12)
+
+
+=====================================================================
+8. DROPDOWNS AND LOOKUPS (which GET fills each select)
+=====================================================================
+  form field                            fill it with                                     note
+  ------------------------------------  -----------------------------------------------  ------------------------------
+  account on a manual-entry line        GET /accounts?flat=true&leafOnly=true            hide 1104 (refused)
+  (الحساب)
+  parent account (الحساب الرئيسي)        GET /accounts?flat=true                          hide system accounts / leaves
+                                                                                         with entries (refused)
+  cash box of a voucher / a branch      GET /accounts/cash                               active leaves with isCash
+  (الخزنة / البنك)                                                                        (1101, 1102 ...); no balance
+  default cash box of a voucher         the branch's cashAccountId (GET /branch/:id),    the user may change it
+                                        null -> "acc-1101"
+  party: customer (العميل)               GET /customer                                    plain array, with "balance"
+  party: supplier (المورد)               GET /supplier                                    plain array, with "balance"
+  party: another account (الحساب)        GET /accounts?flat=true&leafOnly=true            hide 1103, 2101, 1104 and the
+                                                                                         chosen cash box (refused)
+  branch (الفرع)                         GET /branch                                      plain array
+  account type filter (نوع الحساب)       fixed: ASSET, LIABILITY, EQUITY, REVENUE, EXPENSE
+  partyType (نوع الطرف)                  fixed: CUSTOMER عميل, SUPPLIER مورد, ACCOUNT حساب آخر
+  entry status filter                   fixed: DRAFT, POSTED, CANCELLED
+  sourceType filter (نوع المصدر)         fixed, labels below
+
+Arabic labels of sourceType (JournalSource):
+  PI فاتورة مشتريات · PR مرتجع مشتريات · SI فاتورة مبيعات · SR مرتجع مبيعات ·
+  ST تحويل مخزني · SC جرد · RV سند قبض · PV سند صرف · MANUAL قيد يدوي ·
+  OPENING_STOCK رصيد افتتاحي لصنف · STOCK_ADJUSTMENT تسوية مخزن يدوي ·
+  CUSTOMER_OPENING رصيد افتتاحي لعميل · SUPPLIER_OPENING رصيد افتتاحي لمورد
+Document number prefixes: JE قيد يومية, RV سند قبض, PV سند صرف (+ Week 2 / 3:
+PQ PI PR SQ SI SR ST SC).
+Labels of the keys: code رقم القيد / كود الحساب, entryDate تاريخ القيد,
+description البيان, totalDebit إجمالي المدين, totalCredit إجمالي الدائن,
+isReversal قيد عكسي, reversalOf عكس قيد رقم, voucherDate تاريخ السند, amount
+المبلغ, reference رقم الإيصال, notes البيان, cashAccountId الخزنة / البنك,
+balance الرصيد, openingBalance الرصيد الافتتاحي, closingBalance الرصيد الختامي,
+creditLimit الحد الائتماني, isGroup رئيسي, isCash خزنة / بنك, systemKey حساب نظام.
+
+
+=====================================================================
+9. HOW THE SERVER COMPUTES THE ENTRIES AND THE BALANCES
+=====================================================================
+Nothing here is sent by the frontend; it is what the server writes, so you
+can explain a number on the screen. m2 = round to 2 decimals, half up.
+rate = the invoice's exchangeRate (a return: its invoice's; a purchase
+return without an invoice: 1). Inventory / cost amounts = the sum of the
+document's stock movements' totalCost (never recomputed). A line of amount 0
+is not written. "difference" = what the other lines need to balance -> ONE
+line on 5102 (debit or credit). "branch cash" = Branch.cashAccountId of the
+document's branch, else 1101. Entry date = the document date; branch = the
+document's; description "<فاتورة بيع> <number> - <party name>".
+
+  PI فاتورة الشراء            1104 Dr  Σ totalCost of its PURCHASE movements (warehouseId)
+                              5201 Dr  the SERVICE lines: m2(Σ lineTotal x (1 - discountValue/subTotal) x rate)
+                              1105 Dr  m2(taxValue x rate)
+                              2101 Cr  m2(netTotal x rate) (supplierId)
+                              5102     difference (rounding)
+                              paid:    2101 Dr / branch cash Cr  m2(paidAmount x rate)
+  PR مرتجع الشراء             2101 Dr  m2(netTotal x rate) / 1104 Cr Σ -totalCost of its PURCHASE_RETURN
+                              movements (the goods leave at the CURRENT average) / 5201 Cr (service)
+                              / 1105 Cr m2(taxValue x rate) / 5102 difference (price vs average cost);
+                              refund: branch cash Dr / 2101 Cr m2(refundAmount x rate)
+  SI فاتورة البيع             1103 Dr m2(netTotal x rate) (customerId) / 4101 Cr m2((subTotal -
+                              discountValue) x rate) / 2102 Cr m2(taxValue x rate) / 5102 difference;
+                              paid: branch cash Dr / 1103 Cr m2(paidAmount x rate);
+                              cost: 5101 Dr / 1104 Cr Σ -totalCost of its SALE movements (= totalCost)
+  SR مرتجع البيع              4102 Dr m2((subTotal - discountValue) x rate) / 2102 Dr m2(taxValue x rate)
+                              / 1103 Cr m2(netTotal x rate) / 5102 difference;
+                              refund: 1103 Dr / branch cash Cr m2(refundAmount x rate);
+                              goods back: 1104 Dr / 5101 Cr Σ totalCost of its SALE_RETURN movements
+  ST تحويل مخزني              1104 Dr (the "to" warehouse) Σ TRANSFER_IN / 1104 Cr ("from") Σ -TRANSFER_OUT
+  SC جرد                      shortage: 5102 Dr / 1104 Cr; surplus: 1104 Dr / 5102 Cr; no difference = no entry
+  product-inventory           value = m2(newQty x newCost - oldQty x oldCost):
+                              POST (OPENING_STOCK): 1104 Dr / 3102 Cr;
+                              PATCH / DELETE (STOCK_ADJUSTMENT): + 1104 Dr / 5102 Cr, - 5102 Dr / 1104 Cr;
+                              entry date = today (Cairo). A cost-only PATCH = quantity x (new - old cost).
+  customer opening balance    + 1103 Dr (customerId) / 3102 Cr;  - the other way
+  supplier opening balance    + 3102 Dr / 2101 Cr (supplierId);  - the other way
+                              (a different value before the lock: the old entry reversed + a new one)
+  RV سند قبض                  cashAccountId Dr / the party Cr (1103 + customerId, 2101 + supplierId, accountId)
+  PV سند صرف                  the party Dr / cashAccountId Cr
+  manual entry                exactly the lines typed
+
+  The reversal of a cancel (PI PR SI SR ST): the original's lines flipped,
+  EXCEPT every 1104 line = Σ totalCost of the document's CANCEL movements in
+  that warehouse (goods that leave on a cancel leave at the CURRENT average),
+  and whatever is then needed to balance -> ONE 5102 line "فرق تكلفة إلغاء
+  <number>". When nothing changed in between (PR / SI cancels, or no new
+  cost) it is the exact mirror. So a reversal can have one more line than
+  its original. Vouchers / manual entries: the exact mirror.
+
+  Balances (section 1.1 e): counted lines = entries not DRAFT, not deleted.
+  Statement: openingBalance = the sum before dateFrom; each line's balance =
+  the previous + (debit - credit) (customer, ASSET / EXPENSE accounts) or +
+  (credit - debit) (supplier, LIABILITY / EQUITY / REVENUE accounts).
+  Trial balance: per leaf, debit = Σ debits, credit = Σ credits,
+  balanceDebit = debit - credit when positive else 0, balanceCredit = credit
+  - debit when positive else 0; balanced = both pairs of totals equal.
+  Credit limit (W4-15): only when remainingAmount > 0 and creditLimit > 0:
+  refused when balance + m2(remainingAmount x exchangeRate) > creditLimit.
+  The customer row is locked first: two credit invoices of the same customer
+  posted at the same moment are checked one after the other.
+  Integrity: the 5 checks of W4-24 (entries balanced, ledger balanced, every
+  POSTED / CANCELLED document has its entry / reversal, no 1103 / 2101 / 1104
+  line without its customer / supplier / warehouse, 1104 = stock value).
+
+  The frontend must NOT send: codes, statuses, totals (totalDebit /
+  totalCredit), warehouseId on a manual line, voucherType, user ids, or any
+  entry of a document. Limits: amounts max 2 decimals (debit, credit, amount),
+  > 0 on a voucher; description max 500, line description max 250, reference
+  max 100, notes max 500.
+
+
+=====================================================================
+10. LISTS
+=====================================================================
+Paginated lists take ?page=1&pageSize=20 (page >= 1, pageSize 1-100) and
+return { "items": [...], "meta": { "page", "pageSize", "total", "totalPages" } }.
+
+  list                              paginated  filters (all optional)
+  --------------------------------  ---------  ------------------------------------------------------------
+  GET /journal-entries               yes        dateFrom, dateTo, sourceType, sourceCode (exact), accountId,
+                                                customerId, supplierId (= entries with a line on it), status,
+                                                search (code / description)
+  GET /receipt-vouchers              yes        partyType, customerId, supplierId, accountId, cashAccountId,
+  GET /payment-vouchers                         branchId, status, dateFrom, dateTo, search (code / reference / notes)
+  GET /accounts                      NO         the tree (5 roots + children), with "balance"
+  GET /accounts?flat=true            NO         type, leafOnly=true, search (code / name); with "balance"
+  GET /accounts/cash                 NO         -
+  GET /customer|supplier/:id/statement NO       dateFrom, dateTo (the dates are the filter; no paging)
+  GET /accounts/:id/ledger           NO         dateFrom, dateTo, branchId
+  GET /accounts/trial-balance        NO         dateTo, includeZero (true / false)
+  GET /accounts/integrity            NO         -
+
+  Journal entries: newest entry date first (then newest created). Each item
+  = the header + branch { id, code, name } + "_count": { "lines": N }, NO
+  lines (open one with GET /journal-entries/:id).
+  Vouchers: newest voucherDate first. Each item = the voucher + branch,
+  cashAccount, customer / supplier / account, journalEntry { id, code }.
+  Boolean query values (flat, leafOnly, includeZero) accept only "true" /
+  "false" (else 400 VALIDATION_FAILED).
+
+
+=====================================================================
+11. BUILD ORDER FOR THE FRONTEND, MODULE BY MODULE
+=====================================================================
+Reuse the shared components of Weeks 2 / 3 (StatusBadge, PaginatedTable,
+DocumentActions, ErrorTranslator). Add:
+  - a MoneyCell: shows "859.52" right aligned; negative in red / in brackets,
+  - a DebitCreditTable: lines with مدين / دائن columns and a totals row,
+  - an EntryLink: "JE-2026-000014" -> GET /journal-entries/:id,
+  - a SourceLink: sourceType + sourceCode -> the document screen (sourceId).
+
+11.0 Changes to the old screens first (section 12): customer / supplier
+  delete and openingBalance lock, "balance" on customers / suppliers, the
+  credit limit on posting a sales invoice, the branch cash box, decisions
+  16 - 18.
+
+11.1 Chart of accounts (دليل الحسابات)
+  Screen: a tree (expand / collapse) with code, name, type, balance, badges
+  رئيسي / خزنة / حساب نظام; add child, rename, toggle isCash, delete.
+  Endpoints: GET /accounts, GET /accounts?flat=true, GET /accounts/cash,
+  GET /accounts/:id (+ parent, children), POST /accounts { name, parentId, isCash? },
+  PATCH /accounts/:id { name?, isCash? }, DELETE /accounts/:id.
+  Done when: the tree shows 5 roots and 25 accounts with acc-1101 marked
+  خزنة + حساب نظام; adding "بنك مصر" under 1102 gives code 110201 and 1102
+  becomes رئيسي; deleting it brings 1102 back; adding under 1101 shows the
+  parentId error. Balances after the story: 1 الأصول 11252.02, 1101 8911.00.
+
+11.2 The branch's cash box (خزنة الفرع) - Week 1 branch screen
+  PATCH /branch/:id { cashAccountId: <from GET /accounts/cash> | null }.
+  Done when: choosing بنك مصر saves; choosing 1103 shows the cashAccountId error.
+
+11.3 Journal entries (القيود)
+  Screens: list (paginated, filters, status badge, sourceType label), the
+  manual-entry form (DebitCreditTable with live totals), details (lines with
+  account / customer / supplier / warehouse, reversal links, buttons by 6.1 /
+  6.2).
+  Endpoints: GET/POST /journal-entries, GET/PATCH/DELETE /journal-entries/:id,
+  POST /journal-entries/:id/post, POST /journal-entries/:id/cancel.
+  Body: entryDate, description, branchId?, lines[{ accountId, debit? | credit?,
+  customerId?, supplierId?, description? }].
+  Done when: the capital (W4-4) is saved as JE-2026-000010 DRAFT, posted
+  (W4-5); the unbalanced entry (W4-6) shows the message under the totals;
+  an automatic entry (e.g. JE-2026-000014) shows no edit / cancel button and
+  links to SI-2026-000003; cancelling a manual POSTED entry shows its
+  reversal "عكس قيد ..." with the same date.
+
+11.4 "عرض القيد" on the documents (PI, PR, SI, SR, ST, SC - Weeks 2 / 3)
+  GET /journal-entries?sourceType=<type>&sourceCode=<code>, then GET /:id.
+  Done when: SI-2026-000003 shows JE-2026-000014 with its 5 lines (W4-17).
+
+11.5 Receipt / payment vouchers (سندات القبض والصرف) - ONE component, two routes
+  Screens: list (paginated, filters), form (6.3 / W4-7: date, branch, cash
+  box with the branch default, party switch + the party, amount, reference,
+  notes), details (status buttons, "عرض القيد").
+  Endpoints: GET/POST /receipt-vouchers, GET/PATCH/DELETE /receipt-vouchers/:id,
+  POST /receipt-vouchers/:id/post, POST /receipt-vouchers/:id/cancel
+  (+ the same 7 on /payment-vouchers).
+  Body: voucherDate, branchId, cashAccountId, partyType, customerId | supplierId |
+  accountId (only the chosen one), amount, reference?, notes?.
+  Done when: RV-2026-000001 300 from الشفاء posts with JE-2026-000011 and her
+  balance drops to 79.76; PV-2026-000001 1,039 to النيل -> balance 0.00;
+  PV-2026-000002 250 on 5201 with notes "كهرباء".
+
+11.6 Statements (كشف حساب عميل / مورد / حساب)
+  Screens: one statement component: header (party / account, opening
+  balance), table (W4-19 columns, SourceLink, EntryLink), footer (totals,
+  closing balance), filters من تاريخ / إلى تاريخ (+ الفرع for an account).
+  Buttons: "كشف حساب" on the customer, supplier and account screens.
+  Endpoints: GET /customer/:id/statement, GET /supplier/:id/statement,
+  GET /accounts/:id/ledger.
+  Done when: الشفاء shows the 5 lines of W4-19 ending at 859.52, النيل the 5
+  lines of W4-20 ending at 0.00, acc-1101 the 6 lines of W4-21 ending at 8911.00.
+
+11.7 Trial balance (ميزان المراجعة)
+  Screen: a table (W4-22 columns + totals row + "متوازن" badge), filters إلى
+  تاريخ (dateTo) and "إظهار الحسابات بدون حركة" (includeZero).
+  Done when: 13 rows and 12,730.52 = 12,730.52, balanced.
+
+11.8 Integrity check (فحص السلامة)
+  Screen: 5 rows green / red with their Arabic names (ENTRIES_BALANCED كل
+  القيود متوازنة, LEDGER_BALANCED الدفتر كله متوازن, DOCUMENTS_HAVE_ENTRIES
+  كل مستند له قيده, PARTY_LINES سطور العملاء والموردين والمخزون كاملة,
+  INVENTORY_VALUE المخزون = قيمة المخازن) and their details.
+  Done when: W4-24 shows all green and the INVENTORY_VALUE table per warehouse.
+
+11.9 Balances and the credit limit on the old screens
+  Customer / supplier list and details: show "balance"; the sales-invoice
+  screen: warn before posting when balance + remainingAmount > creditLimit
+  (creditLimit > 0), and show CREDIT_LIMIT_EXCEEDED near the customer.
+  Done when: W4-15 shows the message with the numbers and W4-17 posts.
+
+
+=====================================================================
+12. BREAKING CHANGES FROM WEEK 1 / WEEK 2 / WEEK 3 (short)
+=====================================================================
+  - Post / cancel of PI, PR, SI, SR, ST, SC and product-inventory POST /
+    PATCH / DELETE now also write journal entries: same requests, same
+    responses (PART 0 entries 0.2 / 0.3).
+  - PATCH /customer|supplier/:id: a DIFFERENT openingBalance -> 400 field
+    "openingBalance" once the party has a posted document or voucher (0.3,
+    0.4, 0.5); POST with openingBalance != 0 writes its entry.
+  - DELETE /customer/:id: also refused while a voucher uses the customer or
+    its balance != 0 (0.4, 0.7). DELETE /supplier/:id: refused while a
+    purchase invoice / purchase return / voucher uses it or its balance != 0
+    (0.5, 0.8).
+  - GET /customer, /customer/:id, /supplier, /supplier/:id: new key "balance" (0.7, 0.8).
+  - POST /sales-invoices/:id/post: CREDIT_LIMIT_EXCEEDED (0.6).
+  - PATCH /branch/:id: new optional "cashAccountId"; GET /branch returns it (0.1).
+  - POST /purchase-invoices/:id/post: a supplierInvoiceNumber already POSTED
+    for the same supplier -> 400 field "supplierInvoiceNumber" (0.9).
+  - DELETE /products/:id: refused while the product has stock; its units are
+    deleted with it (0.10).
+  - Purchase / sales returns linked to an invoice: returnDate before the
+    invoice's date -> 400 field "returnDate" on save and post (0.11).
+  - Nothing else in Weeks 1 - 3 changed.
+The exact BEFORE / AFTER of each one is in doc/FRONTEND_WEEK4_READ_FIRST.txt, PART 0.

@@ -132,11 +132,14 @@ sourceType labels (JournalSource)
   RV = سند قبض               PV = سند صرف               MANUAL = قيد يدوي
   OPENING_STOCK = رصيد افتتاحي لصنف                     STOCK_ADJUSTMENT = تسوية مخزن يدوي
   CUSTOMER_OPENING = رصيد افتتاحي لعميل                 SUPPLIER_OPENING = رصيد افتتاحي لمورد
-  (Since Task 5: MANUAL, PI, PR, SI, SR, ST, SC, OPENING_STOCK,
-  STOCK_ADJUSTMENT, CUSTOMER_OPENING, SUPPLIER_OPENING; RV / PV come with Task 7.)
+  (All 13 values are written: MANUAL by this API, the others automatically
+  by the documents, product-inventory, customers / suppliers and vouchers.)
 
 Journal entry object (create / update / get one / post / cancel) - real CANCELLED example
 -----------------------------------------------------------------------------------------
+(Taken from a database with no entry yet, so the numbers are JE-2026-000001 /
+000003; in requests.http "WEEK 4 - MORE EXAMPLES" part 2, after the big
+tests, the same entry is JE-2026-000023 and its reversal JE-2026-000025.)
 {
   "id": "cmx2745fn00312frzmypo7d03",
   "code": "JE-2026-000001",
@@ -364,4 +367,7 @@ Suggested Arabic messages
   BAD_REQUEST + isReversal                 لا يمكن إلغاء قيد عكسي
   NOT_FOUND                                القيد غير موجود
 
-Samples: requests.http, section "WEEK 4 - SAMPLES (task 3)".
+Samples: requests.http "WEEK 4 - THE BIG TEST" W4-4 ... W4-6 (the capital
+JE-2026-000010, the unbalanced entry) and "WEEK 4 - MORE EXAMPLES" part 2
+(every error, edit / delete a DRAFT, cancel = reversal). The whole story:
+doc/week4/week4flow.txt.

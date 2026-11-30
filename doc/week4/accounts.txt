@@ -297,4 +297,6 @@ Suggested Arabic messages
   DOES_NOT_EXIST + cashAccountId                 الحساب غير موجود أو محذوف
   NOT_FOUND                                      الحساب غير موجود
 
-Samples: requests.http, section "WEEK 4 - SAMPLES (task 2)".
+Samples: requests.http "WEEK 4 - THE BIG TEST" W4-1 (the tree) and "WEEK 4 -
+MORE EXAMPLES" part 1 (add / rename / delete accounts, the branch's cash
+box). The whole story: doc/week4/week4flow.txt.

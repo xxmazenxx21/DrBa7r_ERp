@@ -222,13 +222,15 @@ messages "Payment voucher ...").
    Not POSTED -> 409 INVALID_STATUS
    "This voucher is CANCELLED: only a POSTED voucher can be cancelled".
 
-The story's numbers (requests.http "WEEK 4 - SAMPLES (task 7)", run right
-after W2-0 ... W3-22 on an empty database; the next entry is JE-2026-000010)
+The story's numbers (requests.http "WEEK 4 - THE BIG TEST" W4-7 ... W4-12, run
+right after W2-0 ... W3-22 + the capital JE-2026-000010 on an empty database)
 -----------------------------------------------------------------------------
-  RV-2026-000001  300 from صيدلية الشفاء  -> JE-2026-000010: 1101 Dr 300 / 1103 Cr 300 (الشفاء)
-  PV-2026-000001  1,039 to النيل          -> JE-2026-000011: 2101 Dr 1,039 (النيل) / 1101 Cr 1,039
-  PV-2026-000002  250 on 5201 (كهرباء)    -> JE-2026-000012: 5201 Dr 250 / 1101 Cr 250
-  With the three posted: الشفاء 79.76, النيل 0, cash 1101 -1,089.
-  The samples then cancel them (reversals JE-2026-000017 ... 000019, same
-  date 2026-11-30), so the balances are back to الشفاء 379.76, النيل 1,039,
-  cash -100; SUM(debit) - SUM(credit) = 0.
+  RV-2026-000001  300 from صيدلية الشفاء  -> JE-2026-000011: 1101 Dr 300 / 1103 Cr 300 (الشفاء)
+  PV-2026-000001  1,039 to النيل          -> JE-2026-000012: 2101 Dr 1,039 (النيل) / 1101 Cr 1,039
+  PV-2026-000002  250 on 5201 (كهرباء)    -> JE-2026-000013: 5201 Dr 250 / 1101 Cr 250
+  After them: الشفاء 79.76, النيل 0.00, cash 1101 8,911.00 (10,000 capital
+  - 500 + 400 + 300 - 1,039 - 250); SUM(debit) - SUM(credit) = 0.
+  "WEEK 4 - MORE EXAMPLES" part 5 shows the rest (edit a DRAFT, the wrong
+  type -> 404, every error, delete a DRAFT, the opening-balance lock, cancel
+  = reversal with the same date) and cancels everything it posts. The whole
+  story: doc/week4/week4flow.txt.
