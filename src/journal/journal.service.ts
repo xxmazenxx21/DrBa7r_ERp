@@ -741,16 +741,21 @@ export class JournalService {
    * value = m2(newQty x newCost - oldQty x oldCost) from result.previous and
    * result.balance (rule 7's exception: a cost-only change has a value).
    * No movement (nothing changed) or value 0 -> no entry, null.
-   * sourceId = the movement id; entryDate = today in Cairo.
+   * sourceId = the movement id; entryDate = today in Cairo (`date`: the
+   * backfill of Task 6 passes the old movement's day instead, and builds
+   * previous / balance from the stock movements: balanceAfter x avgCostAfter).
    * NOT for a stock count: its movements belong to the SC document, which has
    * its own entry (recordDocument 'SC') -> a movement with a sourceType is
    * skipped here.
    */
   async recordStockAdjustment(
     tx: Tx,
-    result: StockResult,
+    result: Pick<StockResult, 'movement' | 'previous'> & {
+      balance: { quantity: Prisma.Decimal; costPrice: Prisma.Decimal };
+    },
     type: 'OPENING' | 'ADJUSTMENT',
     userId: string,
+    date: Date = cairoDate(),
   ): Promise<JournalEntry | null> {
     const { movement, previous, balance } = result;
     if (!movement || !previous || movement.sourceType) return null;
@@ -771,7 +776,7 @@ export class JournalService {
       buildStockAdjustmentEntry({
         type,
         movementId: movement.id,
-        date: cairoDate(),
+        date,
         value,
         warehouse,
         product,

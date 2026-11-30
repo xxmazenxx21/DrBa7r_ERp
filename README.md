@@ -36,7 +36,8 @@ The first run takes a few minutes (it downloads images and installs packages). T
 2. builds and starts the API (service `api`)
 3. creates or updates all database tables (migrations run automatically on every start)
 4. creates the first admin user, **only if the database has no users yet**
-5. serves the API on **http://localhost:3000**
+5. writes the missing journal entries of old documents (the retroactive backfill; once done it creates nothing)
+6. serves the API on **http://localhost:3000**
 
 Check that it's running:
 
@@ -212,3 +213,5 @@ npm run start:dev         # http://localhost:3000, auto-reload
 ```
 
 Running without Docker doesn't create the admin user automatically. Run `node scripts/seed-admin.js` once, after the migrations.
+
+Retroactive journal entries (Week 4 Task 6): `npm run build && npm run backfill:journal` writes the entries that old documents, stock movements and opening balances are missing (Docker runs it on every start; running it again creates nothing). Details: `doc/week4/00-overview.txt` "The retroactive entries (backfill)".

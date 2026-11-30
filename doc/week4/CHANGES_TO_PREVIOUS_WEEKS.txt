@@ -20,7 +20,7 @@ One section per task. Each entry says:
 
 Every Week 4 task updates this file in the same commit.
 
-Last update: Week 4 Task 5 (commit "week4 task 5: automatic entries - transfers, counts, adjustments, opening balances").
+Last update: Week 4 Task 6 (commit "week4 task 6: retroactive journal entries (backfill)").
 
 
 =====================================================================
@@ -413,3 +413,58 @@ recordPartyOpening, replacePartyOpening), doc/week4/00-overview.txt (new
 section "The entries of the stock and of the opening balances", Task 4's story
 numbers), FRONTEND PART 0 entry 0.3 + PART 5, requests.http "WEEK 4 - SAMPLES
 (task 5)" (new, at the end).
+
+
+=====================================================================
+Task 6 - retroactive journal entries (backfill)  (commit "week4 task 6: retroactive journal entries (backfill)")
+=====================================================================
+
+6.1 File / module : Dockerfile (CMD)
+    Week           : Week 1 (the Docker setup)
+    Change         : BEFORE: migrate deploy -> seed-admin -> the API.
+                     AFTER:  migrate deploy -> seed-admin ->
+                     node dist/src/scripts/backfill-journal.js -> the API.
+    Why            : the Week 2 / Week 3 data (and the client's) get their
+                     missing journal entries on the next start; once done the
+                     step creates nothing ("0 created, N skipped"). A source
+                     that fails is logged and the API still starts.
+    Frontend       : no (nothing changes on screens; the old documents' entries
+                     now show in GET /journal-entries).
+
+6.2 File / module : package.json
+    Week           : Week 1 (project setup)
+    Change         : new npm script "backfill:journal"
+                     (node dist/src/scripts/backfill-journal.js).
+    Why            : run the backfill by hand.
+    Frontend       : no.
+
+6.3 File / module : README.md
+    Week           : Week 1 (run instructions)
+    Change         : "This one command" list: new step 5 (the missing journal
+                     entries of old documents); "Run without Docker": one
+                     paragraph on npm run backfill:journal.
+    Why            : the start order changed.
+    Frontend       : no.
+
+6.4 File / module : CLAUDE.md
+    Week           : all weeks (project file)
+    Change         : Run: the container start order now has the backfill;
+                     Feature modules: journal (JournalBackfillService);
+                     Journal convention: recordStockAdjustment takes an
+                     optional date; Week 4 progress: Task 6 done;
+                     Postponed "Later weeks": "sales journal entries
+                     (retroactive for the Week 2 / Week 3 documents)" removed
+                     (done in Tasks 4 + 6).
+    Why            : keep CLAUDE.md true.
+    Frontend       : no.
+
+Not changed by Task 6: no Prisma model or migration, no route, no DTO, no
+response shape, no document or stock code. The Week 2 / Week 3 big tests are
+untouched and still green on an empty database (W3-21: Maadi 145 @ 10.6818;
+W3-22: Nasr City 24), with the same 9 live entries as after Task 5.
+Not logged here (Week 4 things): src/journal/journal-backfill.service.ts and
+src/scripts/backfill-journal.ts (new), JournalModule (provides / exports
+JournalBackfillService), JournalService.recordStockAdjustment (optional `date`
+parameter, the default is still today in Cairo; result.balance only needs
+quantity + costPrice), doc/week4/00-overview.txt (new section "The
+retroactive entries (backfill)"), the FRONTEND file's "Last update" line.

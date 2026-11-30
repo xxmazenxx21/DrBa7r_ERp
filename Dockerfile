@@ -31,5 +31,7 @@ COPY --from=builder /app/scripts ./scripts
 
 EXPOSE 3000
 
-# Apply migrations -> seed first admin (only if no users) -> start the API
-CMD ["sh", "-c", "npx prisma migrate deploy && node scripts/seed-admin.js && node dist/src/main.js"]
+# Apply migrations -> seed first admin (only if no users) -> write the missing
+# journal entries of old documents (Week 4 Task 6; creates nothing once done)
+# -> start the API
+CMD ["sh", "-c", "npx prisma migrate deploy && node scripts/seed-admin.js && node dist/src/scripts/backfill-journal.js && node dist/src/main.js"]

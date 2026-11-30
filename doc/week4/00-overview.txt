@@ -124,7 +124,9 @@ Modules (task number = the order they are built in)
   entry of every purchase / sales invoice and return: see the next section)
   and Task 5 (the entries of stock transfers, stock counts, product-inventory
   and the customer / supplier opening balances + the openingBalance lock: see
-  "The entries of the stock and of the opening balances").
+  "The entries of the stock and of the opening balances") and Task 6 (the
+  retroactive entries of everything done before the accounting: see "The
+  retroactive entries (backfill)").
 
 
 The journal entry of every document (القيد) - Task 4
@@ -232,7 +234,8 @@ the document entries are numbered as below):
   SELECT SUM(debit) - SUM(credit) FROM "JournalLine" = 0.
 
 Documents posted BEFORE Task 4 have no entry: cancelling one reverses nothing
-(the retroactive backfill of Task 6 writes their entries).
+(the retroactive backfill of Task 6 writes their entries: see "The
+retroactive entries (backfill)" below).
 
 
 The entries of the stock and of the opening balances - Task 5
@@ -307,6 +310,66 @@ The story's numbers (empty database, after W2-0 ... W3-22):
   A new customer with openingBalance 500 -> 1103 Dr 500 / 3102 Cr 500; PATCH
   to 300 -> that entry CANCELLED + its reversal + a new entry of 300.
   PATCH Al-Shifa openingBalance -> 400 (it has SI-2026-000001 POSTED).
+
+
+The retroactive entries (backfill) - Task 6
+-------------------------------------------
+A database that already had documents before the accounting (the Week 2 /
+Week 3 data, the client's data) has documents, stock movements and opening
+balances with NO entry. The backfill writes ONLY the missing entries, with the
+SAME JournalService functions as posting (recordDocument, reverseDocument,
+recordStockAdjustment, recordPartyOpening), so an old document gets exactly
+the entry it would get if it were posted today. It never changes a document
+or the stock; it only writes journal entries. No API, nothing for the
+frontend to call.
+
+When it runs:
+  - on EVERY container start (Dockerfile): prisma migrate deploy -> the admin
+    seed -> node dist/src/scripts/backfill-journal.js -> the API. Once
+    everything has its entry it creates nothing ("0 created, N skipped").
+  - by hand: npm run build, then npm run backfill:journal (reads DATABASE_URL).
+  It prints a summary: journal backfill { created, skipped, failed }.
+
+What it goes over (code: src/journal/journal-backfill.service.ts):
+  1  every active customer / supplier with openingBalance != 0 that has no
+     CUSTOMER_OPENING / SUPPLIER_OPENING entry at all -> its opening entry,
+     dated its creation day (Cairo).
+  2  every OPENING / ADJUSTMENT stock movement with no sourceType (= made by
+     product-inventory) -> its OPENING_STOCK / STOCK_ADJUSTMENT entry, dated
+     the movement's day (movementDate in Cairo). old value = balanceAfter x
+     avgCostAfter of the PREVIOUS movement of the same product + warehouse
+     (item-card order; none -> 0), new value = the same for the movement
+     itself (the same value m2(new - old) as at the time of the change).
+  3  every active POSTED / CANCELLED PI, PR, SI, SR, ST, SC -> recordDocument
+     (dated the document date).
+  4  every CANCELLED one of them -> reverseDocument (CANCELLED + the reversing
+     entry, same date), always after its original.
+  Order: all of them in ONE timeline by entry date, then by the time it
+  happened (posting / cancel / movement / creation), so the JE numbers follow
+  the dates. createdBy of an entry = the document's postedBy (a reversal: its
+  cancelledBy), the movement's createdBy, or the oldest active SUPERADMIN for
+  opening balances.
+  ONE transaction per source: a source that fails (e.g. a branch cash box
+  that is no longer a usable account) is logged with its type and code
+  ("PI PI-2026-000001 failed: <message> | <code> | <field>"), nothing of it is
+  saved, and the run goes on. Fix the cause and run it again: it does only
+  what is still missing. The exit code is 0 even with failures (the API still
+  starts); only a crash (e.g. no database) stops the start.
+  Run twice = nothing new: documents and movements are found by sourceKey, a
+  party with ANY opening entry is skipped. A source with nothing to record
+  (all amounts 0, no stock difference) is counted as skipped.
+
+The story's numbers (W2-0 ... W3-22 on an empty database, then ALL
+JournalLine / JournalEntry rows and the JE row of DocumentSequence deleted,
+then npm run backfill:journal): created 9, failed 0. 9 entries (1 reversal):
+  JE-2026-000001 PI 2,039 · 000002 PR 307.80 CANCELLED · 000003 its reversal
+  · 000004 SI 2,015.61 · 000005 SR 323.12 · 000006 ST 256.36 · 000007 SC
+  10.68 · 000008 OPENING_STOCK 1,000 · 000009 STOCK_ADJUSTMENT 21.36 (the
+  movements are dated the day they were made, so on a same-day run they come
+  last). The lines are the same as the ones written at posting time; only the
+  JE numbers are in date order. SUM(debit) - SUM(credit) = 0, Al-Shifa
+  379.76, Al-Nil 1,039, cash 1101 -100.00, the debit balances add up to
+  3,089.76. Run again: created 0, skipped 9.
 
 
 New enum values

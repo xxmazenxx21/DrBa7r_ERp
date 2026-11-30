@@ -4,11 +4,14 @@ FRONTEND - READ THIS FIRST (Week 4 backend changes: accounting / الحسابا�
 >>> This file is updated with every Week 4 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 4 Task 5 (stock transfers, stock counts, product-inventory
+Last update: Week 4 Task 6 (old documents now have entries; nothing changes
+on screens: the server writes the missing journal entries of the Week 2 /
+Week 3 data when it starts, and they show in GET /journal-entries like any
+other automatic entry).
+Previous: Task 5 (stock transfers, stock counts, product-inventory
 POST / PATCH / DELETE and the customer / supplier opening balance now write
 journal entries too; NEW: a customer's / supplier's openingBalance can't
-change after it has posted documents -> PART 0 entry 0.3).
-Previous: Task 4 (every purchase / sales invoice and return writes its
+change after it has posted documents -> PART 0 entry 0.3), Task 4 (every purchase / sales invoice and return writes its
 journal entry when posted, and reverses it when cancelled), Task 3 (journal entries: the manual entry screen, the list of all
 entries, UNBALANCED_ENTRY; accounts: isCash can't change on a system
 account), Task 2 (the accounts screen + the branch's cash box), Task 1 (the
