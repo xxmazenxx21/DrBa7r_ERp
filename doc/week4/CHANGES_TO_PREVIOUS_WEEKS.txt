@@ -20,7 +20,7 @@ One section per task. Each entry says:
 
 Every Week 4 task updates this file in the same commit.
 
-Last update: Week 4 Task 7 (commit "week4 task 7: receipt and payment vouchers").
+Last update: Week 4 Task 8 (commit "week4 task 8: statements, trial balance, integrity check, credit limit").
 
 
 =====================================================================
@@ -540,3 +540,78 @@ other), the backfill (vouchers), doc/week4/vouchers.txt,
 doc/week4/00-overview.txt, FRONTEND PART 7, requests.http "WEEK 4 - SAMPLES
 (task 7)" (new, at the end). prisma format only re-aligned the columns of
 prisma/models/account.prisma (no change).
+
+
+=====================================================================
+Task 8 - statements, trial balance, integrity check, credit limit  (commit "week4 task 8: statements, trial balance, integrity check, credit limit")
+=====================================================================
+
+8.1 File / module : src/sales-invoices/sales-invoices.service.ts (POST /sales-invoices/:id/post)
+    Week           : Week 3 (sales invoices)
+    Change         : BEFORE: creditLimit never checked (Week 3 decision 6).
+                     AFTER:  after the DRAFT -> POSTED claim, when
+                     remainingAmount > 0 and creditLimit > 0: the Customer
+                     row is locked (FOR NO KEY UPDATE) and balance +
+                     m2(remainingAmount x rate) > creditLimit -> 400
+                     CREDIT_LIMIT_EXCEEDED field customerId "Credit limit
+                     exceeded: balance 79.76 + this invoice 974.70 = 1054.46 >
+                     limit 1000.00"; everything rolls back (still DRAFT).
+    Why            : decision 10.
+    Frontend       : yes, see PART 0 entry 0.6.
+
+8.2 File / module : src/customer/customer.service.ts + controller
+    Week           : Week 1 (customer)
+    Change         : - GET /customer and GET /customer/:id: new key "balance"
+                       (string, 2 decimals; one groupBy for the list).
+                     - new route GET /customer/:id/statement (Week 4 feature).
+                     - DELETE: also 400 BAD_REQUEST field id "Customer balance
+                       is X: settle it before deleting" while balance != 0.
+    Why            : Task 8.
+    Frontend       : yes, see PART 0 entry 0.7.
+
+8.3 File / module : src/supplier/supplier.service.ts + controller
+    Week           : Week 1 (supplier)
+    Change         : - GET /supplier and GET /supplier/:id: new key "balance".
+                     - new route GET /supplier/:id/statement.
+                     - DELETE: BEFORE only a voucher blocked it (Task 7).
+                       AFTER 400 while a not-deleted purchase invoice /
+                       purchase return / voucher uses it ("Supplier is used by
+                       N purchase invoice(s) ...", field null) or its balance
+                       != 0 (field id).
+    Why            : Task 8 (the supplier had no delete check at all).
+    Frontend       : yes, see PART 0 entry 0.8.
+
+8.4 File / module : doc/week1/customer.txt, doc/week1/supplier.txt,
+                     doc/week3/sales-invoices.txt
+    Week           : Week 1 / Week 3 (docs)
+    Change         : "balance" on Get All / Get By ID; the new delete errors;
+                     sales invoices: "creditLimit is NOT checked until Week
+                     4" -> the credit-limit rule in 6) Post + its 400 + the
+                     Arabic message.
+    Why            : 8.1 - 8.3.
+    Frontend       : see PART 0 entries 0.6 - 0.8.
+
+8.5 File / module : CLAUDE.md
+    Week           : all weeks (project file)
+    Change         : modules (customer / supplier / accounts: the new routes,
+                     balance, delete rules), sales invoices (creditLimit is
+                     checked), Week 3 decision 6 wording, Journal "Balances"
+                     convention, requests.http layout + "WEEK 4 - SAMPLES (task
+                     8)", Week 4 progress: Task 8 done; Postponed: "Week 4:
+                     customer balance + customer statement + creditLimit check
+                     + receipt vouchers" removed (done in Tasks 7 + 8).
+    Why            : keep CLAUDE.md true.
+    Frontend       : no.
+
+Not changed by Task 8: no Prisma model or migration, no other route, DTO or
+response. The Week 2 / Week 3 big tests are untouched and still green on an
+empty database (W3-21: Maadi 145 @ 10.6818; W3-22: Nasr City 24); no
+invoice of the big tests has a creditLimit, so none is checked.
+Not logged here (Week 4 things): src/journal/balances.ts (new),
+src/accounts/account-reports.service.ts + ledger / trial-balance DTOs (new),
+src/utils/dto/statement-query.dto.ts (new), GET /accounts balance + the 3
+new /accounts routes, AccountsModule imports JournalModule,
+JournalService.buildDocumentEntry + hasAmounts (recordDocument unchanged in
+behavior), doc/week4/statements.txt (new), doc/week4/accounts.txt,
+doc/week4/00-overview.txt, FRONTEND PART 7 "بعد الترحيل" + PART 8,
+requests.http "WEEK 4 - SAMPLES (task 8)" (new, at the end).

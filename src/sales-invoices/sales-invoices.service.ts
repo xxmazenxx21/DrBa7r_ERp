@@ -16,6 +16,7 @@ import { NumberingService } from '../numbering/numbering.service';
 import { ProductUnitsService } from '../product-units/product-units.service';
 import { StockService } from '../stock/stock.service';
 import { JournalService } from '../journal/journal.service';
+import { customerBalance } from '../journal/balances';
 import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists, doesNotExist } from '../utils/exists/assert-exists';
@@ -598,7 +599,10 @@ export class SalesInvoicesService {
    * All in ONE transaction:
    * 1. DRAFT -> POSTED with a conditional update. 0 rows changed = it wasn't
    *    DRAFT -> 404 / 409 INVALID_STATUS (pressing twice can't post twice).
-   * 2. Re-check that the warehouse and the products still exist.
+   * 2. The credit limit (Week 4 Task 8, decision 10): see assertCreditLimit.
+   *    Over the limit -> 400 CREDIT_LIMIT_EXCEEDED and everything rolls back
+   *    (the invoice stays DRAFT).
+   *    Re-check that the warehouse and the products still exist.
    * 3. Lines sorted by productId (same lock order everywhere = no deadlock).
    *    SERVICE lines: nothing (no stock, cost 0).
    * 4. Each STOCK line: StockService.stockOut (SALE movement) at the CURRENT
@@ -633,6 +637,7 @@ export class SalesInvoicesService {
           lines: { include: { product: true }, orderBy: { id: 'asc' } },
         },
       });
+      await this.assertCreditLimit(tx, invoice);
       await assertExists(tx.inventory, 'warehouseId', invoice.warehouseId);
 
       const ordered = invoice.lines
@@ -672,6 +677,56 @@ export class SalesInvoicesService {
       await this.journal.recordDocument(tx, 'SI', id, userId);
     });
     return ok('Sales invoice posted successfully', await this.getDetail(id));
+  }
+
+  /**
+   * The credit limit (الحد الائتماني, Week 4 Task 8, decision 10), inside
+   * post() after the DRAFT -> POSTED claim and before the stock. Only when
+   * the invoice leaves something to pay (remainingAmount > 0) and the
+   * customer has a limit (creditLimit > 0; 0 = no limit):
+   *  - lock the customer row (FOR NO KEY UPDATE) until the transaction ends,
+   *    so two invoices of the same customer can't both pass on the same
+   *    balance (the second waits and then sees the first one's entry);
+   *  - balance (balances.ts, counted lines) + m2(remainingAmount x rate) >
+   *    creditLimit -> 400 CREDIT_LIMIT_EXCEEDED field customerId
+   *    "Credit limit exceeded: balance 79.76 + this invoice 974.70 =
+   *    1054.46 > limit 1000.00".
+   * Posted invoices are never checked again (e.g. when the limit is lowered).
+   */
+  private async assertCreditLimit(
+    tx: Tx,
+    invoice: {
+      customerId: string;
+      remainingAmount: Prisma.Decimal;
+      exchangeRate: Prisma.Decimal;
+    },
+  ) {
+    if (!invoice.remainingAmount.gt(0)) return;
+    const before = await tx.customer.findUniqueOrThrow({
+      where: { id: invoice.customerId },
+      select: { creditLimit: true },
+    });
+    if (!before.creditLimit.gt(0)) return;
+    await tx.$executeRaw`SELECT 1 FROM "Customer" WHERE "id" = ${invoice.customerId} FOR NO KEY UPDATE`;
+    // read again under the lock (a PATCH of the customer takes the same lock)
+    const { creditLimit } = await tx.customer.findUniqueOrThrow({
+      where: { id: invoice.customerId },
+      select: { creditLimit: true },
+    });
+    if (!creditLimit.gt(0)) return;
+    const balance = await customerBalance(tx, invoice.customerId);
+    const amount = m2(invoice.remainingAmount.mul(invoice.exchangeRate));
+    const total = balance.plus(amount);
+    if (total.gt(creditLimit)) {
+      throw new BadRequestException(
+        errorBody(
+          400,
+          `Credit limit exceeded: balance ${balance.toFixed(2)} + this invoice ${amount.toFixed(2)} = ${total.toFixed(2)} > limit ${creditLimit.toFixed(2)}`,
+          ErrorCode.CREDIT_LIMIT_EXCEEDED,
+          'customerId',
+        ),
+      );
+    }
   }
 
   /**

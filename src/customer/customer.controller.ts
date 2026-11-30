@@ -6,11 +6,13 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
 } from '@nestjs/common';
 import { CustomerService } from './customer.service';
 import { CreateCustomerDto } from './dto/create-customer.dto';
 import { UpdateCustomerDto } from './dto/update-customer.dto';
 import { Roles } from '../decorators/roles.decorator';
+import { StatementQueryDto } from '../utils/dto/statement-query.dto';
 import { Role } from '../utils/enum/enum';
 import { CurrentUser } from '../decorators/current-user.decorator';
 
@@ -31,6 +33,13 @@ export class CustomerController {
   @Roles(Role.SUPERADMIN)
   findAll() {
     return this.customerService.findAll();
+  }
+
+  // كشف حساب (Week 4 Task 8)
+  @Get(':id/statement')
+  @Roles(Role.SUPERADMIN)
+  statement(@Param('id') id: string, @Query() query: StatementQueryDto) {
+    return this.customerService.statement(id, query);
   }
 
   @Get(':id')

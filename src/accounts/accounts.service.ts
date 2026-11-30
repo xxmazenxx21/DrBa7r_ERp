@@ -13,6 +13,7 @@ import {
   SystemAccount,
 } from '../utils/accounting/system-accounts';
 import { buildTree } from './account-tree';
+import { accountBalances, money } from '../journal/balances';
 import { CreateAccountDto } from './dto/create-account.dto';
 import { UpdateAccountDto } from './dto/update-account.dto';
 import { AccountQueryDto } from './dto/account-query.dto';
@@ -48,13 +49,42 @@ export class AccountsService {
     });
   }
 
+  /**
+   * The balance of every active account (Week 4 Task 8, balances.ts): ONE
+   * groupBy of the counted lines per account, then the leaves are added up
+   * the tree (a group = the sum of its leaf descendants), in memory over the
+   * accounts (not the lines).
+   */
+  private async balances() {
+    const accounts = await this.prisma.account.findMany({
+      where: { deletedAt: null },
+      select: { id: true, parentId: true, type: true },
+    });
+    return accountBalances(this.prisma, accounts);
+  }
+
+  /** Adds `balance` ("1805.23", by the account's type) to an account row. */
+  private withBalance<T extends { id: string }>(
+    row: T,
+    balances: Map<string, Prisma.Decimal>,
+  ) {
+    return {
+      ...row,
+      balance: money(balances.get(row.id) ?? new Prisma.Decimal(0)),
+    };
+  }
+
   /** GET /accounts: the 5 roots, each with its children (nested), by code. */
   async findTree() {
     const rows = await this.prisma.account.findMany({
       where: { deletedAt: null },
       orderBy: { code: 'asc' },
     });
-    return ok('Chart of accounts returned successfully', buildTree(rows));
+    const balances = await this.balances();
+    return ok(
+      'Chart of accounts returned successfully',
+      buildTree(rows.map((r) => this.withBalance(r, balances))),
+    );
   }
 
   /** GET /accounts?flat=true: a flat list for a dropdown, by code. */
@@ -74,7 +104,11 @@ export class AccountsService {
       where,
       orderBy: { code: 'asc' },
     });
-    return ok('All accounts returned successfully', accounts);
+    const balances = await this.balances();
+    return ok(
+      'All accounts returned successfully',
+      accounts.map((a) => this.withBalance(a, balances)),
+    );
   }
 
   /** GET /accounts/cash: the leaf accounts with isCash (the vouchers' list). */
@@ -98,7 +132,10 @@ export class AccountsService {
     if (!account) {
       throw new NotFoundException(`Account with id ${id} not found`);
     }
-    return ok('Account returned successfully', account);
+    return ok(
+      'Account returned successfully',
+      this.withBalance(account, await this.balances()),
+    );
   }
 
   async create(dto: CreateAccountDto) {

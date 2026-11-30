@@ -1,0 +1,252 @@
+Statements, Balances, Trial Balance, Integrity (كشوف الحساب - الأرصدة - ميزان المراجعة - فحص السلامة)
+=======================================================================================================
+Week 4 Task 8.
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+Authentication & access
+-----------------------
+All endpoints require:  Authorization: Bearer <access_token>   (see doc/week1/auth.txt)
+Only SUPERADMIN can call them:
+  - no / invalid token  -> 401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
+  - other roles         -> 403 { "statusCode": 403, "message": "You do not have the required roles to access this resource", "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+
+Response shape: every success is { "message": "...", "data": ... }
+Every error has { statusCode, message, error, code, field } (see doc/week1/00-overview.txt)
+Unknown fields in the query -> 400 "property <name> should not exist"
+Every amount of THESE answers (balance, debit, credit, totals) is a string
+with 2 decimals: "859.52", "0.00", "-100.00", "8911.00". (The record's own
+Decimal fields keep their usual form: "creditLimit": "1000".)
+Everything is read only.
+
+What is it?
+-----------
+The answers to the accountant's questions: how much does a customer owe us
+(balance + statement), how much is in the cash box (ledger of 1101), the
+trial balance, and a self-check that the books are right (integrity). Plus
+the credit limit on posting a sales invoice (PART 0 of the FRONTEND file).
+
+The balance (ONE definition, src/journal/balances.ts)
+------------------------------------------------------
+Counted lines = the lines of every entry that is NOT DRAFT and NOT deleted
+(POSTED, and CANCELLED + its reversal, which cancel each other out). A manual
+DRAFT entry counts nowhere.
+  customer balance  = SUM(debit - credit) of its lines on 1103 العملاء     (+ = he owes us,  - = we owe him)
+  supplier balance  = SUM(credit - debit) of its lines on 2101 الموردين   (+ = we owe him,  - = he owes us)
+  account balance   = SUM(debit - credit) for ASSET / EXPENSE accounts
+                    = SUM(credit - debit) for LIABILITY / EQUITY / REVENUE
+                    a group account = the sum of all its leaf descendants.
+  Note: 4102 مردودات المبيعات is a REVENUE account, so its balance is
+  NEGATIVE (e.g. "-171.00"): it lowers the group 41 / 4.
+The customer's / supplier's opening balance is a journal entry (Task 5), so
+it is part of the balance.
+
+Statement shape (customer, supplier, account ledger)
+----------------------------------------------------
+  openingBalance  the balance of the lines BEFORE dateFrom ("0.00" without dateFrom)
+  lines           the lines from dateFrom to dateTo (both optional, inclusive,
+                  on the entry date), ordered by entry date, then the entry's
+                  creation time, then the line number. Each line:
+                    date        the entry date "2026-11-27T00:00:00.000Z"
+                    entryId / entryCode   the journal entry (JE-2026-000006)
+                    sourceType / sourceId / sourceCode   what made it (SI / the
+                                invoice id / SI-2026-000001; MANUAL: null / null)
+                    description the line's description (else the entry's)
+                    debit / credit
+                    balance     the balance AFTER this line
+                  (ledger only: accountId / accountCode of the line's account,
+                  for a group ledger that mixes several accounts)
+  totalDebit / totalCredit   the sums of the listed lines
+  closingBalance  openingBalance + the listed lines = the last line's balance
+  No pagination: the dates are the filter. dateFrom / dateTo must be dates
+  (else 400 VALIDATION_FAILED).
+
+The examples below are REAL answers: an empty database, the Week 2 + Week 3
+big tests (requests.http W2-0 ... W3-22), then the Week 4 story so far:
+capital 10,000 (manual entry 2026-11-01: 1101 Dr / 3101 Cr, posted), RV
+300 from صيدلية الشفاء, PV 1,039 to النيل, PV 250 on 5201 (كهرباء),
+creditLimit 1000 on الشفاء, a CREDIT invoice of 5 cartons (974.70) refused,
+changed to 4 cartons (779.76) and posted (SI-2026-000003).
+
+1) GET /customer/:id/statement?dateFrom&dateTo    كشف حساب عميل
+   Missing / deleted customer -> 404 "customer not found".
+   Example (صيدلية الشفاء, no dates) -> 200:
+   {
+     "message": "Customer statement returned successfully",
+     "data": {
+       "customer": { "id": "cmx310a4t001k2qmoatll4qgf", "code": "CUS-415180", "name": "صيدلية الشفاء", "creditLimit": "1000" },
+       "openingBalance": "0.00",
+       "lines": [
+         { "date": "2026-11-27T00:00:00.000Z", "entryId": "cmx310an5001t2qmol5x2yu8a", "entryCode": "JE-2026-000006",
+           "sourceType": "SI", "sourceId": "cmx310acz001p2qmop3zy76wa", "sourceCode": "SI-2026-000001",
+           "description": "فاتورة بيع SI-2026-000001", "debit": "974.70", "credit": "0.00", "balance": "974.70" },
+         { "date": "2026-11-27T00:00:00.000Z", "entryId": "cmx310an5001t2qmol5x2yu8a", "entryCode": "JE-2026-000006",
+           "sourceType": "SI", "sourceId": "cmx310acz001p2qmop3zy76wa", "sourceCode": "SI-2026-000001",
+           "description": "مدفوع مع الفاتورة", "debit": "0.00", "credit": "400.00", "balance": "574.70" },
+         { "date": "2026-11-27T00:00:00.000Z", "entryId": "cmx310b35002a2qmoww86u3k6", "entryCode": "JE-2026-000007",
+           "sourceType": "SR", "sourceId": "cmx310avm00252qmoxavlrfjx", "sourceCode": "SR-2026-000001",
+           "description": "مرتجع بيع SR-2026-000001", "debit": "0.00", "credit": "194.94", "balance": "379.76" },
+         { "date": "2026-11-30T00:00:00.000Z", "entryId": "cmx310ccw00362qmox34e81vo", "entryCode": "JE-2026-000011",
+           "sourceType": "RV", "sourceId": "cmx310c9o00342qmog3vtwkom", "sourceCode": "RV-2026-000001",
+           "description": "سند قبض RV-2026-000001 - صيدلية الشفاء", "debit": "0.00", "credit": "300.00", "balance": "79.76" },
+         { "date": "2026-11-30T00:00:00.000Z", "entryId": "cmx310cyb003r2qmozxmsqh5c", "entryCode": "JE-2026-000014",
+           "sourceType": "SI", "sourceId": "cmx310cof003m2qmouqgdjok7", "sourceCode": "SI-2026-000003",
+           "description": "فاتورة بيع SI-2026-000003", "debit": "779.76", "credit": "0.00", "balance": "859.52" }
+       ],
+       "totalDebit": "1754.46",
+       "totalCredit": "894.94",
+       "closingBalance": "859.52"
+     }
+   }
+   With ?dateFrom=2026-11-28: "openingBalance": "379.76" (the 3 lines of
+   2026-11-27), lines = the RV and SI-2026-000003, "closingBalance": "859.52".
+   An invoice paid in part gives TWO lines (the invoice debit and the paid
+   credit), as in SI-2026-000001.
+
+2) GET /supplier/:id/statement?dateFrom&dateTo    كشف حساب مورد
+   The same shape with "supplier": { id, code, name }; balance = what WE owe.
+   Example (النيل) -> "openingBalance": "0.00", 5 lines:
+     PI-2026-000001  credit 1539.00  balance 1539.00   "فاتورة شراء PI-2026-000001"
+     PI-2026-000001  debit   500.00  balance 1039.00   "مدفوع مع الفاتورة"
+     PR-2026-000001  debit   307.80  balance  731.20   (the return, later cancelled)
+     PR-2026-000001  credit  307.80  balance 1039.00   (its reversal)
+     PV-2026-000001  debit  1039.00  balance    0.00   "سند صرف PV-2026-000001 - النيل"
+   "totalDebit": "1846.80", "totalCredit": "1846.80", "closingBalance": "0.00"
+
+3) GET /accounts/:id/ledger?dateFrom&dateTo&branchId    كشف حساب (أي حساب)
+   The same shape + "account": { id, code, name, type, isGroup }. A GROUP
+   account = the lines of ALL its leaf descendants (each line has accountId /
+   accountCode). branchId = only the lines of that branch (the line's
+   branch). Balance by the account's type. Missing / deleted account or
+   branch -> 404 ("Account with id X not found" / "Branch with id X not found").
+   Example (acc-1101 الخزنة الرئيسية) -> "openingBalance": "0.00", 6 lines:
+     2026-11-01 JE-2026-000010 MANUAL  debit 10000.00  balance 10000.00  "إيداع رأس المال في الخزنة"
+     2026-11-24 JE-2026-000002 PI      credit  500.00  balance  9500.00  "مدفوع مع الفاتورة PI-2026-000001"
+     2026-11-27 JE-2026-000006 SI      debit   400.00  balance  9900.00  "مقبوض مع الفاتورة SI-2026-000001"
+     2026-11-30 JE-2026-000011 RV      debit   300.00  balance 10200.00
+     2026-11-30 JE-2026-000012 PV      credit 1039.00  balance  9161.00
+     2026-11-30 JE-2026-000013 PV      credit  250.00  balance  8911.00
+   "totalDebit": "10700.00", "totalCredit": "1789.00", "closingBalance": "8911.00"
+   A line looks like:
+     { "date": "2026-11-01T00:00:00.000Z", "entryId": "cmx310c5a00302qmodxhufm04", "entryCode": "JE-2026-000010",
+       "sourceType": "MANUAL", "sourceId": null, "sourceCode": null, "description": "إيداع رأس المال في الخزنة",
+       "debit": "10000.00", "credit": "0.00", "balance": "10000.00", "accountId": "acc-1101", "accountCode": "1101" }
+   Group example: GET /accounts/acc-11/ledger?dateFrom=2026-11-27&branchId=<Nasr City branch>
+   -> one line, ST-2026-000001 on 1104 (accountCode "1104"), debit 256.36.
+
+4) GET /accounts/trial-balance?dateTo&includeZero    ميزان المراجعة
+   One row per LEAF account that has counted lines up to dateTo (inclusive;
+   none = everything). includeZero=true -> every active leaf, also those with
+   no line (true / false only; else 400 VALIDATION_FAILED).
+     debit / credit       the sums of its lines
+     balanceDebit         debit - credit when positive, else "0.00"
+     balanceCredit        credit - debit when positive, else "0.00"
+   totals of the 4 columns; balanced = debit total = credit total AND
+   balanceDebit total = balanceCredit total. Order: account code.
+   Example (no dates) -> 13 rows:
+     code  name                       debit     credit    balanceDebit  balanceCredit
+     1101  الخزنة الرئيسية             10700.00   1789.00     8911.00         0.00
+     1103  العملاء                      1754.46    894.94      859.52         0.00
+     1104  المخزون                      2990.90   1698.40     1292.50         0.00
+     1105  ضريبة المشتريات (مدخلات)      226.80     37.80      189.00         0.00
+     2101  الموردين                     1846.80   1846.80        0.00         0.00
+     2102  ضريبة المبيعات (مخرجات)        23.94    215.46        0.00       191.52
+     3101  رأس المال                       0.00  10000.00        0.00     10000.00
+     3102  أرصدة افتتاحية                  0.00   1000.00        0.00      1000.00
+     4101  المبيعات                        0.00   1539.00        0.00      1539.00
+     4102  مردودات المبيعات              171.00      0.00      171.00         0.00
+     5101  تكلفة البضاعة المباعة         1153.64    128.18     1025.46         0.00
+     5102  فروق وتسويات المخزون            45.68     13.64       32.04         0.00
+     5201  مصروفات عامة                  250.00      0.00      250.00         0.00
+   {
+     "message": "Trial balance returned successfully",
+     "data": {
+       "dateTo": null,
+       "accounts": [
+         { "accountId": "acc-1101", "code": "1101", "name": "الخزنة الرئيسية", "type": "ASSET",
+           "debit": "10700.00", "credit": "1789.00", "balanceDebit": "8911.00", "balanceCredit": "0.00" },
+         ...
+       ],
+       "totals": { "debit": "19163.22", "credit": "19163.22", "balanceDebit": "12730.52", "balanceCredit": "12730.52" },
+       "balanced": true
+     }
+   }
+
+5) GET /accounts/integrity    فحص السلامة
+   { "ok": <every check ok>, "checks": [ { "name", "ok", "details" } x 5 ] }
+   (when a check lists problems it lists at most 50; the counts are exact)
+     1 ENTRIES_BALANCED        no (not deleted) entry with totalDebit != totalCredit, or whose
+                               lines don't add up (sum debits != sum credits, or != the header)
+                               details { unbalanced, entries: [{ id, code, totalDebit, totalCredit, linesDebit, linesCredit }] }
+     2 LEDGER_BALANCED         sum of debits = sum of credits over every counted line
+                               details { totalDebit, totalCredit, difference }
+     3 DOCUMENTS_HAVE_ENTRIES  every active PI / PR / SI / SR / ST / SC / RV / PV that is POSTED has
+                               its entry (POSTED), every CANCELLED one its entry (CANCELLED) + the
+                               reversal. A document whose entry would have NO amount (all amounts 0,
+                               a stock count with no difference, a transfer worth 0) has no entry on
+                               purpose: counted in noEntryOnPurpose, not a problem.
+                               details { documents, noEntryOnPurpose, problemCount, problems: [{ type, id, code, status, problem }] }
+                               problem e.g. "no entry", "the document is CANCELLED but its entry has no reversal"
+     4 PARTY_LINES             no counted line on 1103 without customerId, on 2101 without
+                               supplierId, on 1104 without warehouseId (so 1103 = the sum of the
+                               customers, 2101 = the sum of the suppliers)
+                               details { customersLinesWithoutCustomerId, suppliersLinesWithoutSupplierId, inventoryLinesWithoutWarehouseId }
+     5 INVENTORY_VALUE         the balance of 1104 against the stock's value (sum of quantity x
+                               costPrice of the active product-inventory rows), per warehouse and
+                               in total. difference = ledger - stock value (2 decimals); ok while the
+                               TOTAL difference is under 1.00 (rounding cents only).
+                               details { warehouses: [{ warehouseId, name, ledger, stockValue, difference }], total: { ledger, stockValue, difference } }
+   Example -> "ok": true:
+     ENTRIES_BALANCED        { "unbalanced": 0, "entries": [] }
+     LEDGER_BALANCED         { "totalDebit": "19163.22", "totalCredit": "19163.22", "difference": "0.00" }
+     DOCUMENTS_HAVE_ENTRIES  { "documents": 10, "noEntryOnPurpose": 0, "problemCount": 0, "problems": [] }
+     PARTY_LINES             { "customersLinesWithoutCustomerId": 0, "suppliersLinesWithoutSupplierId": 0, "inventoryLinesWithoutWarehouseId": 0 }
+     INVENTORY_VALUE         { "warehouses": [
+                                 { "warehouseId": "...", "name": "مخزن المعادي", "ledger": "1036.14", "stockValue": "1036.13", "difference": "0.01" },
+                                 { "warehouseId": "...", "name": "مخزن مدينة نصر", "ledger": "256.36", "stockValue": "256.36", "difference": "0.00" } ],
+                               "total": { "ledger": "1292.50", "stockValue": "1292.50", "difference": "0.00" } }
+   (Maadi's 0.01 is a rounding cent: every entry rounds its cost to 2
+   decimals, the stock value is 97 x 10.6818 = 1036.1346.)
+   A posted stock count with no difference -> "noEntryOnPurpose": 1, still ok.
+
+6) Balances on the existing reads (each one groupBy of the counted lines)
+   GET /accounts (the tree) and GET /accounts?flat=true: every account has
+   "balance" (a group = the sum of its leaves). E.g. 1 الأصول "11252.02" =
+   1101 8911 + 1103 859.52 + 1104 1292.50 + 1105 189 (+ 1102 0); 4 الإيرادات
+   "1368.00" = 4101 1539 + 4102 -171.
+   GET /accounts/:id: "balance" on the account (not on parent / children).
+   GET /customer and GET /customer/:id: "balance" ("859.52" for الشفاء).
+   GET /supplier and GET /supplier/:id: "balance" ("0.00" for النيل).
+   (POST / PATCH responses of these modules don't have it.)
+
+The credit limit (posting a sales invoice; decision 10)
+--------------------------------------------------------
+POST /sales-invoices/:id/post, when the invoice leaves something to pay
+(remainingAmount > 0) and the customer has a limit (creditLimit > 0; 0 = no
+limit): the customer row is locked (two invoices of the same customer are
+checked one after the other), then
+  balance + remainingAmount x exchangeRate (2 decimals) > creditLimit
+  -> 400 { "statusCode": 400,
+           "message": "Credit limit exceeded: balance 79.76 + this invoice 974.70 = 1054.46 > limit 1000.00",
+           "error": "Bad Request", "code": "CREDIT_LIMIT_EXCEEDED", "field": "customerId" }
+  and NOTHING changes (the invoice stays DRAFT, no stock moves). Lower the
+  amount, collect a payment (receipt voucher), or raise the limit, then post
+  again. Example: 4 cartons (779.76) -> 79.76 + 779.76 = 859.52 <= 1000 ->
+  posted. CASH invoices (remaining 0) and posted invoices are never checked.
+
+The delete rules (PART 0 of the FRONTEND file)
+-----------------------------------------------
+  DELETE /customer/:id -> 400 while a sales invoice / a voucher uses it (as
+  before), and now also while its balance != 0:
+    { "statusCode": 400, "message": "Customer balance is 150.00: settle it before deleting",
+      "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+  DELETE /supplier/:id (no check at all before Week 4) -> 400 while a
+  not-deleted purchase invoice / purchase return / voucher uses it (field
+  null: "Supplier is used by 1 purchase invoice(s) and cannot be deleted",
+  "... purchase return(s) ...", "... voucher(s) ...") or its balance != 0
+  ("Supplier balance is 200.00: settle it before deleting", field id).
+
+Samples: requests.http "WEEK 4 - SAMPLES (task 8)" (right after W3-22:
+الشفاء 379.76, النيل 1,039, cash -100, trial balance 3,089.76 = 3,089.76).

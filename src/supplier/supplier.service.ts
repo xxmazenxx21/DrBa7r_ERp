@@ -12,6 +12,15 @@ import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { JournalService } from '../journal/journal.service';
 import { Prisma } from '../../generated/prisma/client.js';
 import { DocumentStatus } from '../../generated/prisma/enums.js';
+import {
+  assertZeroBalance,
+  buildStatement,
+  supplierBalance,
+  supplierBalances,
+  money,
+} from '../journal/balances';
+import { SystemAccount } from '../utils/accounting/system-accounts';
+import { StatementQueryDto } from '../utils/dto/statement-query.dto';
 
 type Tx = Prisma.TransactionClient;
 
@@ -47,12 +56,23 @@ export class SupplierService {
     return ok('supplier created successfully', supplier);
   }
 
+  /**
+   * GET /supplier: every active supplier + its balance (Week 4 Task 8): ONE
+   * groupBy for the whole list (src/journal/balances.ts).
+   */
   async findAll() {
     const suppliers = await this.prisma.supplier.findMany({
       where: { deletedAt: null },
       orderBy: { createdAt: 'desc' },
     });
-    return ok('Suppliers returned successfully', suppliers);
+    const balances = await supplierBalances(
+      this.prisma,
+      suppliers.map((c) => c.id),
+    );
+    return ok(
+      'Suppliers returned successfully',
+      suppliers.map((c) => ({ ...c, balance: money(balances.get(c.id)!) })),
+    );
   }
 
   private async getActive(id: string, notFoundMessage: string) {
@@ -65,7 +85,34 @@ export class SupplierService {
 
   async findOne(id: string) {
     const supplier = await this.getActive(id, 'supplier does not exist');
-    return ok('Supplier returned successfully', supplier);
+    const balance = await supplierBalance(this.prisma, id);
+    return ok('Supplier returned successfully', {
+      ...supplier,
+      balance: money(balance),
+    });
+  }
+
+  /**
+   * GET /supplier/:id/statement?dateFrom&dateTo (كشف حساب, Week 4 Task 8):
+   * the supplier's counted lines on SUPPLIERS (2101), balance = credit - debit (we owe him),
+   * openingBalance = the balance before dateFrom (src/journal/balances.ts).
+   */
+  async statement(id: string, query: StatementQueryDto) {
+    const supplier = await this.getActive(id, 'supplier not found');
+    const statement = await buildStatement(
+      this.prisma,
+      { supplierId: id, account: { systemKey: SystemAccount.SUPPLIERS } },
+      'CREDIT',
+      query,
+    );
+    return ok('Supplier statement returned successfully', {
+      supplier: {
+        id: supplier.id,
+        code: supplier.code,
+        name: supplier.name,
+      },
+      ...statement,
+    });
   }
 
   /**
@@ -138,16 +185,23 @@ export class SupplierService {
 
   async remove(id: string) {
     await this.getActive(id, 'supplier not found');
-    // Week 4 Task 7: a supplier used by a (not deleted) voucher of any
-    // status can't be deleted.
-    const vouchers = await this.prisma.voucher.count({
-      where: { supplierId: id, deletedAt: null },
-    });
-    if (vouchers > 0) {
-      throw new BadRequestException(
-        `Supplier is used by ${vouchers} voucher(s) and cannot be deleted`,
-      );
+    // Week 4 Task 8 (before: no check at all, then vouchers in Task 7): a
+    // supplier used by a (not deleted) purchase invoice, purchase return or
+    // voucher, in any status, can't be deleted; nor while its balance != 0.
+    const where = { supplierId: id, deletedAt: null };
+    const used: [number, string][] = [
+      [await this.prisma.purchaseInvoice.count({ where }), 'purchase invoice'],
+      [await this.prisma.purchaseReturn.count({ where }), 'purchase return'],
+      [await this.prisma.voucher.count({ where }), 'voucher'],
+    ];
+    for (const [count, what] of used) {
+      if (count > 0) {
+        throw new BadRequestException(
+          `Supplier is used by ${count} ${what}(s) and cannot be deleted`,
+        );
+      }
     }
+    assertZeroBalance('Supplier', await supplierBalance(this.prisma, id));
     await this.prisma.supplier.update({
       where: { id },
       data: { deletedAt: new Date() },

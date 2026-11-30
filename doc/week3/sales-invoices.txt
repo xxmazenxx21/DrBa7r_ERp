@@ -87,7 +87,7 @@ Payment, currency and cost rules
             (subTotal - discountValue) x exchangeRate - totalCost   (2 decimals)
             null while DRAFT (no cost yet); kept when CANCELLED.
   Selling below cost is allowed (grossProfit can be negative); no warning.
-  creditLimit is NOT checked until Week 4.
+  creditLimit: checked when posting since Week 4 Task 8 (see 6) Post).
 
 Header fields (Arabic label = what the screen shows)
 ----------------------------------------------------
@@ -323,6 +323,12 @@ SALES INVOICE APIs
                 entry is read with GET /journal-entries?sourceType=SI&sourceCode=...
                 (the lines: doc/week4/00-overview.txt "The journal entry of every
                 document").
+   Credit limit (since Week 4 Task 8, decision 10): when remainingAmount > 0
+                and the customer's creditLimit > 0 (0 = no limit), posting is
+                refused if the customer's balance + m2(remainingAmount x
+                exchangeRate) > creditLimit (400 below; the invoice stays DRAFT,
+                no stock moves). The customer row is locked meanwhile, so two
+                invoices of the same customer are checked one after the other.
    Response (201): { "message": "Sales invoice posted successfully", "data": { ...invoice object, "status": "POSTED", "totalCost": "640.91", "grossProfit": "214.09" } }
 
    Effect on the item card (GET /stock-movements/item-card), brush in Maadi:
@@ -333,6 +339,8 @@ SALES INVOICE APIs
    Errors:
    - 409 not DRAFT
      { "statusCode": 409, "message": "This invoice is POSTED: only a DRAFT invoice can be posted", "error": "Conflict", "code": "INVALID_STATUS", "field": "status" }
+   - 400 over the credit limit (the invoice stays DRAFT, nothing changes)
+     { "statusCode": 400, "message": "Credit limit exceeded: balance 79.76 + this invoice 974.70 = 1054.46 > limit 1000.00", "error": "Bad Request", "code": "CREDIT_LIMIT_EXCEEDED", "field": "customerId" }
    - 400 not enough stock (the invoice stays DRAFT, nothing changes)
      { "statusCode": 400, "message": "Insufficient stock: available 158, requested 240", "error": "Bad Request", "code": "INSUFFICIENT_STOCK", "field": "lines.0.quantity" }
    - 400 a line's product was deleted after the draft was saved
@@ -414,6 +422,7 @@ Suggested Arabic messages
 -------------------------
   INVALID_STATUS                          لا يمكن تنفيذ العملية في حالة المستند الحالية
   INSUFFICIENT_STOCK + lines.N.quantity   الكمية المتاحة في المخزن غير كافية
+  CREDIT_LIMIT_EXCEEDED + customerId      تم تجاوز الحد الائتماني للعميل (Week 4)
   BAD_REQUEST + paidAmount                المدفوع أكبر من صافي الفاتورة
   BAD_REQUEST + exchangeRate              سعر الصرف مطلوب للعملة غير الأساسية (والعملة الأساسية سعرها 1)
   BAD_REQUEST + warehouseId               المخزن يجب أن يكون تابعًا لنفس الفرع

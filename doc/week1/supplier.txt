@@ -115,8 +115,13 @@ SUPPLIER APIs
    Response Example:
    {
      "message": "Suppliers returned successfully",
-     "data": [ { ...supplier object } ]
+     "data": [ { ...supplier object, "balance": "1039.00" } ]
    }
+   balance (Week 4 Task 8): the supplier's CURRENT balance (+ = we owe the supplier, - = the supplier owes us), a
+   string with 2 decimals, from the journal (posted entries only; the opening
+   balance, invoices, returns and vouchers are all in it). Only on GET /supplier
+   and GET /supplier/:id (not on POST / PATCH responses). The statement:
+   GET /supplier/:id/statement (doc/week4/statements.txt).
 
 3) Get Supplier By ID
    Method: GET
@@ -125,7 +130,7 @@ SUPPLIER APIs
    Response Example:
    {
      "message": "Supplier returned successfully",
-     "data": { ...supplier object }
+     "data": { ...supplier object, "balance": "1039.00" }
    }
 
    Error Response (404 - not found or deleted):
@@ -195,14 +200,27 @@ SUPPLIER APIs
 
    Error Response (404): same as Update.
 
-   Error Response (400 - the supplier has vouchers, Week 4 Task 7):
-   A supplier used by any (not deleted) receipt / payment voucher, in any
-   status (a DRAFT too), can't be deleted:
+   Error Response (400 - the supplier is used, Week 4 Tasks 7 + 8):
+   A supplier used by any (not deleted) purchase invoice, purchase return or
+   receipt / payment voucher, in any status (a DRAFT too), can't be deleted
+   (checked in this order):
    {
      "statusCode": 400,
-     "message": "Supplier is used by 1 voucher(s) and cannot be deleted",
+     "message": "Supplier is used by 1 purchase invoice(s) and cannot be deleted",
      "error": "Bad Request",
      "code": "BAD_REQUEST",
      "field": null
    }
-   Arabic: لا يمكن حذف المورد: عليه سندات قبض / صرف
+   (or "Supplier is used by 1 purchase return(s) and cannot be deleted",
+   "Supplier is used by 1 voucher(s) and cannot be deleted")
+   Arabic: لا يمكن حذف المورد: عليه فواتير / مرتجعات / سندات
+
+   Error Response (400 - the balance is not 0, Week 4 Task 8):
+   {
+     "statusCode": 400,
+     "message": "Supplier balance is 200.00: settle it before deleting",
+     "error": "Bad Request",
+     "code": "BAD_REQUEST",
+     "field": "id"
+   }
+   Arabic: لا يمكن حذف المورد: رصيده 200.00، سوِّ الرصيد أولاً

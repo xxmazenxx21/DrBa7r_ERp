@@ -118,8 +118,13 @@ CUSTOMER APIs
    Response Example:
    {
      "message": "Customers returned successfully",
-     "data": [ { ...customer object } ]
+     "data": [ { ...customer object, "balance": "859.52" } ]
    }
+   balance (Week 4 Task 8): the customer's CURRENT balance (+ = the customer owes us, - = we owe the customer), a
+   string with 2 decimals, from the journal (posted entries only; the opening
+   balance, invoices, returns and vouchers are all in it). Only on GET /customer
+   and GET /customer/:id (not on POST / PATCH responses). The statement:
+   GET /customer/:id/statement (doc/week4/statements.txt).
 
 3) Get Customer By ID
    Method: GET
@@ -128,7 +133,7 @@ CUSTOMER APIs
    Response Example:
    {
      "message": "Customer returned successfully",
-     "data": { ...customer object }
+     "data": { ...customer object, "balance": "859.52" }
    }
 
    Error Response (404 - not found or deleted):
@@ -223,3 +228,13 @@ CUSTOMER APIs
      "field": null
    }
    Arabic: لا يمكن حذف العميل: عليه سندات قبض / صرف
+
+   Error Response (400 - the balance is not 0, Week 4 Task 8):
+   {
+     "statusCode": 400,
+     "message": "Customer balance is 150.00: settle it before deleting",
+     "error": "Bad Request",
+     "code": "BAD_REQUEST",
+     "field": "id"
+   }
+   Arabic: لا يمكن حذف العميل: رصيده 150.00، سوِّ الرصيد أولاً

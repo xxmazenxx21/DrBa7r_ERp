@@ -6,11 +6,13 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
 } from '@nestjs/common';
 import { SupplierService } from './supplier.service';
 import { CreateSupplierDto } from './dto/create-supplier.dto';
 import { UpdateSupplierDto } from './dto/update-supplier.dto';
 import { Roles } from '../decorators/roles.decorator';
+import { StatementQueryDto } from '../utils/dto/statement-query.dto';
 import { Role } from '../utils/enum/enum';
 import { CurrentUser } from '../decorators/current-user.decorator';
 
@@ -31,6 +33,13 @@ export class SupplierController {
   @Roles(Role.SUPERADMIN)
   findAll() {
     return this.supplierService.findAll();
+  }
+
+  // كشف حساب (Week 4 Task 8)
+  @Get(':id/statement')
+  @Roles(Role.SUPERADMIN)
+  statement(@Param('id') id: string, @Query() query: StatementQueryDto) {
+    return this.supplierService.statement(id, query);
   }
 
   @Get(':id')

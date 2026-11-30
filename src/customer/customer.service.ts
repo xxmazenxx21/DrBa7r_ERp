@@ -12,6 +12,15 @@ import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { JournalService } from '../journal/journal.service';
 import { Prisma } from '../../generated/prisma/client.js';
 import { DocumentStatus } from '../../generated/prisma/enums.js';
+import {
+  assertZeroBalance,
+  buildStatement,
+  customerBalance,
+  customerBalances,
+  money,
+} from '../journal/balances';
+import { SystemAccount } from '../utils/accounting/system-accounts';
+import { StatementQueryDto } from '../utils/dto/statement-query.dto';
 
 type Tx = Prisma.TransactionClient;
 
@@ -48,12 +57,23 @@ export class CustomerService {
     return ok('customer created successfully', customer);
   }
 
+  /**
+   * GET /customer: every active customer + its balance (Week 4 Task 8): ONE
+   * groupBy for the whole list (src/journal/balances.ts).
+   */
   async findAll() {
     const customers = await this.prisma.customer.findMany({
       where: { deletedAt: null },
       orderBy: { createdAt: 'desc' },
     });
-    return ok('Customers returned successfully', customers);
+    const balances = await customerBalances(
+      this.prisma,
+      customers.map((c) => c.id),
+    );
+    return ok(
+      'Customers returned successfully',
+      customers.map((c) => ({ ...c, balance: money(balances.get(c.id)!) })),
+    );
   }
 
   private async getActive(id: string, notFoundMessage: string) {
@@ -66,7 +86,35 @@ export class CustomerService {
 
   async findOne(id: string) {
     const customer = await this.getActive(id, 'customer does not exist');
-    return ok('Customer returned successfully', customer);
+    const balance = await customerBalance(this.prisma, id);
+    return ok('Customer returned successfully', {
+      ...customer,
+      balance: money(balance),
+    });
+  }
+
+  /**
+   * GET /customer/:id/statement?dateFrom&dateTo (كشف حساب, Week 4 Task 8):
+   * the customer's counted lines on CUSTOMERS (1103), balance = debit - credit (he owes us),
+   * openingBalance = the balance before dateFrom (src/journal/balances.ts).
+   */
+  async statement(id: string, query: StatementQueryDto) {
+    const customer = await this.getActive(id, 'customer not found');
+    const statement = await buildStatement(
+      this.prisma,
+      { customerId: id, account: { systemKey: SystemAccount.CUSTOMERS } },
+      'DEBIT',
+      query,
+    );
+    return ok('Customer statement returned successfully', {
+      customer: {
+        id: customer.id,
+        code: customer.code,
+        name: customer.name,
+        creditLimit: customer.creditLimit,
+      },
+      ...statement,
+    });
   }
 
   /**
@@ -159,6 +207,9 @@ export class CustomerService {
         `Customer is used by ${vouchers} voucher(s) and cannot be deleted`,
       );
     }
+    // Week 4 Task 8: nor while it still owes us / we owe it (its opening
+    // balance counts too).
+    assertZeroBalance('Customer', await customerBalance(this.prisma, id));
     await this.prisma.customer.update({
       where: { id },
       data: { deletedAt: new Date() },

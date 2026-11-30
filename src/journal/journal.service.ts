@@ -149,6 +149,19 @@ export function sourceKeyOf(
     : null;
 }
 
+/**
+ * Does the entry have at least one amount? false = nothing to record (a
+ * document whose amounts are all 0, a stock count with no difference):
+ * recordDocument() writes NO entry for it, on purpose.
+ */
+export function hasAmounts(input: RecordEntryInput): boolean {
+  return input.lines.some(
+    (l) =>
+      !new Prisma.Decimal(l.debit ?? 0).isZero() ||
+      !new Prisma.Decimal(l.credit ?? 0).isZero(),
+  );
+}
+
 const fail = (message: string, code: ErrorCode, field: string) =>
   new BadRequestException(errorBody(400, message, code, field));
 
@@ -530,15 +543,31 @@ export class JournalService {
     id: string,
     userId: string,
   ): Promise<JournalEntry | null> {
-    const input =
-      type === 'ST'
-        ? await this.transferEntryInput(tx, id, userId)
-        : type === 'SC'
-          ? await this.stockCountEntryInput(tx, id, userId)
-          : type === 'RV' || type === 'PV'
-            ? await this.voucherEntryInput(tx, type, id, userId)
-            : await this.tradeEntryInput(tx, type, id, userId);
-    return this.recordIfAny(tx, input);
+    return this.recordIfAny(
+      tx,
+      await this.buildDocumentEntry(tx, type, id, userId),
+    );
+  }
+
+  /**
+   * The entry recordDocument() would write for this document, WITHOUT
+   * writing it (reads only). The integrity check (Task 8) uses it to tell a
+   * document whose entry is missing from one that has none on purpose
+   * (every amount 0: hasAmounts() false).
+   */
+  async buildDocumentEntry(
+    tx: Tx,
+    type: EntryDocumentType,
+    id: string,
+    userId: string,
+  ): Promise<RecordEntryInput> {
+    return type === 'ST'
+      ? await this.transferEntryInput(tx, id, userId)
+      : type === 'SC'
+        ? await this.stockCountEntryInput(tx, id, userId)
+        : type === 'RV' || type === 'PV'
+          ? await this.voucherEntryInput(tx, type, id, userId)
+          : await this.tradeEntryInput(tx, type, id, userId);
   }
 
   /** Writes the entry, unless every amount is 0 (then nothing, null). */
@@ -546,12 +575,8 @@ export class JournalService {
     tx: Tx,
     input: RecordEntryInput,
   ): Promise<JournalEntry | null> {
-    const hasAmount = input.lines.some(
-      (l) =>
-        !new Prisma.Decimal(l.debit ?? 0).isZero() ||
-        !new Prisma.Decimal(l.credit ?? 0).isZero(),
-    );
-    if (!hasAmount) return Promise.resolve(null); // e.g. free goods, a count with no difference
+    // e.g. free goods, a count with no difference
+    if (!hasAmounts(input)) return Promise.resolve(null);
     return this.record(tx, input);
   }
 

@@ -129,7 +129,11 @@ Modules (task number = the order they are built in)
   retroactive entries (backfill)") and Task 7 (receipt / payment vouchers:
   /receipt-vouchers and /payment-vouchers, the Voucher table, the entry of a
   voucher, and the voucher rules on customers / suppliers; see "The entry of
-  a voucher" below and doc/week4/vouchers.txt).
+  a voucher" below and doc/week4/vouchers.txt) and Task 8 (customer /
+  supplier statements, account ledger, trial balance, integrity check,
+  "balance" on accounts / customers / suppliers, the credit limit on posting
+  a sales invoice, the customer / supplier delete rules; see "Balances and
+  reports" below and doc/week4/statements.txt).
 
 
 The journal entry of every document (القيد) - Task 4
@@ -401,6 +405,33 @@ Example (requests.http "WEEK 4 - SAMPLES (task 7)", after W3-22):
   (the samples cancel them at the end: the balances go back to the story's).
 
 
+Balances and reports - Task 8
+-----------------------------
+ONE balance definition (src/journal/balances.ts), counted lines = entries not
+DRAFT and not deleted (rule 5):
+  customer = SUM(debit - credit) on 1103 · supplier = SUM(credit - debit) on
+  2101 · account = by its type (a group = the sum of its leaves).
+Reads: GET /customer/:id/statement, GET /supplier/:id/statement,
+GET /accounts/:id/ledger, GET /accounts/trial-balance, GET /accounts/integrity
+(5 checks), and "balance" on GET /accounts (tree, flat), /accounts/:id,
+/customer, /customer/:id, /supplier, /supplier/:id.
+Credit limit (decision 10): POST /sales-invoices/:id/post with
+remainingAmount > 0 and creditLimit > 0 -> 400 CREDIT_LIMIT_EXCEEDED when
+balance + m2(remainingAmount x rate) > creditLimit.
+Delete: a customer / supplier whose balance != 0 can't be deleted; a supplier
+used by a purchase invoice / return / voucher neither.
+The story's numbers (empty database, W2-0 ... W3-22, then capital 10,000 on
+2026-11-01, RV 300 الشفاء, PV 1,039 النيل, PV 250 on 5201, creditLimit
+1,000 on الشفاء, a CREDIT invoice of 5 cartons 974.70 -> 400 "balance 79.76
++ this invoice 974.70 = 1054.46 > limit 1000.00", changed to 4 cartons
+779.76 -> posted as SI-2026-000003):
+  الشفاء statement 5 lines -> 859.52 · النيل 0.00 · cash 1101 8,911.00 ·
+  trial balance 12,730.52 = 12,730.52 (balanced) · integrity ok, inventory
+  difference total 0.00 (Maadi 1036.14 vs 1036.13 = 0.01 rounding) ·
+  Maadi 97 brushes.
+All the endpoints with real answers: doc/week4/statements.txt.
+
+
 New enum values
 ---------------
   DocumentType (document number prefix, e.g. JE-2026-000001):
@@ -489,5 +520,6 @@ Files in this folder
   journal-entries.txt             القيود: the 7 /journal-entries endpoints, the line rules, reversals (Task 3)
                                   (the automatic entries of Tasks 4 and 5 are described in THIS file)
   vouchers.txt                    سندات القبض والصرف: /receipt-vouchers + /payment-vouchers, 7 endpoints each (Task 7)
+  statements.txt                  كشوف الحساب، ميزان المراجعة، فحص السلامة، الأرصدة، الحد الائتماني (Task 8)
   CHANGES_TO_PREVIOUS_WEEKS.txt   every change Week 4 makes to Week 1 / 2 / 3 things (old docs,
                                   README, old modules, models, rules, responses), task by task

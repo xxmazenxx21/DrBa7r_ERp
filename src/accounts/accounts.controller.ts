@@ -12,12 +12,18 @@ import { AccountsService } from './accounts.service';
 import { CreateAccountDto } from './dto/create-account.dto';
 import { UpdateAccountDto } from './dto/update-account.dto';
 import { AccountQueryDto } from './dto/account-query.dto';
+import { LedgerQueryDto } from './dto/ledger-query.dto';
+import { TrialBalanceQueryDto } from './dto/trial-balance-query.dto';
+import { AccountReportsService } from './account-reports.service';
 import { Roles } from '../decorators/roles.decorator';
 import { Role } from '../utils/enum/enum';
 
 @Controller('accounts')
 export class AccountsController {
-  constructor(private readonly accountsService: AccountsService) {}
+  constructor(
+    private readonly accountsService: AccountsService,
+    private readonly reports: AccountReportsService,
+  ) {}
 
   @Post()
   @Roles(Role.SUPERADMIN)
@@ -39,6 +45,27 @@ export class AccountsController {
   @Roles(Role.SUPERADMIN)
   findCash() {
     return this.accountsService.findCash();
+  }
+
+  // ميزان المراجعة (Week 4 Task 8)
+  @Get('trial-balance')
+  @Roles(Role.SUPERADMIN)
+  trialBalance(@Query() query: TrialBalanceQueryDto) {
+    return this.reports.trialBalance(query);
+  }
+
+  // فحص السلامة (Week 4 Task 8)
+  @Get('integrity')
+  @Roles(Role.SUPERADMIN)
+  integrity() {
+    return this.reports.integrity();
+  }
+
+  // كشف حساب (Week 4 Task 8): a group account = all its leaf descendants
+  @Get(':id/ledger')
+  @Roles(Role.SUPERADMIN)
+  ledger(@Param('id') id: string, @Query() query: LedgerQueryDto) {
+    return this.reports.ledger(id, query);
   }
 
   @Get(':id')

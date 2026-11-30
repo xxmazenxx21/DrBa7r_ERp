@@ -2595,3 +2595,157 @@ Authorization: Bearer {{ex4vtoken}}
 ### The cancelled voucher: status CANCELLED, journalEntry = the original entry JE-2026-000010 (now CANCELLED; its reversal is in GET /journal-entries/:id reversedBy)
 GET {{baseUrl}}/receipt-vouchers/{{ex4vRv.response.body.$.data.id}}
 Authorization: Bearer {{ex4vtoken}}
+
+### =====================================================================
+### WEEK 4 - SAMPLES (task 8): statements, trial balance, integrity check, credit limit
+### =====================================================================
+# Own login. Runs after W2-0 ... W3-22 and uses the story's names (w2branch,
+# w2warehouse, w2brush, w2carton, w3customer = صيدلية الشفاء, w2supplier =
+# النيل, w3nasrBranch). The numbers in the comments are the ones right after
+# W3-22 on an empty database. Reads everything, then shows the credit limit
+# (a DRAFT invoice is refused, then deleted; the limit goes back to 0) and the
+# delete rules (a new customer with an opening balance, deleted at the end).
+# Names start with ex4r. (doc/week4/statements.txt)
+
+### Login -> @ex4rtoken
+# @name ex4rlogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin123"
+}
+
+###
+@ex4rtoken = {{ex4rlogin.response.body.$.data.access_token}}
+
+### Customers with their balance -> صيدلية الشفاء "balance": "379.76"
+GET {{baseUrl}}/customer
+Authorization: Bearer {{ex4rtoken}}
+
+### Statement of صيدلية الشفاء -> 3 lines: SI-2026-000001 974.70 Dr (974.70), paid 400 Cr (574.70), SR-2026-000001 194.94 Cr (379.76); closingBalance "379.76"
+GET {{baseUrl}}/customer/{{w3customer.response.body.$.data.id}}/statement
+Authorization: Bearer {{ex4rtoken}}
+
+### ... from 2026-11-28 -> openingBalance "379.76", no line, closingBalance "379.76"
+GET {{baseUrl}}/customer/{{w3customer.response.body.$.data.id}}/statement?dateFrom=2026-11-28
+Authorization: Bearer {{ex4rtoken}}
+
+### Statement of النيل (we owe him) -> 4 lines: PI 1,539 Cr, paid 500 Dr, PR 307.80 Dr, its reversal 307.80 Cr; closingBalance "1039.00"
+GET {{baseUrl}}/supplier/{{w2supplier.response.body.$.data.id}}/statement
+Authorization: Bearer {{ex4rtoken}}
+
+### The supplier with its balance -> "balance": "1039.00"
+GET {{baseUrl}}/supplier/{{w2supplier.response.body.$.data.id}}
+Authorization: Bearer {{ex4rtoken}}
+
+### Ledger of the cash box 1101 -> PI paid 500 Cr (-500), SI paid 400 Dr (-100); closingBalance "-100.00"
+GET {{baseUrl}}/accounts/acc-1101/ledger
+Authorization: Bearer {{ex4rtoken}}
+
+### Ledger of a GROUP (11 الأصول المتداولة = all its leaves), only the lines of the Nasr City branch -> the transfer in: 1104 256.36 Dr; closingBalance "256.36"
+GET {{baseUrl}}/accounts/acc-11/ledger?branchId={{w3nasrBranch.response.body.$.data.id}}
+Authorization: Bearer {{ex4rtoken}}
+
+### The tree with balances -> 1 الأصول "2273.99" (1101 -100, 1103 379.76, 1104 1805.23, 1105 189), 2 الخصوم "1134.76", 3 "1000.00", 4 "684.00" (4101 855 - 4102 171), 5 "544.77"
+GET {{baseUrl}}/accounts
+Authorization: Bearer {{ex4rtoken}}
+
+### One account -> 1104 المخزون "balance": "1805.23"
+GET {{baseUrl}}/accounts/acc-1104
+Authorization: Bearer {{ex4rtoken}}
+
+### Trial balance -> 11 accounts with lines; totals balanceDebit "3089.76" = balanceCredit "3089.76", balanced true
+GET {{baseUrl}}/accounts/trial-balance
+Authorization: Bearer {{ex4rtoken}}
+
+### Trial balance up to 2026-11-24 with every leaf (includeZero) -> 14 rows, only PI-2026-000001 so far (the W2-4 opening entry is dated the day it was made); totals balanceDebit "1539.00" = balanceCredit, balanced true
+GET {{baseUrl}}/accounts/trial-balance?dateTo=2026-11-24&includeZero=true
+Authorization: Bearer {{ex4rtoken}}
+
+### Integrity check -> ok true, 5 checks ok; INVENTORY_VALUE: Maadi ledger 1548.87 vs stock 1548.86, total 1805.23 vs 1805.22, difference "0.01" (rounding: ok while < 1.00)
+GET {{baseUrl}}/accounts/integrity
+Authorization: Bearer {{ex4rtoken}}
+
+### Credit limit: 300 on صيدلية الشفاء (balance 379.76) -> 200
+PATCH {{baseUrl}}/customer/{{w3customer.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4rtoken}}
+
+{
+  "creditLimit": 300
+}
+
+### A CREDIT invoice of 1 carton -> 201 SI-2026-000003 DRAFT, netTotal 194.94, remainingAmount 194.94
+# @name ex4rInvoice
+POST {{baseUrl}}/sales-invoices
+Content-Type: application/json
+Authorization: Bearer {{ex4rtoken}}
+
+{
+  "invoiceDate": "2026-11-30",
+  "paymentType": "CREDIT",
+  "customerId": "{{w3customer.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "discountPercent": 5,
+  "taxPercent": 14,
+  "lines": [
+    {
+      "productId": "{{w2brush.response.body.$.data.id}}",
+      "itemUnitId": "{{w2carton.response.body.$.data.id}}",
+      "quantity": 1,
+      "unitPrice": 180
+    }
+  ]
+}
+
+### Post it -> 400 CREDIT_LIMIT_EXCEEDED, field customerId ("Credit limit exceeded: balance 379.76 + this invoice 194.94 = 574.70 > limit 300.00"); still DRAFT, no stock moved
+POST {{baseUrl}}/sales-invoices/{{ex4rInvoice.response.body.$.data.id}}/post
+Authorization: Bearer {{ex4rtoken}}
+
+### Undo: delete the DRAFT -> 200
+DELETE {{baseUrl}}/sales-invoices/{{ex4rInvoice.response.body.$.data.id}}
+Authorization: Bearer {{ex4rtoken}}
+
+### Undo: creditLimit back to 0 (= no limit) -> 200
+PATCH {{baseUrl}}/customer/{{w3customer.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4rtoken}}
+
+{
+  "creditLimit": 0
+}
+
+### Delete النيل -> 400 BAD_REQUEST ("Supplier is used by 1 purchase invoice(s) and cannot be deleted")
+DELETE {{baseUrl}}/supplier/{{w2supplier.response.body.$.data.id}}
+Authorization: Bearer {{ex4rtoken}}
+
+### A new customer with openingBalance 150 -> 201
+# @name ex4rCustomer
+POST {{baseUrl}}/customer
+Content-Type: application/json
+Authorization: Bearer {{ex4rtoken}}
+
+{
+  "name": "عميل بدون فواتير",
+  "openingBalance": 150
+}
+
+### Delete it -> 400 BAD_REQUEST, field id ("Customer balance is 150.00: settle it before deleting")
+DELETE {{baseUrl}}/customer/{{ex4rCustomer.response.body.$.data.id}}
+Authorization: Bearer {{ex4rtoken}}
+
+### Undo: openingBalance 0 (no posted document yet) -> 200, balance "0.00"
+PATCH {{baseUrl}}/customer/{{ex4rCustomer.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex4rtoken}}
+
+{
+  "openingBalance": 0
+}
+
+### Undo: delete it -> 200
+DELETE {{baseUrl}}/customer/{{ex4rCustomer.response.body.$.data.id}}
+Authorization: Bearer {{ex4rtoken}}

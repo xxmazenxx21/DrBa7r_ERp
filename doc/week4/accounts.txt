@@ -28,7 +28,13 @@ acc-5201). On this screen the accountant:
     "إيجار" under 52 مصروفات التشغيل),
   - renames accounts and marks a leaf as a cash box / bank (isCash),
   - deletes accounts that were added (never the system ones).
-The balance of each account is added to the tree in Task 8.
+Since Task 8 every account in the tree (1), the flat list (2) and get one
+(4) has "balance" (a string, 2 decimals; a group = the sum of its leaves; by
+the account's type: ASSET / EXPENSE debit - credit, the others credit -
+debit), e.g. "balance": "8911.00" on 1101. The ledger of an account
+(GET /accounts/:id/ledger), the trial balance (GET /accounts/trial-balance)
+and the integrity check (GET /accounts/integrity) are in
+doc/week4/statements.txt.
 
 Two kinds of accounts:
   - group (رئيسي, isGroup true) = a folder: it has children and takes NO
