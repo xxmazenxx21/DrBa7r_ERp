@@ -18,6 +18,7 @@ import {
 } from '../decorators/permissions.decorator';
 import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
+import type { AuthUser } from '../guards/auth.guard';
 
 @Controller('purchase-invoices')
 export class PurchaseInvoicesController {
@@ -27,29 +28,29 @@ export class PurchaseInvoicesController {
 
   @Post()
   @Permissions(P.PURCHASE_INVOICES_CREATE)
-  create(
-    @Body() dto: CreatePurchaseInvoiceDto,
-    @CurrentUser('sub') userId: string,
-  ) {
-    return this.purchaseInvoicesService.create(dto, userId);
+  create(@Body() dto: CreatePurchaseInvoiceDto, @CurrentUser() user: AuthUser) {
+    return this.purchaseInvoicesService.create(dto, user);
   }
 
   @Get()
   @Permissions(P.PURCHASE_INVOICES_VIEW)
-  findAll(@Query() query: PurchaseInvoiceQueryDto) {
-    return this.purchaseInvoicesService.findAll(query);
+  findAll(
+    @Query() query: PurchaseInvoiceQueryDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.purchaseInvoicesService.findAll(query, user);
   }
 
   @Get(':id/returnable')
   @PermissionsAny(P.PURCHASE_INVOICES_VIEW, P.PURCHASE_RETURNS_CREATE)
-  returnable(@Param('id') id: string) {
-    return this.purchaseInvoicesService.returnable(id);
+  returnable(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.purchaseInvoicesService.returnable(id, user);
   }
 
   @Get(':id')
   @Permissions(P.PURCHASE_INVOICES_VIEW)
-  findOne(@Param('id') id: string) {
-    return this.purchaseInvoicesService.findOne(id);
+  findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.purchaseInvoicesService.findOne(id, user);
   }
 
   @Patch(':id')
@@ -57,26 +58,26 @@ export class PurchaseInvoicesController {
   update(
     @Param('id') id: string,
     @Body() dto: UpdatePurchaseInvoiceDto,
-    @CurrentUser('sub') userId: string,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.purchaseInvoicesService.update(id, dto, userId);
+    return this.purchaseInvoicesService.update(id, dto, user);
   }
 
   @Delete(':id')
   @Permissions(P.PURCHASE_INVOICES_CREATE)
-  remove(@Param('id') id: string, @CurrentUser('sub') userId: string) {
-    return this.purchaseInvoicesService.remove(id, userId);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.purchaseInvoicesService.remove(id, user);
   }
 
   @Post(':id/post')
   @Permissions(P.PURCHASE_INVOICES_POST)
-  post(@Param('id') id: string, @CurrentUser('sub') userId: string) {
-    return this.purchaseInvoicesService.post(id, userId);
+  post(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.purchaseInvoicesService.post(id, user);
   }
 
   @Post(':id/cancel')
   @Permissions(P.PURCHASE_INVOICES_CANCEL)
-  cancel(@Param('id') id: string, @CurrentUser('sub') userId: string) {
-    return this.purchaseInvoicesService.cancel(id, userId);
+  cancel(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.purchaseInvoicesService.cancel(id, user);
   }
 }

@@ -15,6 +15,7 @@ import { StockTransferQueryDto } from './dto/stock-transfer-query.dto';
 import { Permissions } from '../decorators/permissions.decorator';
 import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
+import type { AuthUser } from '../guards/auth.guard';
 
 @Controller('stock-transfers')
 export class StockTransfersController {
@@ -22,23 +23,23 @@ export class StockTransfersController {
 
   @Post()
   @Permissions(P.STOCK_TRANSFERS_CREATE)
-  create(
-    @Body() dto: CreateStockTransferDto,
-    @CurrentUser('sub') userId: string,
-  ) {
-    return this.stockTransfersService.create(dto, userId);
+  create(@Body() dto: CreateStockTransferDto, @CurrentUser() user: AuthUser) {
+    return this.stockTransfersService.create(dto, user);
   }
 
   @Get()
   @Permissions(P.STOCK_TRANSFERS_VIEW)
-  findAll(@Query() query: StockTransferQueryDto) {
-    return this.stockTransfersService.findAll(query);
+  findAll(
+    @Query() query: StockTransferQueryDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.stockTransfersService.findAll(query, user);
   }
 
   @Get(':id')
   @Permissions(P.STOCK_TRANSFERS_VIEW)
-  findOne(@Param('id') id: string) {
-    return this.stockTransfersService.findOne(id);
+  findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.stockTransfersService.findOne(id, user);
   }
 
   @Patch(':id')
@@ -46,26 +47,26 @@ export class StockTransfersController {
   update(
     @Param('id') id: string,
     @Body() dto: UpdateStockTransferDto,
-    @CurrentUser('sub') userId: string,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.stockTransfersService.update(id, dto, userId);
+    return this.stockTransfersService.update(id, dto, user);
   }
 
   @Delete(':id')
   @Permissions(P.STOCK_TRANSFERS_CREATE)
-  remove(@Param('id') id: string) {
-    return this.stockTransfersService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.stockTransfersService.remove(id, user);
   }
 
   @Post(':id/post')
   @Permissions(P.STOCK_TRANSFERS_POST)
-  post(@Param('id') id: string, @CurrentUser('sub') userId: string) {
-    return this.stockTransfersService.post(id, userId);
+  post(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.stockTransfersService.post(id, user);
   }
 
   @Post(':id/cancel')
   @Permissions(P.STOCK_TRANSFERS_CANCEL)
-  cancel(@Param('id') id: string, @CurrentUser('sub') userId: string) {
-    return this.stockTransfersService.cancel(id, userId);
+  cancel(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.stockTransfersService.cancel(id, user);
   }
 }

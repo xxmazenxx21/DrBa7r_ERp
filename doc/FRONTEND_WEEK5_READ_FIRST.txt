@@ -4,8 +4,15 @@ FRONTEND - READ THIS FIRST (Week 5 backend changes: permissions, audit log, sett
 >>> This file is updated with every Week 5 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 5 Task 3 (roles screen, users rules, change password).
-What changes for you: a NEW roles screen (GET /roles, GET /permissions as
+Last update: Week 5 Task 4 (branch scope).
+What changes for you: a user whose role lacks "branches.all" now sees and
+works on HIS branch only (user.branchId): the lists of documents, vouchers,
+entries, transfers, counts and stock movements are shorter for him, another
+branch's document answers 404, and saving in another branch answers 403 with
+a field. Read PART 0 entry 0.11, then PART 4 (filter the branch / warehouse
+dropdowns by user.branchId). The admin sees everything as before.
+Earlier: Task 3 (roles screen, users rules, change password). What changed
+for you: a NEW roles screen (GET /roles, GET /permissions as
 checkboxes per group; PART 3), the users screen's role dropdown comes from
 GET /roles, every user can change their own password (PATCH /auth/password,
 PART 3), and 4 new rules on the users screen: PART 0 entries 0.7 - 0.10
@@ -26,6 +33,7 @@ behavior). Add the Arabic labels of the new enum values (PART 1).
 Changes to screens you already built (Week 1 / 2 / 3 / 4): PART 0 - check it
 first. New enum values and new keys: PART 1. Who may call what (permissions,
 hiding buttons): PART 2. The roles screen and change password: PART 3.
+Branch scope (who sees which branch): PART 4.
 The whole Week 5 plan (decisions, rules, modules by task, the 62 permissions,
 the default roles): doc/week5/00-overview.txt.
 
@@ -183,6 +191,41 @@ onwards.
             just won't come any more); the employees dropdown may offer the
             employee of a deleted user again.
 
+0.11 Documents / vouchers / entries / stock screens - a user sees only his branch (Task 4)
+    Screens: purchase / sales quotations, invoices, returns; receipt /
+            payment vouchers; journal entries; stock transfers; stock counts;
+            product-inventory (stock of a warehouse); stock movements and the
+            item card; the stock rows of the product page (GET /products/:id).
+    Who: a user whose role is not the system administrator and whose
+            user.permissions does NOT contain "branches.all" (the default
+            roles بياع, أمين مخزن, عرض فقط). The admin, مدير and محاسب: no
+            change at all.
+    BEFORE: every user saw and changed every branch's documents.
+    AFTER:  - lists show only the user's branch (a transfer: when its source
+              OR destination warehouse is his; a journal entry without a
+              branch, e.g. a customer opening, is not shown to him). The
+              meta.total is smaller; a ?branchId / ?warehouseId of another
+              branch gives an empty list.
+            - opening / posting / cancelling / editing / deleting a document
+              of another branch -> the SAME 404 as a missing one, e.g.
+              404 { "statusCode": 404, "message": "Sales invoice with id <id> not found",
+                    "error": "Not Found", "code": "NOT_FOUND", "field": null }
+            - saving in another branch -> 403 { "statusCode": 403,
+              "message": "You can only work on your own branch", "error": "Forbidden",
+              "code": "FORBIDDEN", "field": "branchId" }
+              (field fromWarehouseId for a transfer, warehouseId for a count,
+              purchaseInvoiceId / salesInvoiceId for a linked return; a manual
+              entry WITHOUT branchId gets it too).
+            - GET /products/:id: productInventories lists only the warehouses
+              of his branch.
+    You must: filter the branch / warehouse dropdowns of these screens by
+            user.branchId for such a user (PART 4), so the 403 rarely
+            happens; treat the 404 like "deleted / not found" (go back to the
+            list).
+    Suggested messages: 403 field branchId / fromWarehouseId / warehouseId /
+            purchaseInvoiceId / salesInvoiceId -> "مسموح لك تشتغل على فرعك بس";
+            404 -> "المستند غير موجود".
+
 
 =====================================================================
 PART 1 - NEW ENUM VALUES AND NEW KEYS (send / receive the TEXT value)
@@ -270,9 +313,8 @@ PART 2 - PERMISSIONS: WHO MAY CALL WHAT (Task 2)
     the employees dropdown (GET /employees ...)    employees.view OR users.manage
 - The server checks anyway (403 "You do not have permission to do this"):
   hiding a button is comfort, not protection.
-- The roles screen came with Task 3 (PART 3). Coming next: each user sees
-  only its branch without branches.all (Task 4), the cost keys hidden
-  without cost.view (Task 5).
+- The roles screen came with Task 3 (PART 3); the branch scope with Task 4
+  (PART 4). Coming next: the cost keys hidden without cost.view (Task 5).
 
 
 =====================================================================
@@ -338,3 +380,52 @@ Change password (تغيير كلمة المرور) - for EVERY logged-in user (h
       400 BAD_REQUEST field newPassword "newPassword must be different from the current password"
           -> "كلمة المرور الجديدة لازم تكون مختلفة عن الحالية"
       success -> "تم تغيير كلمة المرور"
+
+
+=====================================================================
+PART 4 - BRANCH SCOPE: WHO SEES WHICH BRANCH (Task 4)
+=====================================================================
+(The old screens' change is PART 0 entry 0.11. Full table:
+doc/week5/00-overview.txt "Branch scope".)
+
+Is the user scoped?
+  scoped = !user.role.isSuperAdmin && !user.permissions.includes("branches.all")
+  (user = data.user of the login / GET /auth/me). A scoped user works on
+  user.branchId only; everyone else on every branch, exactly as before.
+
+What to do in the frontend for a scoped user
+  - Branch dropdown of every document / voucher / manual entry form: show
+    ONLY his branch (preselect it, or hide the dropdown and send
+    user.branchId). GET /branch still returns ALL branches (keep the full
+    list to show the names on old documents and in filters).
+  - Warehouse dropdowns: only the warehouses whose branchId = user.branchId
+    (GET /inventory?branchId=<user.branchId> or filter GET /inventory). For a
+    stock transfer: "from" (fromWarehouseId) = only his warehouses; "to" may
+    be any warehouse (another branch is allowed).
+  - Manual journal entry: ALWAYS send branchId = user.branchId (an entry
+    without a branch is refused for him).
+  - Branch filter of the lists: hide it (the server already filters) or
+    show only his branch.
+  - A transfer from another branch to his branch is visible but read-only for
+    him: hide "تعديل" / "حذف" / "ترحيل" / "إلغاء" when
+    fromWarehouse.branchId != user.branchId (the server answers 403 field
+    fromWarehouseId).
+  - Not scoped, nothing to change: customers, suppliers, products (only the
+    stock rows of the product page are his branch's), employees, users,
+    accounts and their reports.
+
+The errors
+  403 { "statusCode": 403, "message": "You can only work on your own branch",
+        "error": "Forbidden", "code": "FORBIDDEN", "field": "branchId" }
+      field = the input that points to another branch: branchId,
+      fromWarehouseId (transfer), warehouseId (stock count),
+      purchaseInvoiceId / salesInvoiceId (a return whose invoice is of
+      another branch). Show it under that field.
+      Suggested message: "مسموح لك تشتغل على فرعك بس"
+  403 { "statusCode": 403, "message": "Your user is not linked to a branch",
+        "error": "Forbidden", "code": "FORBIDDEN", "field": "branchId" }
+      a scoped user without a branch (should not happen: the users screen
+      requires a branch for such a role, PART 0 entry 0.9).
+      Suggested message: "المستخدم ده مش مربوط بفرع: كلم مدير النظام"
+  404 NOT_FOUND (the usual "... not found"): a document of another branch,
+      exactly like a deleted one. Suggested message: "المستند غير موجود"

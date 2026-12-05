@@ -13,6 +13,12 @@ import { NumberingService } from '../numbering/numbering.service';
 import { ProductUnitsService } from '../product-units/product-units.service';
 import { StockService } from '../stock/stock.service';
 import { JournalService } from '../journal/journal.service';
+import type { AuthUser } from '../guards/auth.guard';
+import {
+  assertWarehouseInScope,
+  scopeBranch,
+  warehouseWhere,
+} from '../utils/permissions/branch-scope';
 import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists } from '../utils/exists/assert-exists';
@@ -99,9 +105,51 @@ export class StockTransfersService {
 
   // ------------------------------------------------------------ helpers
 
-  private async getActive(id: string) {
+  /**
+   * Branch scope for READING (Week 5 Task 4): a scoped user sees a transfer
+   * when the source OR the destination warehouse is in his branch.
+   */
+  private readScope(user: AuthUser): Prisma.StockTransferWhereInput {
+    const branchId = scopeBranch(user);
+    return branchId === null
+      ? {}
+      : {
+          OR: [{ fromWarehouse: { branchId } }, { toWarehouse: { branchId } }],
+        };
+  }
+
+  /**
+   * Branch scope for WRITING (create, edit, delete, post, cancel): the SOURCE
+   * warehouse must be in the user's branch (403 field fromWarehouseId).
+   */
+  private async assertFromInScope(user: AuthUser, fromWarehouseId: string) {
+    await assertWarehouseInScope(
+      this.prisma,
+      user,
+      fromWarehouseId,
+      'fromWarehouseId',
+    );
+  }
+
+  /**
+   * A conditional write matched nothing: 404 when the transfer is missing or
+   * not visible to the user, 403 fromWarehouseId when he may only read it
+   * (the source is another branch), else 409 INVALID_STATUS.
+   */
+  private async refuse(
+    id: string,
+    user: AuthUser,
+    message: (status: DocumentStatus) => string,
+  ) {
+    const current = await this.getActive(id, user);
+    await this.assertFromInScope(user, current.fromWarehouseId);
+    return invalidStatus(message(current.status));
+  }
+
+  /** The transfer, if it exists AND the user may see it (else 404). */
+  private async getActive(id: string, user: AuthUser) {
     const transfer = await this.prisma.stockTransfer.findFirst({
-      where: { id, deletedAt: null },
+      where: { id, deletedAt: null, AND: [this.readScope(user)] },
       include: { lines: { orderBy: { id: 'asc' } } },
     });
     if (!transfer) {
@@ -207,7 +255,9 @@ export class StockTransfersService {
   // ------------------------------------------------------------ CRUD
 
   /** POST /stock-transfers: a new DRAFT transfer (no stock effect yet). */
-  async create(dto: CreateStockTransferDto, userId: string) {
+  async create(dto: CreateStockTransferDto, user: AuthUser) {
+    const userId = user.sub;
+    await this.assertFromInScope(user, dto.fromWarehouseId);
     const built = await this.build({
       transferDate: toDate(dto.transferDate),
       fromWarehouseId: dto.fromWarehouseId,
@@ -235,7 +285,7 @@ export class StockTransfersService {
   }
 
   /** GET /stock-transfers: filters + search, newest first, paginated. */
-  async findAll(query: StockTransferQueryDto) {
+  async findAll(query: StockTransferQueryDto, user: AuthUser) {
     const search = query.search
       ? { contains: query.search, mode: 'insensitive' as const }
       : undefined;
@@ -245,6 +295,7 @@ export class StockTransfersService {
       toWarehouseId: query.toWarehouseId,
       status: query.status,
       transferDate: dateFilter(query.dateFrom, query.dateTo),
+      AND: [this.readScope(user)],
       ...(search && { OR: [{ code: search }, { notes: search }] }),
     };
     const [items, total] = await this.prisma.$transaction([
@@ -263,8 +314,8 @@ export class StockTransfersService {
   }
 
   /** GET /stock-transfers/:id: header + lines + both warehouses (with branch). */
-  async findOne(id: string) {
-    await this.getActive(id);
+  async findOne(id: string, user: AuthUser) {
+    await this.getActive(id, user);
     return ok('Stock transfer returned successfully', await this.getDetail(id));
   }
 
@@ -273,8 +324,13 @@ export class StockTransfersService {
    * is saved and checked again like a create. "lines", when sent, REPLACES
    * all lines.
    */
-  async update(id: string, dto: UpdateStockTransferDto, userId: string) {
-    const current = await this.getActive(id);
+  async update(id: string, dto: UpdateStockTransferDto, user: AuthUser) {
+    const userId = user.sub;
+    const current = await this.getActive(id, user);
+    await this.assertFromInScope(user, current.fromWarehouseId);
+    if (dto.fromWarehouseId !== undefined) {
+      await this.assertFromInScope(user, dto.fromWarehouseId);
+    }
     if (current.status !== DocumentStatus.DRAFT) {
       throw invalidStatus(
         `This transfer is ${current.status}: only a DRAFT transfer can be edited`,
@@ -299,7 +355,12 @@ export class StockTransfersService {
     await this.prisma.$transaction(async (tx) => {
       // Re-check DRAFT INSIDE the transaction (locks the row).
       const claimed = await tx.stockTransfer.updateMany({
-        where: { id, deletedAt: null, status: DocumentStatus.DRAFT },
+        where: {
+          id,
+          deletedAt: null,
+          status: DocumentStatus.DRAFT,
+          ...warehouseWhere(user, 'fromWarehouse'),
+        },
         data: { modifiedBy: userId },
       });
       if (claimed.count === 0) {
@@ -317,10 +378,16 @@ export class StockTransfersService {
   }
 
   /** DELETE /stock-transfers/:id: soft delete, DRAFT only. */
-  async remove(id: string) {
-    await this.getActive(id);
+  async remove(id: string, user: AuthUser) {
+    const current = await this.getActive(id, user);
+    await this.assertFromInScope(user, current.fromWarehouseId);
     const deleted = await this.prisma.stockTransfer.updateMany({
-      where: { id, deletedAt: null, status: DocumentStatus.DRAFT },
+      where: {
+        id,
+        deletedAt: null,
+        status: DocumentStatus.DRAFT,
+        ...warehouseWhere(user, 'fromWarehouse'),
+      },
       data: { deletedAt: new Date() },
     });
     if (deleted.count === 0) {
@@ -352,10 +419,16 @@ export class StockTransfersService {
    * Example: 2 cartons (24 brushes) Maadi -> Nasr City at 10.6818:
    *   TRANSFER_OUT -24 in Maadi, TRANSFER_IN +24 in Nasr City, totalCost 256.36.
    */
-  async post(id: string, userId: string) {
+  async post(id: string, user: AuthUser) {
+    const userId = user.sub;
     await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.stockTransfer.updateMany({
-        where: { id, deletedAt: null, status: DocumentStatus.DRAFT },
+        where: {
+          id,
+          deletedAt: null,
+          status: DocumentStatus.DRAFT,
+          ...warehouseWhere(user, 'fromWarehouse'),
+        },
         data: {
           status: DocumentStatus.POSTED,
           postedBy: userId,
@@ -363,9 +436,11 @@ export class StockTransfersService {
         },
       });
       if (claimed.count === 0) {
-        const current = await this.getActive(id); // 404 if missing
-        throw invalidStatus(
-          `This transfer is ${current.status}: only a DRAFT transfer can be posted`,
+        throw await this.refuse(
+          id,
+          user,
+          (status) =>
+            `This transfer is ${status}: only a DRAFT transfer can be posted`,
         );
       }
       const transfer = await tx.stockTransfer.findUniqueOrThrow({
@@ -448,10 +523,16 @@ export class StockTransfersService {
    * 4. LAST: its journal entry is reversed (CANCELLED + a reversing entry).
    * Lines, unitCost and totalCost stay as they were (history).
    */
-  async cancel(id: string, userId: string) {
+  async cancel(id: string, user: AuthUser) {
+    const userId = user.sub;
     await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.stockTransfer.updateMany({
-        where: { id, deletedAt: null, status: DocumentStatus.POSTED },
+        where: {
+          id,
+          deletedAt: null,
+          status: DocumentStatus.POSTED,
+          ...warehouseWhere(user, 'fromWarehouse'),
+        },
         data: {
           status: DocumentStatus.CANCELLED,
           cancelledBy: userId,
@@ -459,9 +540,11 @@ export class StockTransfersService {
         },
       });
       if (claimed.count === 0) {
-        const current = await this.getActive(id); // 404 if missing
-        throw invalidStatus(
-          `This transfer is ${current.status}: only a POSTED transfer can be cancelled`,
+        throw await this.refuse(
+          id,
+          user,
+          (status) =>
+            `This transfer is ${status}: only a POSTED transfer can be cancelled`,
         );
       }
       const transfer = await tx.stockTransfer.findUniqueOrThrow({

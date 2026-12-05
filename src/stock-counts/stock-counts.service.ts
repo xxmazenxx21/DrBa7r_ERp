@@ -13,6 +13,11 @@ import {
 import { NumberingService } from '../numbering/numbering.service';
 import { StockService } from '../stock/stock.service';
 import { JournalService } from '../journal/journal.service';
+import type { AuthUser } from '../guards/auth.guard';
+import {
+  assertWarehouseInScope,
+  warehouseWhere,
+} from '../utils/permissions/branch-scope';
 import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists } from '../utils/exists/assert-exists';
@@ -79,9 +84,10 @@ export class StockCountsService {
 
   // ------------------------------------------------------------ helpers
 
-  private async getActive(id: string) {
+  /** The count, if it exists AND its warehouse is in the user's branch scope (else 404). */
+  private async getActive(id: string, user: AuthUser) {
     const count = await this.prisma.stockCount.findFirst({
-      where: { id, deletedAt: null },
+      where: { id, deletedAt: null, ...warehouseWhere(user) },
       include: { lines: { orderBy: lineOrder } },
     });
     if (!count) {
@@ -101,12 +107,17 @@ export class StockCountsService {
   private async claimDraft(
     tx: Prisma.TransactionClient,
     id: string,
-    userId: string,
+    user: AuthUser,
     action: string,
   ) {
     const claimed = await tx.stockCount.updateMany({
-      where: { id, deletedAt: null, status: DocumentStatus.DRAFT },
-      data: { modifiedBy: userId },
+      where: {
+        id,
+        deletedAt: null,
+        status: DocumentStatus.DRAFT,
+        ...warehouseWhere(user),
+      },
+      data: { modifiedBy: user.sub },
     });
     if (claimed.count === 0) {
       throw invalidStatus(`Only a DRAFT stock count can be ${action}`);
@@ -124,7 +135,14 @@ export class StockCountsService {
    * (A product the warehouse never had is added with POST
    * /product-inventory (OPENING), not with a count.)
    */
-  async create(dto: CreateStockCountDto, userId: string) {
+  async create(dto: CreateStockCountDto, user: AuthUser) {
+    const userId = user.sub;
+    await assertWarehouseInScope(
+      this.prisma,
+      user,
+      dto.warehouseId,
+      'warehouseId',
+    );
     await assertExists(this.prisma.inventory, 'warehouseId', dto.warehouseId);
     const rows = await this.prisma.productInventory.findMany({
       where: {
@@ -166,12 +184,13 @@ export class StockCountsService {
   }
 
   /** GET /stock-counts: filters, newest first, paginated. */
-  async findAll(query: StockCountQueryDto) {
+  async findAll(query: StockCountQueryDto, user: AuthUser) {
     const where: Prisma.StockCountWhereInput = {
       deletedAt: null,
       warehouseId: query.warehouseId,
       status: query.status,
       countDate: dateFilter(query.dateFrom, query.dateTo),
+      ...warehouseWhere(user),
     };
     const [items, total] = await this.prisma.$transaction([
       this.prisma.stockCount.findMany({
@@ -189,21 +208,21 @@ export class StockCountsService {
   }
 
   /** GET /stock-counts/:id: header + lines (product { id, code, name }). */
-  async findOne(id: string) {
-    await this.getActive(id);
+  async findOne(id: string, user: AuthUser) {
+    await this.getActive(id, user);
     return ok('Stock count returned successfully', await this.getDetail(id));
   }
 
   /** PATCH /stock-counts/:id: countDate / notes, DRAFT only. */
-  async update(id: string, dto: UpdateStockCountDto, userId: string) {
-    const current = await this.getActive(id);
+  async update(id: string, dto: UpdateStockCountDto, user: AuthUser) {
+    const current = await this.getActive(id, user);
     if (current.status !== DocumentStatus.DRAFT) {
       throw invalidStatus(
         `This stock count is ${current.status}: only a DRAFT stock count can be edited`,
       );
     }
     await this.prisma.$transaction(async (tx) => {
-      await this.claimDraft(tx, id, userId, 'edited');
+      await this.claimDraft(tx, id, user, 'edited');
       await tx.stockCount.update({
         where: { id },
         data: {
@@ -221,8 +240,8 @@ export class StockCountsService {
    * not sent keep their value. Every lineId must be a line of THIS count
    * (else 400 field lines.N.lineId). Nothing changes in the stock.
    */
-  async updateLines(id: string, dto: UpdateStockCountLinesDto, userId: string) {
-    const current = await this.getActive(id);
+  async updateLines(id: string, dto: UpdateStockCountLinesDto, user: AuthUser) {
+    const current = await this.getActive(id, user);
     if (current.status !== DocumentStatus.DRAFT) {
       throw invalidStatus(
         `This stock count is ${current.status}: only a DRAFT stock count can be counted`,
@@ -239,7 +258,7 @@ export class StockCountsService {
       }
     });
     await this.prisma.$transaction(async (tx) => {
-      await this.claimDraft(tx, id, userId, 'counted');
+      await this.claimDraft(tx, id, user, 'counted');
       for (const line of dto.lines) {
         await tx.stockCountLine.update({
           where: { id: line.lineId },
@@ -254,10 +273,15 @@ export class StockCountsService {
   }
 
   /** DELETE /stock-counts/:id: soft delete, DRAFT only. */
-  async remove(id: string) {
-    await this.getActive(id);
+  async remove(id: string, user: AuthUser) {
+    await this.getActive(id, user);
     const deleted = await this.prisma.stockCount.updateMany({
-      where: { id, deletedAt: null, status: DocumentStatus.DRAFT },
+      where: {
+        id,
+        deletedAt: null,
+        status: DocumentStatus.DRAFT,
+        ...warehouseWhere(user),
+      },
       data: { deletedAt: new Date() },
     });
     if (deleted.count === 0) {
@@ -287,10 +311,16 @@ export class StockCountsService {
    *    Lines not counted (null) are left alone (difference / unitCost null).
    * Example: Maadi 146, counted 145 -> ADJUSTMENT -1, Maadi 145, difference -1.
    */
-  async post(id: string, userId: string) {
+  async post(id: string, user: AuthUser) {
+    const userId = user.sub;
     await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.stockCount.updateMany({
-        where: { id, deletedAt: null, status: DocumentStatus.DRAFT },
+        where: {
+          id,
+          deletedAt: null,
+          status: DocumentStatus.DRAFT,
+          ...warehouseWhere(user),
+        },
         data: {
           status: DocumentStatus.POSTED,
           postedBy: userId,
@@ -298,7 +328,7 @@ export class StockCountsService {
         },
       });
       if (claimed.count === 0) {
-        const current = await this.getActive(id); // 404 if missing
+        const current = await this.getActive(id, user); // 404 if missing / not in scope
         throw invalidStatus(
           `This stock count is ${current.status}: only a DRAFT stock count can be posted`,
         );

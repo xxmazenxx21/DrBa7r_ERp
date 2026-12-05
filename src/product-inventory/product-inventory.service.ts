@@ -11,6 +11,8 @@ import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists } from '../utils/exists/assert-exists';
 import { StockService } from '../stock/stock.service';
 import { JournalService } from '../journal/journal.service';
+import type { AuthUser } from '../guards/auth.guard';
+import { branchWhere, warehouseWhere } from '../utils/permissions/branch-scope';
 
 @Injectable()
 export class ProductInventoryService {
@@ -30,12 +32,15 @@ export class ProductInventoryService {
   async create(
     inventoryId: string,
     createProductInventoryDto: CreateProductInventoryDto,
-    userId: string,
+    user: AuthUser,
   ) {
-    const inventory = await this.prisma.inventory.findUnique({
+    const userId = user.sub;
+    // a warehouse of another branch is 404, like a missing one (Week 5 Task 4)
+    const inventory = await this.prisma.inventory.findFirst({
       where: {
         id: inventoryId,
         deletedAt: null,
+        ...branchWhere(user),
       },
     });
 
@@ -83,9 +88,9 @@ export class ProductInventoryService {
     );
   }
 
-  async findAllByInventoryId(inventoryId: string) {
+  async findAllByInventoryId(inventoryId: string, user: AuthUser) {
     const inventory = await this.prisma.inventory.findFirst({
-      where: { id: inventoryId, deletedAt: null },
+      where: { id: inventoryId, deletedAt: null, ...branchWhere(user) },
     });
 
     if (!inventory) {
@@ -113,11 +118,12 @@ export class ProductInventoryService {
     return ok('Products in inventory fetched successfully', productInventories);
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, user: AuthUser) {
     const productInventory = await this.prisma.productInventory.findFirst({
       where: {
         id,
         deletedAt: null,
+        ...warehouseWhere(user, 'inventory'),
       },
       include: {
         product: {
@@ -147,12 +153,14 @@ export class ProductInventoryService {
   async update(
     id: string,
     updateProductInventoryDto: UpdateProductInventoryDto,
-    userId: string,
+    user: AuthUser,
   ) {
+    const userId = user.sub;
     const productInventory = await this.prisma.productInventory.findFirst({
       where: {
         id,
         deletedAt: null,
+        ...warehouseWhere(user, 'inventory'),
       },
     });
 
@@ -188,11 +196,13 @@ export class ProductInventoryService {
    * always has quantity 0 and the item card still adds up. The adjustment
    * gets its journal entry (INVENTORY credit / 5102 debit, Task 5).
    */
-  async remove(id: string, userId: string) {
+  async remove(id: string, user: AuthUser) {
+    const userId = user.sub;
     const productInventory = await this.prisma.productInventory.findFirst({
       where: {
         id,
         deletedAt: null,
+        ...warehouseWhere(user, 'inventory'),
       },
     });
 

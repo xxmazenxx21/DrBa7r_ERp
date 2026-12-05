@@ -18,6 +18,7 @@ import {
 } from '../decorators/permissions.decorator';
 import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
+import type { AuthUser } from '../guards/auth.guard';
 
 @Controller('sales-invoices')
 export class SalesInvoicesController {
@@ -25,29 +26,26 @@ export class SalesInvoicesController {
 
   @Post()
   @Permissions(P.SALES_INVOICES_CREATE)
-  create(
-    @Body() dto: CreateSalesInvoiceDto,
-    @CurrentUser('sub') userId: string,
-  ) {
-    return this.salesInvoicesService.create(dto, userId);
+  create(@Body() dto: CreateSalesInvoiceDto, @CurrentUser() user: AuthUser) {
+    return this.salesInvoicesService.create(dto, user);
   }
 
   @Get()
   @Permissions(P.SALES_INVOICES_VIEW)
-  findAll(@Query() query: SalesInvoiceQueryDto) {
-    return this.salesInvoicesService.findAll(query);
+  findAll(@Query() query: SalesInvoiceQueryDto, @CurrentUser() user: AuthUser) {
+    return this.salesInvoicesService.findAll(query, user);
   }
 
   @Get(':id/returnable')
   @PermissionsAny(P.SALES_INVOICES_VIEW, P.SALES_RETURNS_CREATE)
-  returnable(@Param('id') id: string) {
-    return this.salesInvoicesService.returnable(id);
+  returnable(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.salesInvoicesService.returnable(id, user);
   }
 
   @Get(':id')
   @Permissions(P.SALES_INVOICES_VIEW)
-  findOne(@Param('id') id: string) {
-    return this.salesInvoicesService.findOne(id);
+  findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.salesInvoicesService.findOne(id, user);
   }
 
   @Patch(':id')
@@ -55,26 +53,26 @@ export class SalesInvoicesController {
   update(
     @Param('id') id: string,
     @Body() dto: UpdateSalesInvoiceDto,
-    @CurrentUser('sub') userId: string,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.salesInvoicesService.update(id, dto, userId);
+    return this.salesInvoicesService.update(id, dto, user);
   }
 
   @Delete(':id')
   @Permissions(P.SALES_INVOICES_CREATE)
-  remove(@Param('id') id: string, @CurrentUser('sub') userId: string) {
-    return this.salesInvoicesService.remove(id, userId);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.salesInvoicesService.remove(id, user);
   }
 
   @Post(':id/post')
   @Permissions(P.SALES_INVOICES_POST)
-  post(@Param('id') id: string, @CurrentUser('sub') userId: string) {
-    return this.salesInvoicesService.post(id, userId);
+  post(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.salesInvoicesService.post(id, user);
   }
 
   @Post(':id/cancel')
   @Permissions(P.SALES_INVOICES_CANCEL)
-  cancel(@Param('id') id: string, @CurrentUser('sub') userId: string) {
-    return this.salesInvoicesService.cancel(id, userId);
+  cancel(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.salesInvoicesService.cancel(id, user);
   }
 }

@@ -14,6 +14,11 @@ import { NumberingService } from '../numbering/numbering.service';
 import { ProductUnitsService } from '../product-units/product-units.service';
 import { StockService } from '../stock/stock.service';
 import { JournalService } from '../journal/journal.service';
+import type { AuthUser } from '../guards/auth.guard';
+import {
+  assertBranchInScope,
+  branchWhere,
+} from '../utils/permissions/branch-scope';
 import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists, doesNotExist } from '../utils/exists/assert-exists';
@@ -130,9 +135,10 @@ export class PurchaseReturnsService {
 
   // ------------------------------------------------------------ helpers
 
-  private async getActive(id: string) {
+  /** The return, if it exists AND is in the user's branch scope (else 404). */
+  private async getActive(id: string, user: AuthUser) {
     const ret = await this.prisma.purchaseReturn.findFirst({
-      where: { id, deletedAt: null },
+      where: { id, deletedAt: null, ...branchWhere(user) },
       include: { lines: { orderBy: { id: 'asc' } } },
     });
     if (!ret) {
@@ -235,7 +241,11 @@ export class PurchaseReturnsService {
    * NOT linked: the user sends supplier, branch, warehouse, product, unit,
    *   price, discount and tax himself (like an invoice).
    */
-  private async build(input: ReturnInput, excludeReturnId?: string) {
+  private async build(
+    input: ReturnInput,
+    user: AuthUser,
+    excludeReturnId?: string,
+  ) {
     const invoice = input.purchaseInvoiceId
       ? await this.prisma.purchaseInvoice.findFirst({
           where: { id: input.purchaseInvoiceId, deletedAt: null },
@@ -244,6 +254,10 @@ export class PurchaseReturnsService {
       : null;
     if (input.purchaseInvoiceId && !invoice)
       throw doesNotExist('purchaseInvoiceId');
+    // Branch scope (Week 5 Task 4): a linked return is in its invoice's branch.
+    if (invoice) {
+      assertBranchInScope(user, invoice.branchId, 'purchaseInvoiceId');
+    }
     if (invoice && invoice.status !== DocumentStatus.POSTED) {
       throw badRequest(
         `purchaseInvoiceId must be a POSTED invoice (this one is ${invoice.status})`,
@@ -290,6 +304,7 @@ export class PurchaseReturnsService {
         );
       }
     }
+    assertBranchInScope(user, branchId);
     await assertExists(this.prisma.supplier, 'supplierId', supplierId!);
     await assertExists(this.prisma.branch, 'branchId', branchId!);
     await assertWarehouseInBranch(this.prisma, warehouseId!, branchId!);
@@ -448,21 +463,25 @@ export class PurchaseReturnsService {
   // ------------------------------------------------------------ CRUD
 
   /** POST /purchase-returns: a new DRAFT return (no stock effect yet). */
-  async create(dto: CreatePurchaseReturnDto, userId: string) {
-    const built = await this.build({
-      returnDate: toDate(dto.returnDate),
-      reason: dto.reason ?? null,
-      purchaseInvoiceId: dto.purchaseInvoiceId ?? null,
-      supplierId: dto.supplierId,
-      branchId: dto.branchId,
-      warehouseId: dto.warehouseId,
-      discountPercent: dto.discountPercent,
-      discountValue: dto.discountValue,
-      taxPercent: dto.taxPercent,
-      refundAmount: dto.refundAmount,
-      notes: dto.notes ?? null,
-      lines: dto.lines,
-    });
+  async create(dto: CreatePurchaseReturnDto, user: AuthUser) {
+    const userId = user.sub;
+    const built = await this.build(
+      {
+        returnDate: toDate(dto.returnDate),
+        reason: dto.reason ?? null,
+        purchaseInvoiceId: dto.purchaseInvoiceId ?? null,
+        supplierId: dto.supplierId,
+        branchId: dto.branchId,
+        warehouseId: dto.warehouseId,
+        discountPercent: dto.discountPercent,
+        discountValue: dto.discountValue,
+        taxPercent: dto.taxPercent,
+        refundAmount: dto.refundAmount,
+        notes: dto.notes ?? null,
+        lines: dto.lines,
+      },
+      user,
+    );
     const { id } = await this.prisma.$transaction(async (tx) => {
       const code = await this.numbering.next(tx, 'PR', built.header.returnDate);
       return tx.purchaseReturn.create({
@@ -479,13 +498,14 @@ export class PurchaseReturnsService {
   }
 
   /** GET /purchase-returns: filters, newest first, paginated. */
-  async findAll(query: PurchaseReturnQueryDto) {
+  async findAll(query: PurchaseReturnQueryDto, user: AuthUser) {
     const where: Prisma.PurchaseReturnWhereInput = {
       deletedAt: null,
       supplierId: query.supplierId,
       purchaseInvoiceId: query.purchaseInvoiceId,
       status: query.status,
       returnDate: dateFilter(query.dateFrom, query.dateTo),
+      ...branchWhere(user),
     };
     const [items, total] = await this.prisma.$transaction([
       this.prisma.purchaseReturn.findMany({
@@ -503,8 +523,8 @@ export class PurchaseReturnsService {
   }
 
   /** GET /purchase-returns/:id: header + lines + the original invoice. */
-  async findOne(id: string) {
-    await this.getActive(id);
+  async findOne(id: string, user: AuthUser) {
+    await this.getActive(id, user);
     return ok(
       'Purchase return returned successfully',
       await this.getDetail(id),
@@ -516,8 +536,9 @@ export class PurchaseReturnsService {
    * is saved and the WHOLE return is checked and computed again (like a
    * create). "lines", when sent, REPLACES all lines.
    */
-  async update(id: string, dto: UpdatePurchaseReturnDto, userId: string) {
-    const current = await this.getActive(id);
+  async update(id: string, dto: UpdatePurchaseReturnDto, user: AuthUser) {
+    const userId = user.sub;
+    const current = await this.getActive(id, user);
     if (current.status !== DocumentStatus.DRAFT) {
       throw invalidStatus(
         `This return is ${current.status}: only a DRAFT return can be edited`,
@@ -568,13 +589,19 @@ export class PurchaseReturnsService {
             notes: l.notes,
           })),
       },
+      user,
       id,
     );
 
     await this.prisma.$transaction(async (tx) => {
       // Re-check DRAFT INSIDE the transaction (locks the row).
       const claimed = await tx.purchaseReturn.updateMany({
-        where: { id, deletedAt: null, status: DocumentStatus.DRAFT },
+        where: {
+          id,
+          deletedAt: null,
+          status: DocumentStatus.DRAFT,
+          ...branchWhere(user),
+        },
         data: { modifiedBy: userId },
       });
       if (claimed.count === 0) {
@@ -592,10 +619,15 @@ export class PurchaseReturnsService {
   }
 
   /** DELETE /purchase-returns/:id: soft delete, DRAFT only. */
-  async remove(id: string) {
-    await this.getActive(id);
+  async remove(id: string, user: AuthUser) {
+    await this.getActive(id, user);
     const deleted = await this.prisma.purchaseReturn.updateMany({
-      where: { id, deletedAt: null, status: DocumentStatus.DRAFT },
+      where: {
+        id,
+        deletedAt: null,
+        status: DocumentStatus.DRAFT,
+        ...branchWhere(user),
+      },
       data: { deletedAt: new Date() },
     });
     if (deleted.count === 0) {
@@ -620,10 +652,16 @@ export class PurchaseReturnsService {
    *    and nothing is posted.
    * Last step: the journal entry (JournalService.recordDocument, Week 4).
    */
-  async post(id: string, userId: string) {
+  async post(id: string, user: AuthUser) {
+    const userId = user.sub;
     await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.purchaseReturn.updateMany({
-        where: { id, deletedAt: null, status: DocumentStatus.DRAFT },
+        where: {
+          id,
+          deletedAt: null,
+          status: DocumentStatus.DRAFT,
+          ...branchWhere(user),
+        },
         data: {
           status: DocumentStatus.POSTED,
           postedBy: userId,
@@ -631,7 +669,7 @@ export class PurchaseReturnsService {
         },
       });
       if (claimed.count === 0) {
-        const current = await this.getActive(id); // 404 if missing
+        const current = await this.getActive(id, user); // 404 if missing / not in scope
         throw invalidStatus(
           `This return is ${current.status}: only a DRAFT return can be posted`,
         );
@@ -703,10 +741,16 @@ export class PurchaseReturnsService {
    *    with (from the StockMovement).
    * Last step: the entry is reversed (JournalService.reverseDocument, Week 4).
    */
-  async cancel(id: string, userId: string) {
+  async cancel(id: string, user: AuthUser) {
+    const userId = user.sub;
     await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.purchaseReturn.updateMany({
-        where: { id, deletedAt: null, status: DocumentStatus.POSTED },
+        where: {
+          id,
+          deletedAt: null,
+          status: DocumentStatus.POSTED,
+          ...branchWhere(user),
+        },
         data: {
           status: DocumentStatus.CANCELLED,
           cancelledBy: userId,
@@ -714,7 +758,7 @@ export class PurchaseReturnsService {
         },
       });
       if (claimed.count === 0) {
-        const current = await this.getActive(id); // 404 if missing
+        const current = await this.getActive(id, user); // 404 if missing / not in scope
         throw invalidStatus(
           `This return is ${current.status}: only a POSTED return can be cancelled`,
         );

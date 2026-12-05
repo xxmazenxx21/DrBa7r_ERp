@@ -13,6 +13,11 @@ import {
 import { NumberingService } from '../numbering/numbering.service';
 import { JournalService } from '../journal/journal.service';
 import { AccountsService } from '../accounts/accounts.service';
+import type { AuthUser } from '../guards/auth.guard';
+import {
+  assertBranchInScope,
+  branchWhere,
+} from '../utils/permissions/branch-scope';
 import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists } from '../utils/exists/assert-exists';
@@ -118,10 +123,10 @@ export class VouchersService {
 
   // ------------------------------------------------------------ helpers
 
-  /** The active voucher OF THIS TYPE, or 404. */
-  private async getActive(type: VoucherType, id: string) {
+  /** The active voucher OF THIS TYPE in the user's branch scope, or 404. */
+  private async getActive(type: VoucherType, id: string, user: AuthUser) {
     const voucher = await this.prisma.voucher.findFirst({
-      where: { id, voucherType: type, deletedAt: null },
+      where: { id, voucherType: type, deletedAt: null, ...branchWhere(user) },
     });
     if (!voucher) {
       throw new NotFoundException(`${KIND[type].name} with id ${id} not found`);
@@ -230,10 +235,11 @@ export class VouchersService {
   private async refuse(
     type: VoucherType,
     id: string,
+    user: AuthUser,
     needed: string,
     action: string,
   ) {
-    const current = await this.getActive(type, id); // 404 if missing / other type
+    const current = await this.getActive(type, id, user); // 404 if missing / other type / not in scope
     return invalidStatus(
       `This voucher is ${current.status}: only a ${needed} voucher can be ${action}`,
     );
@@ -242,7 +248,9 @@ export class VouchersService {
   // ------------------------------------------------------------ CRUD
 
   /** POST: a new DRAFT voucher, number RV / PV-<year of voucherDate>-NNNNNN. */
-  async create(type: VoucherType, dto: CreateVoucherDto, userId: string) {
+  async create(type: VoucherType, dto: CreateVoucherDto, user: AuthUser) {
+    const userId = user.sub;
+    assertBranchInScope(user, dto.branchId);
     const input = this.fromDto(dto);
     await this.assertVoucher(this.prisma, input);
     const { id } = await this.prisma.$transaction(async (tx) => {
@@ -268,7 +276,7 @@ export class VouchersService {
   }
 
   /** GET: filters + search (code / reference / notes), newest first, paginated. */
-  async findAll(type: VoucherType, query: VoucherQueryDto) {
+  async findAll(type: VoucherType, query: VoucherQueryDto, user: AuthUser) {
     const search = query.search
       ? { contains: query.search, mode: 'insensitive' as const }
       : undefined;
@@ -283,6 +291,7 @@ export class VouchersService {
       branchId: query.branchId,
       status: query.status,
       voucherDate: dateFilter(query.dateFrom, query.dateTo),
+      AND: [branchWhere(user)],
       ...(search && {
         OR: [{ code: search }, { reference: search }, { notes: search }],
       }),
@@ -303,8 +312,8 @@ export class VouchersService {
   }
 
   /** GET /:id: the voucher + branch + cash box + party + journalEntry { id, code }. */
-  async findOne(type: VoucherType, id: string) {
-    await this.getActive(type, id);
+  async findOne(type: VoucherType, id: string, user: AuthUser) {
+    await this.getActive(type, id, user);
     return ok(
       `${KIND[type].name} returned successfully`,
       await this.getDetail(id),
@@ -320,9 +329,11 @@ export class VouchersService {
     type: VoucherType,
     id: string,
     dto: UpdateVoucherDto,
-    userId: string,
+    user: AuthUser,
   ) {
-    const current = await this.getActive(type, id);
+    const userId = user.sub;
+    const current = await this.getActive(type, id, user);
+    if (dto.branchId !== undefined) assertBranchInScope(user, dto.branchId);
     if (current.status !== DocumentStatus.DRAFT) {
       throw invalidStatus(
         `This voucher is ${current.status}: only a DRAFT voucher can be edited`,
@@ -362,11 +373,12 @@ export class VouchersService {
           voucherType: type,
           deletedAt: null,
           status: DocumentStatus.DRAFT,
+          ...branchWhere(user),
         },
         data: { ...this.columns(input), modifiedBy: userId },
       });
       if (claimed.count === 0) {
-        throw await this.refuse(type, id, 'DRAFT', 'edited');
+        throw await this.refuse(type, id, user, 'DRAFT', 'edited');
       }
     });
     return ok(
@@ -376,19 +388,21 @@ export class VouchersService {
   }
 
   /** DELETE /:id: soft delete, DRAFT only (a POSTED voucher is cancelled). */
-  async remove(type: VoucherType, id: string, userId: string) {
-    await this.getActive(type, id);
+  async remove(type: VoucherType, id: string, user: AuthUser) {
+    const userId = user.sub;
+    await this.getActive(type, id, user);
     const deleted = await this.prisma.voucher.updateMany({
       where: {
         id,
         voucherType: type,
         deletedAt: null,
         status: DocumentStatus.DRAFT,
+        ...branchWhere(user),
       },
       data: { deletedAt: new Date(), modifiedBy: userId },
     });
     if (deleted.count === 0) {
-      throw await this.refuse(type, id, 'DRAFT', 'deleted');
+      throw await this.refuse(type, id, user, 'DRAFT', 'deleted');
     }
     return ok(`${KIND[type].name} deleted successfully`, null);
   }
@@ -405,7 +419,8 @@ export class VouchersService {
    * Example: RV 300 from صيدلية الشفاء -> 1101 الخزنة debit 300 / 1103
    * العملاء (الشفاء) credit 300.
    */
-  async post(type: VoucherType, id: string, userId: string) {
+  async post(type: VoucherType, id: string, user: AuthUser) {
+    const userId = user.sub;
     await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.voucher.updateMany({
         where: {
@@ -413,6 +428,7 @@ export class VouchersService {
           voucherType: type,
           deletedAt: null,
           status: DocumentStatus.DRAFT,
+          ...branchWhere(user),
         },
         data: {
           status: DocumentStatus.POSTED,
@@ -421,7 +437,7 @@ export class VouchersService {
         },
       });
       if (claimed.count === 0) {
-        throw await this.refuse(type, id, 'DRAFT', 'posted');
+        throw await this.refuse(type, id, user, 'DRAFT', 'posted');
       }
       const voucher = await tx.voucher.findUniqueOrThrow({ where: { id } });
       await this.assertVoucher(tx, voucher);
@@ -449,7 +465,8 @@ export class VouchersService {
    * date is POSTED (decision 11). journalEntryId keeps pointing to the
    * original entry.
    */
-  async cancel(type: VoucherType, id: string, userId: string) {
+  async cancel(type: VoucherType, id: string, user: AuthUser) {
+    const userId = user.sub;
     await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.voucher.updateMany({
         where: {
@@ -457,6 +474,7 @@ export class VouchersService {
           voucherType: type,
           deletedAt: null,
           status: DocumentStatus.POSTED,
+          ...branchWhere(user),
         },
         data: {
           status: DocumentStatus.CANCELLED,
@@ -465,7 +483,7 @@ export class VouchersService {
         },
       });
       if (claimed.count === 0) {
-        throw await this.refuse(type, id, 'POSTED', 'cancelled');
+        throw await this.refuse(type, id, user, 'POSTED', 'cancelled');
       }
       await this.journal.reverseDocument(tx, KIND[type].docType, id, userId);
     });

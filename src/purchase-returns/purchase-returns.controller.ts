@@ -15,6 +15,7 @@ import { PurchaseReturnQueryDto } from './dto/purchase-return-query.dto';
 import { Permissions } from '../decorators/permissions.decorator';
 import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
+import type { AuthUser } from '../guards/auth.guard';
 
 @Controller('purchase-returns')
 export class PurchaseReturnsController {
@@ -24,23 +25,23 @@ export class PurchaseReturnsController {
 
   @Post()
   @Permissions(P.PURCHASE_RETURNS_CREATE)
-  create(
-    @Body() dto: CreatePurchaseReturnDto,
-    @CurrentUser('sub') userId: string,
-  ) {
-    return this.purchaseReturnsService.create(dto, userId);
+  create(@Body() dto: CreatePurchaseReturnDto, @CurrentUser() user: AuthUser) {
+    return this.purchaseReturnsService.create(dto, user);
   }
 
   @Get()
   @Permissions(P.PURCHASE_RETURNS_VIEW)
-  findAll(@Query() query: PurchaseReturnQueryDto) {
-    return this.purchaseReturnsService.findAll(query);
+  findAll(
+    @Query() query: PurchaseReturnQueryDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.purchaseReturnsService.findAll(query, user);
   }
 
   @Get(':id')
   @Permissions(P.PURCHASE_RETURNS_VIEW)
-  findOne(@Param('id') id: string) {
-    return this.purchaseReturnsService.findOne(id);
+  findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.purchaseReturnsService.findOne(id, user);
   }
 
   @Patch(':id')
@@ -48,26 +49,26 @@ export class PurchaseReturnsController {
   update(
     @Param('id') id: string,
     @Body() dto: UpdatePurchaseReturnDto,
-    @CurrentUser('sub') userId: string,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.purchaseReturnsService.update(id, dto, userId);
+    return this.purchaseReturnsService.update(id, dto, user);
   }
 
   @Delete(':id')
   @Permissions(P.PURCHASE_RETURNS_CREATE)
-  remove(@Param('id') id: string) {
-    return this.purchaseReturnsService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.purchaseReturnsService.remove(id, user);
   }
 
   @Post(':id/post')
   @Permissions(P.PURCHASE_RETURNS_POST)
-  post(@Param('id') id: string, @CurrentUser('sub') userId: string) {
-    return this.purchaseReturnsService.post(id, userId);
+  post(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.purchaseReturnsService.post(id, user);
   }
 
   @Post(':id/cancel')
   @Permissions(P.PURCHASE_RETURNS_CANCEL)
-  cancel(@Param('id') id: string, @CurrentUser('sub') userId: string) {
-    return this.purchaseReturnsService.cancel(id, userId);
+  cancel(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.purchaseReturnsService.cancel(id, user);
   }
 }

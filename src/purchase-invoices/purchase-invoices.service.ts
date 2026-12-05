@@ -16,6 +16,11 @@ import { NumberingService } from '../numbering/numbering.service';
 import { ProductUnitsService } from '../product-units/product-units.service';
 import { StockService } from '../stock/stock.service';
 import { JournalService } from '../journal/journal.service';
+import type { AuthUser } from '../guards/auth.guard';
+import {
+  assertBranchInScope,
+  branchWhere,
+} from '../utils/permissions/branch-scope';
 import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists, doesNotExist } from '../utils/exists/assert-exists';
@@ -167,9 +172,10 @@ export class PurchaseInvoicesService {
 
   // ------------------------------------------------------------ helpers
 
-  private async getActive(id: string) {
+  /** The invoice, if it exists AND is in the user's branch scope (else 404). */
+  private async getActive(id: string, user: AuthUser) {
     const invoice = await this.prisma.purchaseInvoice.findFirst({
-      where: { id, deletedAt: null },
+      where: { id, deletedAt: null, ...branchWhere(user) },
       include: { lines: { orderBy: { id: 'asc' } } },
     });
     if (!invoice) {
@@ -341,7 +347,8 @@ export class PurchaseInvoicesService {
   // ------------------------------------------------------------ CRUD
 
   /** POST /purchase-invoices: a new DRAFT invoice (no stock effect yet). */
-  async create(dto: CreatePurchaseInvoiceDto, userId: string) {
+  async create(dto: CreatePurchaseInvoiceDto, user: AuthUser) {
+    assertBranchInScope(user, dto.branchId);
     const built = await this.build(
       {
         supplierInvoiceNumber: dto.supplierInvoiceNumber ?? null,
@@ -363,7 +370,7 @@ export class PurchaseInvoicesService {
       true,
     );
     const { id } = await this.prisma.$transaction((tx) =>
-      this.insertInvoice(tx, built, userId),
+      this.insertInvoice(tx, built, user.sub),
     );
     return ok(
       'Purchase invoice created successfully',
@@ -382,8 +389,9 @@ export class PurchaseInvoicesService {
     tx: Tx,
     quotation: QuotationForInvoice,
     dto: FromQuotationInput,
-    userId: string,
+    user: AuthUser,
   ) {
+    assertBranchInScope(user, quotation.branchId);
     const warehouseId = dto.warehouseId ?? quotation.warehouseId;
     if (!warehouseId) {
       throw badRequest(
@@ -417,11 +425,11 @@ export class PurchaseInvoicesService {
       },
       false,
     );
-    return this.insertInvoice(tx, built, userId);
+    return this.insertInvoice(tx, built, user.sub);
   }
 
   /** GET /purchase-invoices: filters + search, newest first, paginated. */
-  async findAll(query: PurchaseInvoiceQueryDto) {
+  async findAll(query: PurchaseInvoiceQueryDto, user: AuthUser) {
     const search = query.search
       ? { contains: query.search, mode: 'insensitive' as const }
       : undefined;
@@ -433,6 +441,7 @@ export class PurchaseInvoicesService {
       status: query.status,
       paymentType: query.paymentType,
       invoiceDate: dateFilter(query.dateFrom, query.dateTo),
+      AND: [branchWhere(user)],
       ...(search && {
         OR: [
           { code: search },
@@ -458,8 +467,8 @@ export class PurchaseInvoicesService {
   }
 
   /** GET /purchase-invoices/:id: header + lines + its purchase returns. */
-  async findOne(id: string) {
-    await this.getActive(id);
+  async findOne(id: string, user: AuthUser) {
+    await this.getActive(id, user);
     return ok(
       'Purchase invoice returned successfully',
       await this.getDetail(id),
@@ -471,8 +480,10 @@ export class PurchaseInvoicesService {
    * "lines", when sent, REPLACES all lines. Totals and paid / remaining are
    * always computed again. Only the parts that changed are re-checked.
    */
-  async update(id: string, dto: UpdatePurchaseInvoiceDto, userId: string) {
-    const current = await this.getActive(id);
+  async update(id: string, dto: UpdatePurchaseInvoiceDto, user: AuthUser) {
+    const userId = user.sub;
+    const current = await this.getActive(id, user);
+    if (dto.branchId !== undefined) assertBranchInScope(user, dto.branchId);
     if (current.status !== DocumentStatus.DRAFT) {
       throw invalidStatus(
         `This invoice is ${current.status}: only a DRAFT invoice can be edited`,
@@ -552,7 +563,12 @@ export class PurchaseInvoicesService {
       // Re-check DRAFT INSIDE the transaction (locks the row): a post at the
       // same moment can't slip in between.
       const claimed = await tx.purchaseInvoice.updateMany({
-        where: { id, deletedAt: null, status: DocumentStatus.DRAFT },
+        where: {
+          id,
+          deletedAt: null,
+          status: DocumentStatus.DRAFT,
+          ...branchWhere(user),
+        },
         data: { modifiedBy: userId },
       });
       if (claimed.count === 0) {
@@ -595,11 +611,17 @@ export class PurchaseInvoicesService {
    *    it can be converted again. (Cancel of a POSTED invoice does NOT do
    *    this: the quotation stays CONVERTED and keeps the link.)
    */
-  async remove(id: string, userId: string) {
-    await this.getActive(id);
+  async remove(id: string, user: AuthUser) {
+    const userId = user.sub;
+    await this.getActive(id, user);
     await this.prisma.$transaction(async (tx) => {
       const deleted = await tx.purchaseInvoice.updateMany({
-        where: { id, deletedAt: null, status: DocumentStatus.DRAFT },
+        where: {
+          id,
+          deletedAt: null,
+          status: DocumentStatus.DRAFT,
+          ...branchWhere(user),
+        },
         data: { deletedAt: new Date() },
       });
       if (deleted.count === 0) {
@@ -674,10 +696,16 @@ export class PurchaseInvoicesService {
    * Tax is not part of the stock cost.
    * Last step: the journal entry (JournalService.recordDocument, Week 4).
    */
-  async post(id: string, userId: string) {
+  async post(id: string, user: AuthUser) {
+    const userId = user.sub;
     await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.purchaseInvoice.updateMany({
-        where: { id, deletedAt: null, status: DocumentStatus.DRAFT },
+        where: {
+          id,
+          deletedAt: null,
+          status: DocumentStatus.DRAFT,
+          ...branchWhere(user),
+        },
         data: {
           status: DocumentStatus.POSTED,
           postedBy: userId,
@@ -685,7 +713,7 @@ export class PurchaseInvoicesService {
         },
       });
       if (claimed.count === 0) {
-        const current = await this.getActive(id); // 404 if missing
+        const current = await this.getActive(id, user); // 404 if missing / not in scope
         throw invalidStatus(
           `This invoice is ${current.status}: only a DRAFT invoice can be posted`,
         );
@@ -768,10 +796,16 @@ export class PurchaseInvoicesService {
    * so the two can't happen at the same moment.)
    * Last step: the entry is reversed (JournalService.reverseDocument, Week 4).
    */
-  async cancel(id: string, userId: string) {
+  async cancel(id: string, user: AuthUser) {
+    const userId = user.sub;
     await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.purchaseInvoice.updateMany({
-        where: { id, deletedAt: null, status: DocumentStatus.POSTED },
+        where: {
+          id,
+          deletedAt: null,
+          status: DocumentStatus.POSTED,
+          ...branchWhere(user),
+        },
         data: {
           status: DocumentStatus.CANCELLED,
           cancelledBy: userId,
@@ -779,7 +813,7 @@ export class PurchaseInvoicesService {
         },
       });
       if (claimed.count === 0) {
-        const current = await this.getActive(id); // 404 if missing
+        const current = await this.getActive(id, user); // 404 if missing / not in scope
         throw invalidStatus(
           `This invoice is ${current.status}: only a POSTED invoice can be cancelled`,
         );
@@ -845,8 +879,8 @@ export class PurchaseInvoicesService {
    * returned = sum of the POSTED (not deleted) purchase-return lines that
    * point to the line (DRAFT returns don't count yet).
    */
-  async returnable(id: string) {
-    await this.getActive(id);
+  async returnable(id: string, user: AuthUser) {
+    await this.getActive(id, user);
     const invoice = await this.getDetail(id);
     const rows = await this.prisma.purchaseReturnLine.groupBy({
       by: ['purchaseInvoiceLineId'],

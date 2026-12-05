@@ -22,8 +22,8 @@ Base URL
 http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
 
 
-Where we are: Tasks 1, 2 and 3 done
------------------------------------
+Where we are: Tasks 1, 2, 3 and 4 done
+--------------------------------------
 Task 1 (setup) added the new TABLES and the permission LIST in code:
   - 3 new tables: AppRole (the roles), AuditLog (the audit log, empty until
     Task 6), CompanySetting (ONE row, id 'company'; its API comes in Task 7).
@@ -67,6 +67,15 @@ Task 3 (roles and users) added the roles screen and the users rules:
     deleted before) (doc/week1/users.txt).
   - PATCH /auth/password: every logged-in user changes their own password.
   - Changes for the frontend: PART 0 entries 0.7 - 0.10 and PART 3.
+Task 4 (branch scope) limits a user without branches.all to his branch:
+  - src/utils/permissions/branch-scope.ts (scopeBranch, branchWhere,
+    warehouseWhere, assertBranchInScope, assertWarehouseInScope), used by the
+    documents, vouchers, manual entries, transfers, counts and the stock
+    screens: lists filtered, another branch's document = the SAME 404 as "not
+    found", writing to another branch = 403 FORBIDDEN with the field. See
+    "Branch scope" below. No response shape changed; the admin sees
+    everything as before.
+  - Changes for the frontend: PART 0 entry 0.11 and PART 4.
 
 
 The Week 5 story
@@ -369,3 +378,80 @@ role-storekeeper yet. Since Task 2 the roles decide (the old guard
 "SUPERADMIN only" is gone); the migration week5_drop_user_role filled the
 roleId of the users made between Task 1 and Task 2 the same way, then dropped
 the old column.
+
+
+Branch scope (نطاق الفرع, Task 4)
+--------------------------------
+Who is scoped: a user whose role is NOT the system administrator and does NOT
+have branches.all (AuthUser.allBranches = false). He works on user.branchId
+only. Among the default roles: بياع, أمين مخزن, عرض فقط (مدير and محاسب have
+branches.all). The system administrator passes the scope (rule 2).
+
+The helpers (src/utils/permissions/branch-scope.ts) - every new list /
+get-by-id / write of a branch document uses them:
+  scopeBranch(user)                   null = all branches; else the user's branchId.
+                                      A scoped user WITHOUT a branch -> 403
+                                      FORBIDDEN field branchId "Your user is not
+                                      linked to a branch" (any scoped endpoint)
+  branchWhere(user)                   Prisma where: {} or { branchId }
+  warehouseWhere(user, relation)      Prisma where: {} or { <relation>: { branchId } }
+                                      (relation 'warehouse', 'inventory', 'fromWarehouse' ...)
+  assertBranchInScope(user, branchId, field = 'branchId')
+                                      a branch the user writes to; not his (or null)
+                                      -> 403 FORBIDDEN on <field> "You can only work
+                                      on your own branch"
+  assertWarehouseInScope(db, user, warehouseId, field)
+                                      reads Inventory.branchId, then the same 403
+                                      (a missing warehouse is left to the normal
+                                      400 DOES_NOT_EXIST / 404 check)
+
+The 403 bodies:
+  403 { "statusCode": 403, "message": "You can only work on your own branch",
+        "error": "Forbidden", "code": "FORBIDDEN", "field": "branchId" }   (or the field of the table)
+  403 { "statusCode": 403, "message": "Your user is not linked to a branch",
+        "error": "Forbidden", "code": "FORBIDDEN", "field": "branchId" }
+The 404 of another branch's document is EXACTLY the "not found" one (same
+message, field null), so nobody learns that the document exists.
+
+How every module applies it
+  Module                         List                         GET /:id + post / cancel /      Create / update (403)
+                                                              edit / delete / status
+  purchase / sales quotations,   branchWhere                  not his branch -> 404           branchId in the body
+  purchase / sales invoices,                                  (also /:id/returnable,          (convert-to-invoice:
+  receipt / payment vouchers                                  /:id/status, convert)           the quotation's)
+  purchase / sales returns       branchWhere                  not his branch -> 404           linked: the invoice's branch,
+                                                                                              field purchaseInvoiceId /
+                                                                                              salesInvoiceId; a not linked
+                                                                                              purchase return: branchId
+  manual entries                 branchWhere (an entry whose  not his branch -> 404           branchId; a scoped user MUST
+  (/journal-entries)             branchId is null is seen                                     send his branch (null -> 403)
+                                 only with branches.all)
+  stock transfers                the source OR the            the same condition, else 404    create, edit, delete, post,
+                                 destination warehouse in                                     cancel: the SOURCE warehouse
+                                 his branch                                                   in his branch, field
+                                                                                              fromWarehouseId
+  stock counts                   warehouseWhere               not his branch -> 404           warehouseId
+  /product-inventory             GET /inventory/:inventoryId: not his branch -> 404           :inventoryId in the URL ->
+                                 a warehouse of another                                       404 (like the read)
+                                 branch -> 404
+  /stock-movements + item-card   warehouseWhere (?warehouseId item-card with a warehouse      -
+                                 of another branch -> empty   of another branch -> 404
+                                 list)
+  GET /products/:id              -                            productInventories: only the    -
+                                                              warehouses of his branch
+
+How it is done: the list's where gets the filter; get-by-id uses findFirst
+with the filter (missing or outside -> 404); every conditional status write
+(updateMany DRAFT -> POSTED ...) gets the filter too, and when it changes
+nothing, findFirst WITH the filter decides 404 (not visible) or 409
+INVALID_STATUS (as before). The services take user: AuthUser
+(@CurrentUser()) instead of the user id; createdBy / postedBy are still
+user.sub.
+
+NOT scoped: customers, suppliers, products, employees, users, the chart of
+accounts and its reports (statements, ledger, trial balance, integrity:
+reports.accounts is for the accountant and the manager, who have
+branches.all), and the open dropdowns (GET /branch, /inventory, ...): the
+branch and warehouse lists stay complete so the frontend can show the names
+on old documents; the FRONTEND filters the dropdowns by the user's branch
+(FRONTEND PART 4).

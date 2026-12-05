@@ -15,6 +15,7 @@ import { JournalEntryQueryDto } from './dto/journal-entry-query.dto';
 import { Permissions } from '../decorators/permissions.decorator';
 import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
+import type { AuthUser } from '../guards/auth.guard';
 
 @Controller('journal-entries')
 export class JournalEntriesController {
@@ -22,23 +23,20 @@ export class JournalEntriesController {
 
   @Post()
   @Permissions(P.JOURNAL_ENTRIES_CREATE)
-  create(
-    @Body() dto: CreateJournalEntryDto,
-    @CurrentUser('sub') userId: string,
-  ) {
-    return this.journalEntriesService.create(dto, userId);
+  create(@Body() dto: CreateJournalEntryDto, @CurrentUser() user: AuthUser) {
+    return this.journalEntriesService.create(dto, user);
   }
 
   @Get()
   @Permissions(P.JOURNAL_ENTRIES_VIEW)
-  findAll(@Query() query: JournalEntryQueryDto) {
-    return this.journalEntriesService.findAll(query);
+  findAll(@Query() query: JournalEntryQueryDto, @CurrentUser() user: AuthUser) {
+    return this.journalEntriesService.findAll(query, user);
   }
 
   @Get(':id')
   @Permissions(P.JOURNAL_ENTRIES_VIEW)
-  findOne(@Param('id') id: string) {
-    return this.journalEntriesService.findOne(id);
+  findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.journalEntriesService.findOne(id, user);
   }
 
   @Patch(':id')
@@ -46,26 +44,26 @@ export class JournalEntriesController {
   update(
     @Param('id') id: string,
     @Body() dto: UpdateJournalEntryDto,
-    @CurrentUser('sub') userId: string,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.journalEntriesService.update(id, dto, userId);
+    return this.journalEntriesService.update(id, dto, user);
   }
 
   @Delete(':id')
   @Permissions(P.JOURNAL_ENTRIES_CREATE)
-  remove(@Param('id') id: string, @CurrentUser('sub') userId: string) {
-    return this.journalEntriesService.remove(id, userId);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.journalEntriesService.remove(id, user);
   }
 
   @Post(':id/post')
   @Permissions(P.JOURNAL_ENTRIES_POST)
-  post(@Param('id') id: string, @CurrentUser('sub') userId: string) {
-    return this.journalEntriesService.post(id, userId);
+  post(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.journalEntriesService.post(id, user);
   }
 
   @Post(':id/cancel')
   @Permissions(P.JOURNAL_ENTRIES_CANCEL)
-  cancel(@Param('id') id: string, @CurrentUser('sub') userId: string) {
-    return this.journalEntriesService.cancel(id, userId);
+  cancel(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.journalEntriesService.cancel(id, user);
   }
 }

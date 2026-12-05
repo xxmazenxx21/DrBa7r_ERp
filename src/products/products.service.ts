@@ -12,6 +12,8 @@ import { generateUniqueCode } from '../utils/code-generator/code.generator';
 import { ok } from '../utils/response/response';
 import { assertExists } from '../utils/exists/assert-exists';
 import { assertNotUsedByDeleted } from '../utils/unique/deleted-unique';
+import type { AuthUser } from '../guards/auth.guard';
+import { warehouseWhere } from '../utils/permissions/branch-scope';
 
 @Injectable()
 export class ProductsService {
@@ -88,14 +90,22 @@ export class ProductsService {
     return ok('Products fetched successfully', products);
   }
 
-  async findOne(id: string) {
+  /**
+   * GET /products/:id. The product itself is not branch-scoped, but its
+   * stock rows (productInventories) are: a scoped user sees only those of his
+   * branch's warehouses (Week 5 Task 4). Without `user` (internal use) all.
+   */
+  async findOne(id: string, user?: AuthUser) {
     const product = await this.prisma.product.findFirst({
       where: { id, deletedAt: null },
       include: {
         category: true,
         primaryItemUnit: true,
         productInventories: {
-          where: { deletedAt: null },
+          where: {
+            deletedAt: null,
+            ...(user && warehouseWhere(user, 'inventory')),
+          },
           include: { inventory: true },
         },
         // the product's other units (carton = 12...), see product-units

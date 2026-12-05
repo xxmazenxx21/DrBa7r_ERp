@@ -16,6 +16,14 @@ The role needs the permission; the system administrator (role-superadmin) passes
   POST /:id/cancel                : journal-entries.cancel
   - no / invalid / expired token, or a deleted user -> 401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
   - the role lacks the permission -> 403 { "statusCode": 403, "message": "You do not have permission to do this", "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+  - branch scope (since Week 5 Task 4; doc/week5/00-overview.txt "Branch scope"): a role
+    without branches.all works on the user's branch only (the system administrator passes):
+    the list shows only the entries whose branchId is the user's branch (automatic AND manual;
+    an entry WITHOUT a branch, e.g. a customer / supplier opening, is seen only with
+    branches.all); GET /:id and every write on another one -> the SAME 404 as "not found";
+    POST / PATCH with branchId of another branch, or WITHOUT branchId (null) -> 403 { "statusCode": 403, "message": "You can only work on your own branch", "error": "Forbidden", "code": "FORBIDDEN", "field": "branchId" }
+    (a scoped user must send his own branch).
+    A scoped user with no branch -> 403 FORBIDDEN field branchId "Your user is not linked to a branch".
 
 Response shape: every success is { "message": "...", "data": ... }
 Every error has { statusCode, message, error, code, field } (see doc/week1/00-overview.txt)

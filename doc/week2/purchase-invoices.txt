@@ -17,6 +17,13 @@ The role needs the permission; the system administrator (role-superadmin) passes
   POST /:id/cancel                : purchase-invoices.cancel
   - no / invalid / expired token, or a deleted user -> 401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
   - the role lacks the permission -> 403 { "statusCode": 403, "message": "You do not have permission to do this", "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+  - branch scope (since Week 5 Task 4; doc/week5/00-overview.txt "Branch scope"): a role
+    without branches.all works on the user's branch only (the system administrator passes):
+    the list shows only the invoices of the user's branch (a ?branchId of another branch -> empty
+    list); GET /:id and every write on one of another branch -> the SAME 404 as "not found";
+    POST / PATCH with a branchId of another branch -> 403 { "statusCode": 403, "message": "You can only work on your own branch", "error": "Forbidden", "code": "FORBIDDEN", "field": "branchId" }.
+    GET /:id/returnable of another branch -> 404.
+    A scoped user with no branch -> 403 FORBIDDEN field branchId "Your user is not linked to a branch".
 
 Response shape: every success is { "message": "...", "data": ... }
 Every error has { statusCode, message, error, code, field } (see doc/week1/00-overview.txt)

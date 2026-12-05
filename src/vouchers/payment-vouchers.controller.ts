@@ -15,6 +15,7 @@ import { VoucherQueryDto } from './dto/voucher-query.dto';
 import { Permissions } from '../decorators/permissions.decorator';
 import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
+import type { AuthUser } from '../guards/auth.guard';
 import { VoucherType } from '../../generated/prisma/enums.js';
 
 const TYPE = VoucherType.PAYMENT;
@@ -29,20 +30,20 @@ export class PaymentVouchersController {
 
   @Post()
   @Permissions(P.PAYMENT_VOUCHERS_CREATE)
-  create(@Body() dto: CreateVoucherDto, @CurrentUser('sub') userId: string) {
-    return this.vouchers.create(TYPE, dto, userId);
+  create(@Body() dto: CreateVoucherDto, @CurrentUser() user: AuthUser) {
+    return this.vouchers.create(TYPE, dto, user);
   }
 
   @Get()
   @Permissions(P.PAYMENT_VOUCHERS_VIEW)
-  findAll(@Query() query: VoucherQueryDto) {
-    return this.vouchers.findAll(TYPE, query);
+  findAll(@Query() query: VoucherQueryDto, @CurrentUser() user: AuthUser) {
+    return this.vouchers.findAll(TYPE, query, user);
   }
 
   @Get(':id')
   @Permissions(P.PAYMENT_VOUCHERS_VIEW)
-  findOne(@Param('id') id: string) {
-    return this.vouchers.findOne(TYPE, id);
+  findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.vouchers.findOne(TYPE, id, user);
   }
 
   @Patch(':id')
@@ -50,26 +51,26 @@ export class PaymentVouchersController {
   update(
     @Param('id') id: string,
     @Body() dto: UpdateVoucherDto,
-    @CurrentUser('sub') userId: string,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.vouchers.update(TYPE, id, dto, userId);
+    return this.vouchers.update(TYPE, id, dto, user);
   }
 
   @Delete(':id')
   @Permissions(P.PAYMENT_VOUCHERS_CREATE)
-  remove(@Param('id') id: string, @CurrentUser('sub') userId: string) {
-    return this.vouchers.remove(TYPE, id, userId);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.vouchers.remove(TYPE, id, user);
   }
 
   @Post(':id/post')
   @Permissions(P.PAYMENT_VOUCHERS_POST)
-  post(@Param('id') id: string, @CurrentUser('sub') userId: string) {
-    return this.vouchers.post(TYPE, id, userId);
+  post(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.vouchers.post(TYPE, id, user);
   }
 
   @Post(':id/cancel')
   @Permissions(P.PAYMENT_VOUCHERS_CANCEL)
-  cancel(@Param('id') id: string, @CurrentUser('sub') userId: string) {
-    return this.vouchers.cancel(TYPE, id, userId);
+  cancel(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.vouchers.cancel(TYPE, id, user);
   }
 }

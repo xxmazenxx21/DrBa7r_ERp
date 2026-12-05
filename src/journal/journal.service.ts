@@ -37,6 +37,12 @@ import { buildVoucherEntry } from './voucher-entries';
 import type { StockResult } from '../stock/stock.service';
 
 type Tx = Prisma.TransactionClient;
+
+/**
+ * A branch-scope filter on JournalEntry (Week 5 Task 4): {} = every branch,
+ * { branchId } = only that branch (= branchWhere(user) of the caller).
+ */
+export type EntryScope = { branchId?: string };
 const ZERO = new Prisma.Decimal(0);
 
 /** One line given to record() / the manual-entry writes. */
@@ -473,9 +479,18 @@ export class JournalService {
    * a document with stock uses reverseDocument() (inventory from the cancel
    * movements).
    */
-  async reverse(tx: Tx, entryId: string, userId: string) {
-    return this.reverseWith(tx, entryId, userId, (original) =>
-      Promise.resolve(mirrorLines(original)),
+  async reverse(
+    tx: Tx,
+    entryId: string,
+    userId: string,
+    scope: EntryScope = {},
+  ) {
+    return this.reverseWith(
+      tx,
+      entryId,
+      userId,
+      (original) => Promise.resolve(mirrorLines(original)),
+      scope,
     );
   }
 
@@ -483,12 +498,15 @@ export class JournalService {
    * reverse() with the reversing lines built by `buildLines` from the
    * original (after the claim, so the original is locked). The lines are
    * checked like any entry (assertLines: balanced, leaf accounts ...).
+   * `scope` = the caller's branch scope (Week 5 Task 4, manual entry): an
+   * entry outside it is 404, like a missing one.
    */
   private async reverseWith(
     tx: Tx,
     entryId: string,
     userId: string,
     buildLines: (original: EntryWithLines) => Promise<ReversalLine[]>,
+    scope: EntryScope = {},
   ) {
     const claimed = await tx.journalEntry.updateMany({
       where: {
@@ -496,6 +514,7 @@ export class JournalService {
         deletedAt: null,
         status: DocumentStatus.POSTED,
         isReversal: false,
+        ...scope,
       },
       data: {
         status: DocumentStatus.CANCELLED,
@@ -505,7 +524,7 @@ export class JournalService {
       },
     });
     if (claimed.count === 0) {
-      const entry = await this.getActive(tx, entryId);
+      const entry = await this.getActive(tx, entryId, scope);
       if (entry.isReversal) {
         throw fail(
           "A reversing entry can't be cancelled",
@@ -1101,8 +1120,9 @@ export class JournalService {
     header: ManualHeaderInput,
     lines: JournalLineInput[] | undefined,
     userId: string,
+    scope: EntryScope = {},
   ): Promise<void> {
-    await this.claimDraft(tx, id, { modifiedBy: userId }, 'edited');
+    await this.claimDraft(tx, id, { modifiedBy: userId }, 'edited', scope);
     const current = await tx.journalEntry.findUniqueOrThrow({
       where: { id },
     });
@@ -1142,12 +1162,18 @@ export class JournalService {
   }
 
   /** Soft-deletes a MANUAL DRAFT (ONE conditional write). */
-  async deleteDraft(tx: Tx, id: string, userId: string): Promise<void> {
+  async deleteDraft(
+    tx: Tx,
+    id: string,
+    userId: string,
+    scope: EntryScope = {},
+  ): Promise<void> {
     await this.claimDraft(
       tx,
       id,
       { deletedAt: new Date(), modifiedBy: userId },
       'deleted',
+      scope,
     );
   }
 
@@ -1157,7 +1183,7 @@ export class JournalService {
    * save). Returns the lines, so the caller can add its own checks in the
    * same transaction.
    */
-  async postDraft(tx: Tx, id: string, userId: string) {
+  async postDraft(tx: Tx, id: string, userId: string, scope: EntryScope = {}) {
     await this.claimDraft(
       tx,
       id,
@@ -1168,6 +1194,7 @@ export class JournalService {
         modifiedBy: userId,
       },
       'posted',
+      scope,
     );
     const lines = await tx.journalLine.findMany({
       where: { journalEntryId: id },
@@ -1182,14 +1209,15 @@ export class JournalService {
 
   /**
    * ONE conditional write on a MANUAL DRAFT entry. When it doesn't match:
-   * missing / deleted -> 404, automatic entry -> 400 field sourceType, other
-   * status -> 409 INVALID_STATUS.
+   * missing / deleted / outside `scope` -> 404, automatic entry -> 400 field
+   * sourceType, other status -> 409 INVALID_STATUS.
    */
   private async claimDraft(
     tx: Tx,
     id: string,
     data: Prisma.JournalEntryUncheckedUpdateManyInput,
     action: string,
+    scope: EntryScope = {},
   ) {
     const claimed = await tx.journalEntry.updateMany({
       where: {
@@ -1197,21 +1225,29 @@ export class JournalService {
         deletedAt: null,
         status: DocumentStatus.DRAFT,
         sourceType: JournalSource.MANUAL,
+        ...scope,
       },
       data,
     });
     if (claimed.count > 0) return;
-    const entry = await this.getActive(tx, id);
+    const entry = await this.getActive(tx, id, scope);
     if (entry.sourceType !== JournalSource.MANUAL) throw automaticEntry(entry);
     throw invalidStatus(
       `This entry is ${entry.status}: only a DRAFT entry can be ${action}`,
     );
   }
 
-  /** The active entry or 404. */
-  async getActive(db: Tx, id: string): Promise<JournalEntry> {
+  /**
+   * The active entry or 404. `scope` = the caller's branch scope
+   * (branchWhere(user), Week 5 Task 4): an entry outside it is 404 too.
+   */
+  async getActive(
+    db: Tx,
+    id: string,
+    scope: EntryScope = {},
+  ): Promise<JournalEntry> {
     const entry = await db.journalEntry.findFirst({
-      where: { id, deletedAt: null },
+      where: { id, deletedAt: null, ...scope },
     });
     if (!entry) {
       throw new NotFoundException(`Journal entry with id ${id} not found`);

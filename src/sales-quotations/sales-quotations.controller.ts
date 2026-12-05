@@ -17,6 +17,7 @@ import { ConvertToInvoiceDto } from './dto/convert-to-invoice.dto';
 import { Permissions } from '../decorators/permissions.decorator';
 import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
+import type { AuthUser } from '../guards/auth.guard';
 
 @Controller('sales-quotations')
 export class SalesQuotationsController {
@@ -26,23 +27,23 @@ export class SalesQuotationsController {
 
   @Post()
   @Permissions(P.SALES_QUOTATIONS_CREATE)
-  create(
-    @Body() dto: CreateSalesQuotationDto,
-    @CurrentUser('sub') userId: string,
-  ) {
-    return this.salesQuotationsService.create(dto, userId);
+  create(@Body() dto: CreateSalesQuotationDto, @CurrentUser() user: AuthUser) {
+    return this.salesQuotationsService.create(dto, user);
   }
 
   @Get()
   @Permissions(P.SALES_QUOTATIONS_VIEW)
-  findAll(@Query() query: SalesQuotationQueryDto) {
-    return this.salesQuotationsService.findAll(query);
+  findAll(
+    @Query() query: SalesQuotationQueryDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.salesQuotationsService.findAll(query, user);
   }
 
   @Get(':id')
   @Permissions(P.SALES_QUOTATIONS_VIEW)
-  findOne(@Param('id') id: string) {
-    return this.salesQuotationsService.findOne(id);
+  findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.salesQuotationsService.findOne(id, user);
   }
 
   @Post(':id/convert-to-invoice')
@@ -50,15 +51,19 @@ export class SalesQuotationsController {
   convertToInvoice(
     @Param('id') id: string,
     @Body() dto: ConvertToInvoiceDto,
-    @CurrentUser('sub') userId: string,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.salesQuotationsService.convertToInvoice(id, dto, userId);
+    return this.salesQuotationsService.convertToInvoice(id, dto, user);
   }
 
   @Patch(':id/status')
   @Permissions(P.SALES_QUOTATIONS_CREATE)
-  changeStatus(@Param('id') id: string, @Body() dto: UpdateQuotationStatusDto) {
-    return this.salesQuotationsService.changeStatus(id, dto);
+  changeStatus(
+    @Param('id') id: string,
+    @Body() dto: UpdateQuotationStatusDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.salesQuotationsService.changeStatus(id, dto, user);
   }
 
   @Patch(':id')
@@ -66,14 +71,14 @@ export class SalesQuotationsController {
   update(
     @Param('id') id: string,
     @Body() dto: UpdateSalesQuotationDto,
-    @CurrentUser('sub') userId: string,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.salesQuotationsService.update(id, dto, userId);
+    return this.salesQuotationsService.update(id, dto, user);
   }
 
   @Delete(':id')
   @Permissions(P.SALES_QUOTATIONS_CREATE)
-  remove(@Param('id') id: string) {
-    return this.salesQuotationsService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.salesQuotationsService.remove(id, user);
   }
 }

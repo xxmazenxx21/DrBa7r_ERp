@@ -17,6 +17,11 @@ import { CreateJournalEntryDto } from './dto/create-journal-entry.dto';
 import { UpdateJournalEntryDto } from './dto/update-journal-entry.dto';
 import { JournalEntryQueryDto } from './dto/journal-entry-query.dto';
 import { JournalEntryLineDto } from './dto/journal-entry-line.dto';
+import type { AuthUser } from '../guards/auth.guard';
+import {
+  assertBranchInScope,
+  branchWhere,
+} from '../utils/permissions/branch-scope';
 
 type Tx = Prisma.TransactionClient;
 
@@ -77,9 +82,16 @@ export class JournalEntriesService {
     });
   }
 
-  /** The active entry (404), and it must be a MANUAL one (400 field sourceType). */
-  private async getManual(id: string) {
-    const entry = await this.journal.getActive(this.prisma, id);
+  /**
+   * The active entry in the user's branch scope (404), and it must be a
+   * MANUAL one (400 field sourceType).
+   */
+  private async getManual(id: string, user: AuthUser) {
+    const entry = await this.journal.getActive(
+      this.prisma,
+      id,
+      branchWhere(user),
+    );
     if (entry.sourceType !== JournalSource.MANUAL) throw automaticEntry(entry);
     return entry;
   }
@@ -132,7 +144,7 @@ export class JournalEntriesService {
   // ------------------------------------------------------------ reads
 
   /** GET /journal-entries: filters + search, newest first, paginated, no lines. */
-  async findAll(query: JournalEntryQueryDto) {
+  async findAll(query: JournalEntryQueryDto, user: AuthUser) {
     const search = query.search
       ? { contains: query.search, mode: 'insensitive' as const }
       : undefined;
@@ -147,6 +159,8 @@ export class JournalEntriesService {
       sourceType: query.sourceType,
       sourceCode: query.sourceCode,
       status: query.status,
+      // a scoped user sees his branch's entries only (not the ones without a branch)
+      AND: [branchWhere(user)],
       ...(Object.keys(lineFilter).length > 0 && {
         lines: { some: lineFilter },
       }),
@@ -168,16 +182,19 @@ export class JournalEntriesService {
   }
 
   /** GET /journal-entries/:id: header + lines (account, party, warehouse) + reversal links. */
-  async findOne(id: string) {
-    await this.journal.getActive(this.prisma, id);
+  async findOne(id: string, user: AuthUser) {
+    await this.journal.getActive(this.prisma, id, branchWhere(user));
     return ok('Journal entry returned successfully', await this.getDetail(id));
   }
 
   // ------------------------------------------------------------ manual entry
 
   /** POST /journal-entries: a MANUAL DRAFT (checked like a post: unbalanced -> 400). */
-  async create(dto: CreateJournalEntryDto, userId: string) {
+  async create(dto: CreateJournalEntryDto, user: AuthUser) {
+    const userId = user.sub;
     const branchId = dto.branchId ?? null;
+    // a scoped user must send HIS branch (an entry without a branch -> 403)
+    assertBranchInScope(user, branchId);
     if (branchId) await assertExists(this.prisma.branch, 'branchId', branchId);
     await this.assertManualLines(this.prisma, dto.lines);
     const { id } = await this.prisma.$transaction((tx) =>
@@ -196,8 +213,10 @@ export class JournalEntriesService {
   }
 
   /** PATCH /journal-entries/:id: MANUAL DRAFT only; "lines" REPLACES all lines. */
-  async update(id: string, dto: UpdateJournalEntryDto, userId: string) {
-    await this.getManual(id);
+  async update(id: string, dto: UpdateJournalEntryDto, user: AuthUser) {
+    const userId = user.sub;
+    await this.getManual(id, user);
+    if (dto.branchId !== undefined) assertBranchInScope(user, dto.branchId);
     if (dto.branchId) {
       await assertExists(this.prisma.branch, 'branchId', dto.branchId);
     }
@@ -213,25 +232,31 @@ export class JournalEntriesService {
         },
         dto.lines && this.toLineInputs(dto.lines),
         userId,
+        branchWhere(user),
       ),
     );
     return ok('Journal entry updated successfully', await this.getDetail(id));
   }
 
   /** DELETE /journal-entries/:id: soft delete, MANUAL DRAFT only. */
-  async remove(id: string, userId: string) {
-    await this.getManual(id);
+  async remove(id: string, user: AuthUser) {
+    await this.getManual(id, user);
     await this.prisma.$transaction((tx) =>
-      this.journal.deleteDraft(tx, id, userId),
+      this.journal.deleteDraft(tx, id, user.sub, branchWhere(user)),
     );
     return ok('Journal entry deleted successfully', null);
   }
 
   /** POST /journal-entries/:id/post: MANUAL DRAFT -> POSTED, lines checked again. */
-  async post(id: string, userId: string) {
-    await this.getManual(id);
+  async post(id: string, user: AuthUser) {
+    await this.getManual(id, user);
     await this.prisma.$transaction(async (tx) => {
-      const lines = await this.journal.postDraft(tx, id, userId);
+      const lines = await this.journal.postDraft(
+        tx,
+        id,
+        user.sub,
+        branchWhere(user),
+      );
       await this.assertManualLines(tx, lines);
     });
     return ok('Journal entry posted successfully', await this.getDetail(id));
@@ -243,10 +268,10 @@ export class JournalEntriesService {
    * CANCELLED and a reversing entry with the same date is POSTED; the answer
    * is the original, with "reversedBy" = the reversing entry.
    */
-  async cancel(id: string, userId: string) {
-    await this.getManual(id);
+  async cancel(id: string, user: AuthUser) {
+    await this.getManual(id, user);
     await this.prisma.$transaction((tx) =>
-      this.journal.reverse(tx, id, userId),
+      this.journal.reverse(tx, id, user.sub, branchWhere(user)),
     );
     return ok('Journal entry cancelled successfully', await this.getDetail(id));
   }

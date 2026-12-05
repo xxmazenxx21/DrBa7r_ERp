@@ -21,6 +21,8 @@ import { pageArgs, paginated } from '../utils/pagination/pagination';
 import { DecimalInput } from '../utils/document/document-totals';
 import { StockMovementQueryDto } from './dto/stock-movement-query.dto';
 import { ItemCardQueryDto } from './dto/item-card-query.dto';
+import type { AuthUser } from '../guards/auth.guard';
+import { branchWhere, warehouseWhere } from '../utils/permissions/branch-scope';
 
 type Tx = Prisma.TransactionClient;
 
@@ -371,13 +373,18 @@ export class StockService {
     return range;
   }
 
-  /** GET /stock-movements: filtered, newest first, paginated. Read only. */
-  async findMovements(query: StockMovementQueryDto) {
+  /**
+   * GET /stock-movements: filtered, newest first, paginated. Read only.
+   * A scoped user sees the movements of his branch's warehouses only
+   * (?warehouseId of another branch -> an empty list).
+   */
+  async findMovements(query: StockMovementQueryDto, user: AuthUser) {
     const where: Prisma.StockMovementWhereInput = {
       productId: query.productId,
       warehouseId: query.warehouseId,
       type: query.type,
       movementDate: this.dateRange(query.dateFrom, query.dateTo),
+      ...warehouseWhere(user),
     };
     const [items, total] = await this.prisma.$transaction([
       this.prisma.stockMovement.findMany({
@@ -403,16 +410,17 @@ export class StockService {
    * warehouse: every movement OLDEST first, each with the balance after it,
    * plus the current quantity and average cost. Read only.
    * Works for deleted products / warehouses too (their history is kept).
+   * A warehouse of another branch is 404 for a scoped user (Week 5 Task 4).
    */
-  async itemCard(query: ItemCardQueryDto) {
+  async itemCard(query: ItemCardQueryDto, user: AuthUser) {
     const { productId, warehouseId } = query;
     const [product, warehouse] = await Promise.all([
       this.prisma.product.findUnique({
         where: { id: productId },
         select: { id: true, code: true, name: true },
       }),
-      this.prisma.inventory.findUnique({
-        where: { id: warehouseId },
+      this.prisma.inventory.findFirst({
+        where: { id: warehouseId, ...branchWhere(user) },
         select: { id: true, name: true },
       }),
     ]);

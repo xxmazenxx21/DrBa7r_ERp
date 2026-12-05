@@ -16,6 +16,7 @@ import { StockCountQueryDto } from './dto/stock-count-query.dto';
 import { Permissions } from '../decorators/permissions.decorator';
 import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
+import type { AuthUser } from '../guards/auth.guard';
 
 // No /:id/cancel on purpose: a POSTED count is final (Week 3 decision 3).
 @Controller('stock-counts')
@@ -24,20 +25,20 @@ export class StockCountsController {
 
   @Post()
   @Permissions(P.STOCK_COUNTS_CREATE)
-  create(@Body() dto: CreateStockCountDto, @CurrentUser('sub') userId: string) {
-    return this.stockCountsService.create(dto, userId);
+  create(@Body() dto: CreateStockCountDto, @CurrentUser() user: AuthUser) {
+    return this.stockCountsService.create(dto, user);
   }
 
   @Get()
   @Permissions(P.STOCK_COUNTS_VIEW)
-  findAll(@Query() query: StockCountQueryDto) {
-    return this.stockCountsService.findAll(query);
+  findAll(@Query() query: StockCountQueryDto, @CurrentUser() user: AuthUser) {
+    return this.stockCountsService.findAll(query, user);
   }
 
   @Get(':id')
   @Permissions(P.STOCK_COUNTS_VIEW)
-  findOne(@Param('id') id: string) {
-    return this.stockCountsService.findOne(id);
+  findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.stockCountsService.findOne(id, user);
   }
 
   // before PATCH :id
@@ -46,9 +47,9 @@ export class StockCountsController {
   updateLines(
     @Param('id') id: string,
     @Body() dto: UpdateStockCountLinesDto,
-    @CurrentUser('sub') userId: string,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.stockCountsService.updateLines(id, dto, userId);
+    return this.stockCountsService.updateLines(id, dto, user);
   }
 
   @Patch(':id')
@@ -56,20 +57,20 @@ export class StockCountsController {
   update(
     @Param('id') id: string,
     @Body() dto: UpdateStockCountDto,
-    @CurrentUser('sub') userId: string,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.stockCountsService.update(id, dto, userId);
+    return this.stockCountsService.update(id, dto, user);
   }
 
   @Delete(':id')
   @Permissions(P.STOCK_COUNTS_CREATE)
-  remove(@Param('id') id: string) {
-    return this.stockCountsService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.stockCountsService.remove(id, user);
   }
 
   @Post(':id/post')
   @Permissions(P.STOCK_COUNTS_POST)
-  post(@Param('id') id: string, @CurrentUser('sub') userId: string) {
-    return this.stockCountsService.post(id, userId);
+  post(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.stockCountsService.post(id, user);
   }
 }

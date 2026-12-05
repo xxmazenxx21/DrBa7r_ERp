@@ -20,8 +20,7 @@ One section per task. Each entry says:
 
 Every Week 5 task updates this file in the same commit.
 
-Last update: Week 5 Task 3 (commit "week5 task 3: roles API, users rules,
-change password").
+Last update: Week 5 Task 4 (commit "week5 task 4: branch scope").
 
 
 =====================================================================
@@ -430,3 +429,131 @@ doc/week5/permissions.txt: 164 endpoints.)
                     removed; Week 5 progress: Task 3 done.
     Why           : keep CLAUDE.md in step with the code (project rule).
     Frontend      : no.
+
+
+=====================================================================
+Task 4 - branch scope
+=====================================================================
+(New in Week 5, so not listed: src/utils/permissions/branch-scope.ts, the
+"Branch scope" section of doc/week5/00-overview.txt, FRONTEND PART 4.)
+Common to 4.1 - 4.9: a user whose role is not the system administrator and
+lacks branches.all now sees / changes only his branch. The services take
+user: AuthUser (@CurrentUser()) instead of the user id (createdBy /
+postedBy / cancelledBy = user.sub, unchanged). No response shape changed;
+the admin's answers are byte for byte the same (the whole requests.http).
+
+4.1 File / module : src/purchase-quotations, src/purchase-invoices (controller + service)
+    Week          : Week 2
+    Change        : BEFORE: every user saw / changed every branch.
+                    AFTER:  lists + branchWhere; get-by-id, PATCH, DELETE,
+                    status, convert-to-invoice, post, cancel, returnable:
+                    another branch -> the same 404 as "not found" (the
+                    conditional updateMany gets the scope, then findFirst with
+                    the scope decides 404 / 409); POST / PATCH branchId of
+                    another branch -> 403 FORBIDDEN field branchId;
+                    createFromQuotation(tx, quotation, dto, user) checks the
+                    quotation's branch; findOne(id, user).
+    Why           : Week 5 Task 4, decision 6.
+    Frontend      : yes, see PART 0 entry 0.11.
+
+4.2 File / module : src/purchase-returns (controller + service)
+    Week          : Week 2
+    Change        : as 4.1; build(input, user, excludeId): a linked return
+                    whose invoice is of another branch -> 403 field
+                    purchaseInvoiceId; the final branchId (sent or the
+                    invoice's) of another branch -> 403 field branchId.
+    Why           : Week 5 Task 4.
+    Frontend      : yes, see PART 0 entry 0.11.
+
+4.3 File / module : src/sales-quotations, src/sales-invoices, src/sales-returns (controller + service)
+    Week          : Week 3
+    Change        : the mirror of 4.1 / 4.2 (a return whose invoice is of
+                    another branch -> 403 field salesInvoiceId).
+    Why           : Week 5 Task 4.
+    Frontend      : yes, see PART 0 entry 0.11.
+
+4.4 File / module : src/stock-transfers (controller + service)
+    Week          : Week 3
+    Change        : read (list, GET /:id): the source OR the destination
+                    warehouse in the user's branch, else 404; create, PATCH,
+                    DELETE, post, cancel: the SOURCE warehouse must be his,
+                    else 403 field fromWarehouseId (a transfer he can only
+                    read: 403; one he can't see: 404; else 409 as before).
+    Why           : Week 5 Task 4.
+    Frontend      : yes, see PART 0 entry 0.11.
+
+4.5 File / module : src/stock-counts (controller + service)
+    Week          : Week 3
+    Change        : list + warehouseWhere; get-by-id, PATCH, PATCH /lines,
+                    DELETE, post: another branch's warehouse -> 404; POST with
+                    a warehouseId of another branch -> 403 field warehouseId.
+    Why           : Week 5 Task 4.
+    Frontend      : yes, see PART 0 entry 0.11.
+
+4.6 File / module : src/vouchers (both controllers + VouchersService)
+    Week          : Week 4
+    Change        : as 4.1 (branchWhere, 404, 403 field branchId); refuse()
+                    takes the user.
+    Why           : Week 5 Task 4.
+    Frontend      : yes, see PART 0 entry 0.11.
+
+4.7 File / module : src/journal/journal-entries.controller.ts, journal-entries.service.ts,
+                    journal.service.ts
+    Week          : Week 4
+    Change        : GET /journal-entries + branchWhere (an entry with branchId
+                    null only with branches.all); GET /:id and the manual
+                    writes -> 404 outside the scope; POST / PATCH branchId of
+                    another branch or null -> 403 field branchId.
+                    JournalService: getActive / claimDraft / updateDraft /
+                    deleteDraft / postDraft / reverse got an OPTIONAL last
+                    parameter scope (EntryScope, default {} = no filter), so
+                    the conditional write gets the scope; the automatic
+                    entries (recordDocument, reverseDocument, backfill) call
+                    them as before.
+    Why           : Week 5 Task 4.
+    Frontend      : yes, see PART 0 entry 0.11.
+
+4.8 File / module : src/product-inventory (controller + service), src/stock/stock.service.ts,
+                    src/stock/stock-movements.controller.ts
+    Week          : Week 1 (product-inventory) / Week 2 (stock)
+    Change        : product-inventory: the warehouse (:inventoryId) / the
+                    stock row of another branch -> 404 (GET list, POST, GET /
+                    PATCH / DELETE /:id). GET /stock-movements + warehouseWhere
+                    (?warehouseId of another branch -> empty list); item-card
+                    with a warehouse of another branch -> 404 "Inventory with
+                    id ... not found" (inventory findUnique -> findFirst with
+                    the scope).
+    Why           : Week 5 Task 4.
+    Frontend      : yes, see PART 0 entry 0.11.
+
+4.9 File / module : src/products/products.controller.ts, products.service.ts
+    Week          : Week 1
+    Change        : GET /products/:id: productInventories only of the
+                    warehouses of the user's branch (findOne(id, user?);
+                    without a user, inside update(), all rows as before). The
+                    product itself and every other products endpoint: not
+                    scoped.
+    Why           : Week 5 Task 4.
+    Frontend      : yes, see PART 0 entry 0.11.
+
+4.10 File / module : doc/week1/products.txt, doc/week1/product-inventory.txt,
+                     doc/week2/purchase-quotations.txt, purchase-invoices.txt,
+                     purchase-returns.txt, stock.txt, doc/week3/sales-quotations.txt,
+                     sales-invoices.txt, sales-returns.txt, stock-transfers.txt,
+                     stock-counts.txt, doc/week4/journal-entries.txt, vouchers.txt
+    Week          : Weeks 1 - 4 (docs)
+    Change        : + one "branch scope" bullet in the "Authentication &
+                    access" block of each (what is filtered, the 404, the 403
+                    body and its field).
+    Why           : docs describe the real behavior.
+    Frontend      : read them (same content as PART 0 entry 0.11 / PART 4).
+
+4.11 File / module : CLAUDE.md
+     Week          : all weeks
+     Change        : + the rule "every new list / get-by-id / write of a
+                     branch document uses branch-scope.ts" (Architecture),
+                     branch-scope.ts in src/utils, the scope lines of the
+                     affected modules, the optional scope of JournalService;
+                     Week 5 progress: Task 4 done.
+     Why           : keep CLAUDE.md in step with the code (project rule).
+     Frontend      : no.

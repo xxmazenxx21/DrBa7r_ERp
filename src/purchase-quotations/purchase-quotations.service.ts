@@ -26,6 +26,11 @@ import { PurchaseQuotationQueryDto } from './dto/purchase-quotation-query.dto';
 import { PurchaseQuotationLineDto } from './dto/purchase-quotation-line.dto';
 import { ConvertToInvoiceDto } from './dto/convert-to-invoice.dto';
 import { PurchaseInvoicesService } from '../purchase-invoices/purchase-invoices.service';
+import type { AuthUser } from '../guards/auth.guard';
+import {
+  assertBranchInScope,
+  branchWhere,
+} from '../utils/permissions/branch-scope';
 
 const EDITABLE: QuotationStatus[] = [
   QuotationStatus.DRAFT,
@@ -77,9 +82,10 @@ export class PurchaseQuotationsService {
     private readonly purchaseInvoices: PurchaseInvoicesService,
   ) {}
 
-  private async getActive(id: string) {
+  /** The quotation, if it exists AND is in the user's branch scope (else 404). */
+  private async getActive(id: string, user: AuthUser) {
     const quotation = await this.prisma.purchaseQuotation.findFirst({
-      where: { id, deletedAt: null },
+      where: { id, deletedAt: null, ...branchWhere(user) },
       include: { lines: true },
     });
     if (!quotation) {
@@ -153,7 +159,9 @@ export class PurchaseQuotationsService {
    * the totals, takes the next PQ number and saves header + lines in ONE
    * transaction.
    */
-  async create(dto: CreatePurchaseQuotationDto, userId: string) {
+  async create(dto: CreatePurchaseQuotationDto, user: AuthUser) {
+    const userId = user.sub;
+    assertBranchInScope(user, dto.branchId);
     await assertExists(this.prisma.supplier, 'supplierId', dto.supplierId);
     await assertExists(this.prisma.branch, 'branchId', dto.branchId);
     if (dto.warehouseId) {
@@ -196,7 +204,7 @@ export class PurchaseQuotationsService {
   }
 
   /** GET /purchase-quotations: filters + search, newest first, paginated. */
-  async findAll(query: PurchaseQuotationQueryDto) {
+  async findAll(query: PurchaseQuotationQueryDto, user: AuthUser) {
     const search = query.search
       ? { contains: query.search, mode: 'insensitive' as const }
       : undefined;
@@ -206,6 +214,7 @@ export class PurchaseQuotationsService {
       branchId: query.branchId,
       status: query.status,
       quotationDate: dateFilter(query.dateFrom, query.dateTo),
+      AND: [branchWhere(user)],
       ...(search && {
         OR: [
           { code: search },
@@ -230,8 +239,8 @@ export class PurchaseQuotationsService {
   }
 
   /** GET /purchase-quotations/:id: header + lines (product, unit) + isExpired. */
-  async findOne(id: string) {
-    await this.getActive(id);
+  async findOne(id: string, user: AuthUser) {
+    await this.getActive(id, user);
     return ok(
       'Purchase quotation returned successfully',
       await this.getDetail(id),
@@ -244,8 +253,10 @@ export class PurchaseQuotationsService {
    * deleted: a quotation has no effect, so there is nothing to keep).
    * Totals are always computed again. Everything in one transaction.
    */
-  async update(id: string, dto: UpdatePurchaseQuotationDto, userId: string) {
-    const current = await this.getActive(id);
+  async update(id: string, dto: UpdatePurchaseQuotationDto, user: AuthUser) {
+    const userId = user.sub;
+    const current = await this.getActive(id, user);
+    if (dto.branchId !== undefined) assertBranchInScope(user, dto.branchId);
     if (!EDITABLE.includes(current.status)) {
       throw invalidStatus(
         `This quotation is ${current.status}: only DRAFT or SENT quotations can be edited`,
@@ -299,7 +310,12 @@ export class PurchaseQuotationsService {
       // Re-check the status INSIDE the transaction (and lock the row), so a
       // status change at the same moment can't slip in between.
       const claimed = await tx.purchaseQuotation.updateMany({
-        where: { id, deletedAt: null, status: { in: EDITABLE } },
+        where: {
+          id,
+          deletedAt: null,
+          status: { in: EDITABLE },
+          ...branchWhere(user),
+        },
         data: { modifiedBy: userId },
       });
       if (claimed.count === 0) {
@@ -335,12 +351,13 @@ export class PurchaseQuotationsService {
    * DELETE /purchase-quotations/:id: soft delete. A CONVERTED quotation (it
    * became an invoice) can't be deleted -> 409 INVALID_STATUS.
    */
-  async remove(id: string) {
-    await this.getActive(id);
+  async remove(id: string, user: AuthUser) {
+    await this.getActive(id, user);
     const deleted = await this.prisma.purchaseQuotation.updateMany({
       where: {
         id,
         deletedAt: null,
+        ...branchWhere(user),
         status: { not: QuotationStatus.CONVERTED },
       },
       data: { deletedAt: new Date() },
@@ -357,14 +374,18 @@ export class PurchaseQuotationsService {
    * Anything else -> 409 INVALID_STATUS. (CONVERTED is set only by
    * convert-to-invoice.) The check and the change are ONE conditional update.
    */
-  async changeStatus(id: string, dto: UpdateQuotationStatusDto) {
+  async changeStatus(
+    id: string,
+    dto: UpdateQuotationStatusDto,
+    user: AuthUser,
+  ) {
     const from = STATUS_FROM[dto.status];
     const changed = await this.prisma.purchaseQuotation.updateMany({
-      where: { id, deletedAt: null, status: from },
+      where: { id, deletedAt: null, status: from, ...branchWhere(user) },
       data: { status: dto.status },
     });
     if (changed.count === 0) {
-      const current = await this.getActive(id); // 404 if missing
+      const current = await this.getActive(id, user); // 404 if missing / not in scope
       throw invalidStatus(
         `Can't change status from ${current.status} to ${dto.status} (allowed: DRAFT -> SENT, SENT -> ACCEPTED or REJECTED)`,
       );
@@ -387,14 +408,20 @@ export class PurchaseQuotationsService {
    *  3. convertedToInvoiceId = the new invoice.
    * Returns both: the quotation (CONVERTED) and the new invoice (DRAFT).
    */
-  async convertToInvoice(id: string, dto: ConvertToInvoiceDto, userId: string) {
+  async convertToInvoice(id: string, dto: ConvertToInvoiceDto, user: AuthUser) {
+    const userId = user.sub;
     const invoice = await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.purchaseQuotation.updateMany({
-        where: { id, deletedAt: null, status: QuotationStatus.ACCEPTED },
+        where: {
+          id,
+          deletedAt: null,
+          status: QuotationStatus.ACCEPTED,
+          ...branchWhere(user),
+        },
         data: { status: QuotationStatus.CONVERTED, modifiedBy: userId },
       });
       if (claimed.count === 0) {
-        const current = await this.getActive(id); // 404 if missing
+        const current = await this.getActive(id, user); // 404 if missing / not in scope
         throw invalidStatus(
           `This quotation is ${current.status}: only an ACCEPTED quotation can be converted to an invoice`,
         );
@@ -407,7 +434,7 @@ export class PurchaseQuotationsService {
         tx,
         quotation,
         dto,
-        userId,
+        user,
       );
       await tx.purchaseQuotation.update({
         where: { id },
@@ -417,7 +444,7 @@ export class PurchaseQuotationsService {
     });
     return ok('Purchase quotation converted to invoice successfully', {
       quotation: await this.getDetail(id),
-      invoice: (await this.purchaseInvoices.findOne(invoice.id)).data,
+      invoice: (await this.purchaseInvoices.findOne(invoice.id, user)).data,
     });
   }
 }
