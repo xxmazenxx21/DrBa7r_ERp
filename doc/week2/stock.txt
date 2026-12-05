@@ -19,6 +19,11 @@ The role needs the permission; the system administrator (role-superadmin) passes
     ?warehouseId of another branch -> empty list); GET /stock-movements/item-card with a
     warehouse of another branch -> 404 "Inventory with id ... not found" (as if it didn't exist).
     A scoped user with no branch -> 403 FORBIDDEN field branchId "Your user is not linked to a branch".
+  - hidden cost (since Week 5 Task 5; doc/week5/00-overview.txt "Hidden cost fields"): for a role
+    without cost.view (the system administrator passes) the keys unitCost, totalCost, avgCostAfter (every movement)
+    and avgCost (the item card header)
+    are REMOVED from every response of these endpoints (absent, not null); everything else is
+    the same. The request bodies are unchanged.
 
 Response shape: every success is { "message": "...", "data": ... }
 Every error has { statusCode, message, error, code, field } (see doc/week1/00-overview.txt)

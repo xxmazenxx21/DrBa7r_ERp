@@ -22,6 +22,11 @@ The role needs the permission; the system administrator (role-superadmin) passes
     list); GET /:id and every write on one of another branch -> the SAME 404 as "not found";
     a return whose invoice is of another branch -> 403 { "statusCode": 403, "message": "You can only work on your own branch", "error": "Forbidden", "code": "FORBIDDEN", "field": "salesInvoiceId" }.
     A scoped user with no branch -> 403 FORBIDDEN field branchId "Your user is not linked to a branch".
+  - hidden cost (since Week 5 Task 5; doc/week5/00-overview.txt "Hidden cost fields"): for a role
+    without cost.view (the system administrator passes) the keys totalCost (header, also in the list), stockUnitCost
+    and lineCost (every line; also stockUnitCost in its salesInvoiceLine)
+    are REMOVED from every response of these endpoints (absent, not null); everything else is
+    the same. The request bodies are unchanged.
 
 Response shape: every success is { "message": "...", "data": ... }
 Every error has { statusCode, message, error, code, field } (see doc/week1/00-overview.txt)

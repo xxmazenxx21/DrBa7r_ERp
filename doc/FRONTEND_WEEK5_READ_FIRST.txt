@@ -4,8 +4,13 @@ FRONTEND - READ THIS FIRST (Week 5 backend changes: permissions, audit log, sett
 >>> This file is updated with every Week 5 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 5 Task 4 (branch scope).
-What changes for you: a user whose role lacks "branches.all" now sees and
+Last update: Week 5 Task 5 (hidden cost fields).
+What changes for you: for a user whose role lacks "cost.view" the cost keys
+(costPrice, unitCost, totalCost, avgCostAfter, avgCost, stockUnitCost,
+lineCost, grossProfit) are now ABSENT from every response: hide those
+columns / fields. Read PART 0 entry 0.12, then PART 5. The admin (and every
+role with cost.view) gets exactly the same answers as before.
+Earlier: Task 4 (branch scope). What changed for you: a user whose role lacks "branches.all" now sees and
 works on HIS branch only (user.branchId): the lists of documents, vouchers,
 entries, transfers, counts and stock movements are shorter for him, another
 branch's document answers 404, and saving in another branch answers 403 with
@@ -33,7 +38,7 @@ behavior). Add the Arabic labels of the new enum values (PART 1).
 Changes to screens you already built (Week 1 / 2 / 3 / 4): PART 0 - check it
 first. New enum values and new keys: PART 1. Who may call what (permissions,
 hiding buttons): PART 2. The roles screen and change password: PART 3.
-Branch scope (who sees which branch): PART 4.
+Branch scope (who sees which branch): PART 4. Hidden cost fields: PART 5.
 The whole Week 5 plan (decisions, rules, modules by task, the 62 permissions,
 the default roles): doc/week5/00-overview.txt.
 
@@ -227,6 +232,32 @@ onwards.
             404 -> "المستند غير موجود".
 
 
+0.12 Stock / purchase / sales / transfer / count screens - the cost columns disappear without cost.view (Task 5)
+    Screens: the product page (stock rows), the stock of a warehouse
+            (product-inventory), stock movements and the item card, purchase
+            invoices, purchase returns, sales invoices, sales returns, stock
+            transfers, stock counts, and the convert-to-invoice answers of
+            both quotations.
+    Who: a user whose role is not the system administrator and whose
+            user.permissions does NOT contain "cost.view" (the default roles
+            بياع, أمين مخزن, عرض فقط). The admin, مدير and محاسب: no change.
+    BEFORE: every user got the cost keys, e.g. GET /sales-invoices/:id
+            { ..., "totalCost": "512.73", "grossProfit": "171.27",
+              "lines": [{ ..., "unitPrice": "180", "stockUnitCost": "10.6818", "lineCost": "512.73" }] }
+    AFTER:  the 8 keys costPrice, unitCost, totalCost, avgCostAfter, avgCost,
+            stockUnitCost, lineCost, grossProfit are REMOVED (the key is
+            absent, NOT null), at any depth of the answer:
+            { ..., "lines": [{ ..., "unitPrice": "180" }] }
+            Everything else is the same (unitPrice, lineTotal, netTotal,
+            quantity ... stay). The status codes and the requests do not
+            change: an unlinked purchase return still SENDS unitCost.
+    You must: hide those columns / fields when "cost.view" is not in
+            user.permissions (PART 5). Never show a missing key as 0 or
+            "-": a missing key means "not allowed", not "zero". Don't crash
+            on undefined (e.g. formatting line.lineCost).
+    Suggested message: none (no error); optional hint where the column would
+            be: "التكلفة مخفية: محتاج صلاحية عرض التكلفة".
+
 =====================================================================
 PART 1 - NEW ENUM VALUES AND NEW KEYS (send / receive the TEXT value)
 =====================================================================
@@ -314,7 +345,7 @@ PART 2 - PERMISSIONS: WHO MAY CALL WHAT (Task 2)
 - The server checks anyway (403 "You do not have permission to do this"):
   hiding a button is comfort, not protection.
 - The roles screen came with Task 3 (PART 3); the branch scope with Task 4
-  (PART 4). Coming next: the cost keys hidden without cost.view (Task 5).
+  (PART 4); the cost keys hidden without cost.view with Task 5 (PART 5).
 
 
 =====================================================================
@@ -429,3 +460,39 @@ The errors
       Suggested message: "المستخدم ده مش مربوط بفرع: كلم مدير النظام"
   404 NOT_FOUND (the usual "... not found"): a document of another branch,
       exactly like a deleted one. Suggested message: "المستند غير موجود"
+
+
+=====================================================================
+PART 5 - HIDDEN COST FIELDS: WHO SEES THE COST (Task 5)
+=====================================================================
+(The old screens' change is PART 0 entry 0.12. Full table:
+doc/week5/00-overview.txt "Hidden cost fields".)
+
+Does the user see the cost?
+  canViewCost = user.role.isSuperAdmin || user.permissions.includes("cost.view")
+  (user = data.user of the login / GET /auth/me). Default roles: مدير النظام,
+  مدير, محاسب -> yes; بياع, أمين مخزن, عرض فقط -> no.
+
+The 8 keys removed from the answers when canViewCost is false
+  key             Arabic label (suggested)    where
+  costPrice       متوسط التكلفة                stock rows (product-inventory, productInventories of the product page)
+  unitCost        تكلفة الوحدة / سعر الشراء     stock movements, item card, transfer / count lines,
+                                              purchase invoice / return lines (there = سعر الشراء)
+  totalCost       إجمالي التكلفة               stock movements, item card, transfer header,
+                                              sales invoice / return header (also in their lists)
+  avgCostAfter    متوسط التكلفة بعد الحركة       stock movements, item card
+  avgCost         متوسط التكلفة                item card header
+  stockUnitCost   تكلفة القطعة                 sales invoice / purchase invoice / sales return lines
+  lineCost        تكلفة البند                  sales invoice / sales return lines
+  grossProfit     مجمل الربح                   one sales invoice (GET /sales-invoices/:id ...)
+
+What to do in the frontend when canViewCost is false
+  - Hide the columns / fields above (tables, the item card, the line grids,
+    the profit box of the sales invoice).
+  - A purchase invoice / an unlinked purchase return form needs the purchase
+    price (unitCost): give the purchase screens only to roles with
+    cost.view (the default roles do: purchases = مدير). عرض فقط can open a
+    purchase invoice: show it without the unitCost / stockUnitCost columns.
+  - Nothing changes in what you SEND: the same request bodies as before.
+  - No new error: the server never answers 403 for the cost; it just leaves
+    the keys out.

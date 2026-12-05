@@ -31,9 +31,10 @@ import { JournalModule } from './journal/journal.module';
 import { VouchersModule } from './vouchers/vouchers.module';
 import { RolesModule } from './roles/roles.module';
 import { JwtModule, type JwtSignOptions } from '@nestjs/jwt';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthGuard } from './guards/auth.guard';
 import { PermissionsGuard } from './guards/permissions.guard';
+import { CostFieldsInterceptor } from './utils/permissions/cost-fields.interceptor';
 
 /**
  * JWT_SECRET is required (Week 5 decision 9): without it, or with an empty
@@ -112,6 +113,12 @@ function jwtExpiresIn(configService: ConfigService) {
       // #2: @Public / system admin / @AnyUser / @Permissions / @PermissionsAny, else 403
       provide: APP_GUARD,
       useClass: PermissionsGuard,
+    },
+    {
+      // after the guards: removes the cost keys from the response of a user
+      // without "cost.view" (Week 5 Task 5, rule 5)
+      provide: APP_INTERCEPTOR,
+      useClass: CostFieldsInterceptor,
     },
   ],
 })

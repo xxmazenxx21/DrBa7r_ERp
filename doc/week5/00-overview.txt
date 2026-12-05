@@ -22,8 +22,8 @@ Base URL
 http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
 
 
-Where we are: Tasks 1, 2, 3 and 4 done
---------------------------------------
+Where we are: Tasks 1, 2, 3, 4 and 5 done
+-----------------------------------------
 Task 1 (setup) added the new TABLES and the permission LIST in code:
   - 3 new tables: AppRole (the roles), AuditLog (the audit log, empty until
     Task 6), CompanySetting (ONE row, id 'company'; its API comes in Task 7).
@@ -76,6 +76,12 @@ Task 4 (branch scope) limits a user without branches.all to his branch:
     "Branch scope" below. No response shape changed; the admin sees
     everything as before.
   - Changes for the frontend: PART 0 entry 0.11 and PART 4.
+Task 5 (hidden cost) removes the cost keys for a user without cost.view:
+  - src/utils/permissions/cost-fields.interceptor.ts: COST_FIELDS (8 keys),
+    stripCost() and CostFieldsInterceptor, registered globally in AppModule.
+    One place for every endpoint; no service removes a cost key by itself.
+    See "Hidden cost fields" below. The admin's answers are unchanged.
+  - Changes for the frontend: PART 0 entry 0.12 and PART 5.
 
 
 The Week 5 story
@@ -455,3 +461,58 @@ branches.all), and the open dropdowns (GET /branch, /inventory, ...): the
 branch and warehouse lists stay complete so the frontend can show the names
 on old documents; the FRONTEND filters the dropdowns by the user's branch
 (FRONTEND PART 4).
+
+
+Hidden cost fields (إخفاء التكلفة, Task 5)
+-----------------------------------------
+Who: a user whose role is NOT the system administrator and does NOT have
+cost.view (user.canViewCost = isSuperAdmin || cost.view). Of the default
+roles: مدير النظام, مدير and محاسب see the cost; بياع, أمين مخزن and عرض فقط
+don't.
+
+What: these keys are REMOVED from the response (the key is absent, not
+null), at any depth of the answer (header, lines, a nested line, list items):
+
+  key                               where it shows today
+  costPrice                         stock balances (product-inventory; the
+                                    productInventories of GET /products/:id)
+  unitCost · totalCost ·            stock movements and the item card · the
+  avgCostAfter · avgCost            lines of a transfer and of a count · the
+                                    transfer header (totalCost) · the lines of
+                                    a purchase invoice and of a purchase return
+                                    (unitCost there = the purchase price, which
+                                    is a cost)
+  stockUnitCost · lineCost          the lines of sales invoices, purchase
+                                    invoices (stockUnitCost) and sales returns;
+                                    the totalCost of the sales invoice / return
+                                    header
+  grossProfit                       GET /sales-invoices/:id (and the other
+                                    answers that return one sales invoice)
+
+So whoever buys (purchase invoices) needs cost.view in his role, because the
+purchase price itself is a cost. The default roles: purchases are for the
+manager only, and the manager has cost.view. (عرض فقط can open a purchase
+invoice: it sees the lines without unitCost / stockUnitCost, but lineTotal and
+the header totals stay, as the task's table lists only the 8 keys.)
+
+How (src/utils/permissions/cost-fields.interceptor.ts):
+  - COST_FIELDS = the 8 keys above. A new cost key in any later week is added
+    HERE; no service removes a cost key by itself (rule 5).
+  - stripCost(value) returns a COPY without those keys. It walks plain
+    objects and arrays only; a Prisma Decimal, a Date, a Buffer / a
+    StreamableFile and every other class instance is returned as is. The
+    input is never changed.
+  - CostFieldsInterceptor is global (APP_INTERCEPTOR in AppModule), so it
+    runs after the two guards and sees request.user: no user (the public
+    logins) or canViewCost -> the answer is untouched; else stripCost(body).
+    It changes only successful answers; the error bodies have no cost key.
+
+Not touched:
+  - The request bodies: the DTO whitelist still rejects a cost sent by the
+    client on a sale (Week 3), and an unlinked purchase return still sends
+    unitCost as before (also by a user without cost.view).
+  - The accounts (trial balance, statements, ledgers, journal entries,
+    integrity) have none of these keys; they are protected by
+    reports.accounts and journal-entries.view.
+  - The stored numbers and the journal entries: the cost is still computed
+    and saved exactly as before, it is only not shown.

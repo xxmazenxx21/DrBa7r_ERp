@@ -20,7 +20,7 @@ One section per task. Each entry says:
 
 Every Week 5 task updates this file in the same commit.
 
-Last update: Week 5 Task 4 (commit "week5 task 4: branch scope").
+Last update: Week 5 Task 5 (commit "week5 task 5: hide cost fields").
 
 
 =====================================================================
@@ -557,3 +557,53 @@ the admin's answers are byte for byte the same (the whole requests.http).
                      Week 5 progress: Task 4 done.
      Why           : keep CLAUDE.md in step with the code (project rule).
      Frontend      : no.
+
+
+=====================================================================
+Task 5 - hide cost fields
+=====================================================================
+(New in Week 5, so not listed: src/utils/permissions/cost-fields.interceptor.ts
++ its spec, the "Hidden cost fields" section of doc/week5/00-overview.txt,
+FRONTEND PART 5.) No old service, DTO, model or message changed: the old
+endpoints compute and store the cost exactly as before; only the ANSWER of a
+user without cost.view loses the 8 cost keys. The admin's answers are byte
+for byte the same (the whole requests.http, 397 requests: the only 3
+different bodies are the Week 5 sample user "karim", role بياع أول, whose
+invoice answers lost totalCost / lineCost / stockUnitCost / grossProfit).
+
+5.1 File / module : src/app.module.ts
+    Week          : Week 1 (the app) - affects the answers of Weeks 1 - 4
+    Change        : BEFORE: two global guards only.
+                    AFTER:  + a global interceptor (APP_INTERCEPTOR,
+                    CostFieldsInterceptor): for a user without cost.view the
+                    keys costPrice, unitCost, totalCost, avgCostAfter,
+                    avgCost, stockUnitCost, lineCost, grossProfit are removed
+                    from every response (product-inventory, GET /products/:id
+                    stock rows, stock movements + item card, purchase
+                    invoices / returns, purchase quotation convert, sales
+                    invoices / returns, sales quotation convert, stock
+                    transfers, stock counts).
+    Why           : Week 5 Task 5, decision 8, rule 5.
+    Frontend      : yes, see PART 0 entry 0.12.
+
+5.2 File / module : doc/week1/products.txt, doc/week1/product-inventory.txt,
+                    doc/week2/purchase-quotations.txt, purchase-invoices.txt,
+                    purchase-returns.txt, stock.txt, doc/week3/sales-quotations.txt,
+                    sales-invoices.txt, sales-returns.txt, stock-transfers.txt,
+                    stock-counts.txt
+    Week          : Weeks 1 - 3 (docs)
+    Change        : + one "hidden cost" bullet in the "Authentication &
+                    access" block of each (which keys of that module's
+                    answers are removed without cost.view).
+    Why           : docs describe the real behavior.
+    Frontend      : read them (same content as PART 0 entry 0.12 / PART 5).
+
+5.3 File / module : CLAUDE.md
+    Week          : all weeks
+    Change        : + the rule "a new cost key goes into COST_FIELDS" and the
+                    interceptor (Architecture), cost-fields.interceptor.ts in
+                    src/utils, the spec in the npm test list; the Postponed
+                    line "Week 5: hide costPrice / stockUnitCost / ... (Task
+                    5)" removed (done); Week 5 progress: Task 5 done.
+    Why           : keep CLAUDE.md in step with the code (project rule).
+    Frontend      : no.
