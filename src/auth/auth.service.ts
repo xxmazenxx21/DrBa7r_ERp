@@ -1,8 +1,14 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { LoginDto } from './dto/login.dto';
 import { PrismaService } from '../prisma/prisma.service';
-import { comparePassword } from '../utils/hash/hash';
+import { comparePassword, hashPassword } from '../utils/hash/hash';
+import { ErrorCode, errorBody } from '../utils/errors/error-codes';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { ok } from '../utils/response/response';
 import type { AuthUser, JwtPayload } from '../guards/auth.guard';
 import { authUserSelect, authUserView, toAuthUser } from './auth-user';
@@ -51,5 +57,43 @@ export class AuthService {
   /** GET /auth/me: the user AuthGuard already read for this request (no extra query). */
   me(user: AuthUser) {
     return ok('User returned successfully', authUserView(user));
+  }
+
+  /**
+   * PATCH /auth/password: the logged-in user changes their own password.
+   * Wrong currentPassword -> 400 field currentPassword; the same password
+   * again -> 400 field newPassword. Stored hashed; the current token stays valid.
+   */
+  async changePassword(userId: string, dto: ChangePasswordDto) {
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, deletedAt: null },
+      select: { password: true },
+    });
+    if (!user) throw new UnauthorizedException(); // deleted meanwhile
+    if (!(await comparePassword(dto.currentPassword, user.password))) {
+      throw new BadRequestException(
+        errorBody(
+          400,
+          'Current password is incorrect',
+          ErrorCode.BAD_REQUEST,
+          'currentPassword',
+        ),
+      );
+    }
+    if (dto.newPassword === dto.currentPassword) {
+      throw new BadRequestException(
+        errorBody(
+          400,
+          'newPassword must be different from the current password',
+          ErrorCode.BAD_REQUEST,
+          'newPassword',
+        ),
+      );
+    }
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { password: await hashPassword(dto.newPassword) },
+    });
+    return ok('Password changed successfully', null);
   }
 }

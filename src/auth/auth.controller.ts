@@ -1,6 +1,7 @@
-import { Controller, Post, Body, Get } from '@nestjs/common';
+import { Controller, Post, Body, Get, Patch } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { Public } from '../decorators/public.decorator';
 import { AnyUser } from '../decorators/permissions.decorator';
 import { CurrentUser } from '../decorators/current-user.decorator';
@@ -21,5 +22,16 @@ export class AuthController {
   @AnyUser()
   me(@CurrentUser() user: AuthUser) {
     return this.authService.me(user);
+  }
+
+  // Any logged-in user changes their OWN password (the current one is required).
+  // The token in use stays valid.
+  @Patch('/password')
+  @AnyUser()
+  changePassword(
+    @Body() dto: ChangePasswordDto,
+    @CurrentUser('sub') userId: string,
+  ) {
+    return this.authService.changePassword(userId, dto);
   }
 }

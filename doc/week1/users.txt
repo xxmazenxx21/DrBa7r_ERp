@@ -29,6 +29,22 @@ the roles table; the role's permissions decide what the user may do).
 A deleted user's token stops working at once (401 on its next request).
 The password is NEVER returned by any endpoint.
 
+Rules since Week 5 Task 3 (the logged-in user is read from the token):
+  - Nobody deletes their OWN user (400, field "id") or changes their OWN
+    role (400, field "roleId"; sending the same roleId is fine).
+  - At least ONE active system administrator (role-superadmin) must stay:
+    the last one can't be deleted (field "id") or moved to another role
+    (field "roleId").
+  - A role that does not see every branch (not the system administrator and
+    without the permission branches.all) needs a branch: branchId (or an
+    employee, whose branch is copied) is required, else 400 field "branchId".
+    On PATCH this is checked when roleId or branchId is sent, on the user's
+    final role + branch.
+  - Delete frees the user's email and employee (both set to null), so a new
+    user can take them. The username stays taken (409 "username belongs to a
+    deleted user"). Users deleted before Task 3 were freed by the migration
+    week5_free_deleted_users.
+
 Branch rule (user <-> employee):
   A user linked to an employee is ALWAYS in the employee's branch.
   - employeeId sent, branchId NOT sent -> branchId is filled from the employee
@@ -39,7 +55,9 @@ Branch rule (user <-> employee):
 
 Roles (field "roleId", since Week 5 Task 2)
 -------------------------------------------
-roleId = the id of an ACTIVE role. The 6 default roles (fixed ids):
+roleId = the id of an ACTIVE role: the dropdown is GET /roles (users.manage
+is enough to call it; doc/week5/roles.txt). The roles screen (Week 5 Task 3)
+can add / edit / delete roles. The 6 default roles (fixed ids):
     role-superadmin   مدير النظام   (passes everything)
     role-admin        مدير
     role-accountant   محاسب
@@ -80,10 +98,12 @@ Validation Rules:
                Spaces at the start/end are trimmed. Must be unique.
 - password   : required string, minimum 6 characters (stored hashed)
 - roleId     : required string, the id of an ACTIVE role (see "Roles" above)
-- email      : optional, valid email (must be unique)
-- employeeId : optional string (id of an ACTIVE employee; one user per employee)
+- email      : optional, valid email (must be unique among the ACTIVE users)
+- employeeId : optional string (id of an ACTIVE employee; one active user per employee)
 - branchId   : optional string (id of an ACTIVE branch). With an employeeId:
                leave it out (filled from the employee) or send the same branch.
+               REQUIRED (directly or through the employee) when the role is
+               not the system administrator and lacks branches.all.
 
 Request Example:
 {
@@ -118,9 +138,12 @@ Error Cases:
 - Duplicate username / email / employeeId of an ACTIVE user -> 409
     { "statusCode": 409, "message": "username already exists", "error": "Conflict", "code": "ALREADY_EXISTS", "field": "username" }
     (message is "email already exists" / "employeeId already exists" accordingly)
-- username / email / employeeId of a DELETED user -> 409 (the user is NOT restored)
+- username of a DELETED user -> 409 (the user is NOT restored)
     { "statusCode": 409, "message": "username belongs to a deleted user", "error": "Conflict", "code": "BELONGS_TO_DELETED", "field": "username" }
-    (or "email belongs to a deleted user" / "employeeId belongs to a deleted user")
+    (Since Week 5 Task 3 a deleted user's email / employeeId are free: no
+    409 for them any more.)
+- No branch for a role without branches.all (not the system administrator) -> 400
+    { "statusCode": 400, "message": "branchId is required for a role without branches.all", "error": "Bad Request", "code": "BAD_REQUEST", "field": "branchId" }
 - employeeId or branchId that does not exist OR is deleted -> 400
     { "statusCode": 400, "message": "branchId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "branchId" }
     { "statusCode": 400, "message": "employeeId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "employeeId" }
@@ -172,6 +195,7 @@ URL: /users/:id
 Description: Partial update. Allowed fields: username, password, roleId,
 email, employeeId, branchId (all optional).
 Sending "password" changes the user's password (min 6 characters, stored hashed).
+(A user changes their OWN password with PATCH /auth/password, doc/week5/roles.txt.)
 null CLEARS a nullable field:
   "email": null       -> removes the email
   "employeeId": null  -> unlinks the employee (branchId is kept)
@@ -205,9 +229,16 @@ Error Cases:
 - User not found / deleted                            -> 404 (same body as Get User By ID)
 - roleId null / bad email / bad username / password shorter than 6 -> 400 VALIDATION_FAILED
 - roleId of a missing or deleted role                -> 400 DOES_NOT_EXIST field "roleId" (same body as Create)
-- username / email / employeeId used by an active or a deleted user -> 409 (same bodies as Create)
+- username / email / employeeId used by an active user, or the username of a deleted user -> 409 (same bodies as Create)
 - employeeId or branchId that does not exist or is deleted -> 400 DOES_NOT_EXIST (same body as Create)
 - branchId different from the employee's branch       -> 400 (same body as Create)
+- A DIFFERENT roleId on your OWN user -> 400
+    { "statusCode": 400, "message": "You can't change your own role", "error": "Bad Request", "code": "BAD_REQUEST", "field": "roleId" }
+- The last active system administrator moved to a role that is not -> 400
+    { "statusCode": 400, "message": "At least one active super admin is required", "error": "Bad Request", "code": "BAD_REQUEST", "field": "roleId" }
+- roleId or branchId sent and the user ends without a branch on a role
+  without branches.all -> 400 (same body as Create, field "branchId";
+  e.g. { "employeeId": null, "branchId": null } on a بياع)
 
 
 ---------------------------------------------------------
@@ -216,7 +247,8 @@ Error Cases:
 Method: DELETE
 URL: /users/:id
 Description: Soft delete. The user disappears from lists and can no longer log in;
-its token stops working at once (its next request -> 401).
+its token stops working at once (its next request -> 401). Its email and
+employeeId become null (free for a new user); its username stays taken.
 
 Success Response (200):
 {
@@ -224,7 +256,14 @@ Success Response (200):
   "data": null
 }
 
-Error Response (404 - not found or already deleted): same as Get User By ID.
+Error Cases:
+- Not found or already deleted -> 404 (same as Get User By ID)
+- Your OWN user -> 400
+    { "statusCode": 400, "message": "You can't delete your own user", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+- The last active system administrator -> 400
+    { "statusCode": 400, "message": "At least one active super admin is required", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+(Two deletes / role changes of system administrators at the same moment are
+done one after the other, so one of them is refused instead of leaving none.)
 
 
 ---------------------------------------------------------
@@ -271,7 +310,7 @@ Error Response (401 - wrong username/password, or user is deleted):
 ---------------------------------------------------------
 Related APIs you need BEFORE calling POST /users
 ---------------------------------------------------------
-A) roleId:     the 6 fixed ids above (a roles list endpoint comes with Week 5 Task 3)
+A) roleId:     GET /roles                        -> data[i].id (show data[i].name)
 B) branchId:   GET /branch                       -> data[i].id
 C) employeeId: GET /branch                       -> pick a branch id
                GET /employees/branch/{branchId}  -> data[i].id

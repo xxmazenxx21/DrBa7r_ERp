@@ -136,6 +136,16 @@ AUTH APIs
    { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
 
 
+3) Change my password (since Week 5 Task 3)
+   Method: PATCH
+   URL: /auth/password
+   Access: any logged-in user
+   Body: { "currentPassword": "karim123", "newPassword": "karim456" }
+   Response (200): { "message": "Password changed successfully", "data": null }
+   The token stays valid. Errors (wrong current password, the same password,
+   shorter than 6): doc/week5/roles.txt section 7.
+
+
 ---------------------------------------------------------
 Roles and permissions (Week 5)
 ---------------------------------------------------------

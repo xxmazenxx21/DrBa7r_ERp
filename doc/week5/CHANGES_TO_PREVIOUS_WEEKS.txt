@@ -20,8 +20,8 @@ One section per task. Each entry says:
 
 Every Week 5 task updates this file in the same commit.
 
-Last update: Week 5 Task 2 (commit "week5 task 2: permissions guard on every
-endpoint").
+Last update: Week 5 Task 3 (commit "week5 task 3: roles API, users rules,
+change password").
 
 
 =====================================================================
@@ -341,3 +341,92 @@ COLUMN "role", DROP TYPE "Role". No other table or row changes.)
     Why           : keep CLAUDE.md in step with the code (project rule).
     Frontend      : no.
 
+
+=====================================================================
+Task 3 - roles API, users rules, change password
+=====================================================================
+(New in Week 5, so not listed: the module src/roles (/roles, /permissions),
+doc/week5/roles.txt, the "WEEK 5 - SAMPLES (task 3)" section at the end of
+requests.http, the ORDER of scripts/list-permissions.js and the regenerated
+doc/week5/permissions.txt: 164 endpoints.)
+
+3.1 File / module : src/users/users.service.ts, src/users/users.controller.ts
+    Week          : Week 1 (users)
+    Change        : BEFORE: any users.manage user could delete any user (even
+                    himself, even the last SUPERADMIN) and change any role
+                    (even his own); branchId always optional; a deleted user
+                    kept its email / employeeId.
+                    AFTER:  update(id, dto, user) / remove(id, user) get the
+                    logged-in user (@CurrentUser()):
+                    - DELETE your own user -> 400 BAD_REQUEST field id "You
+                      can't delete your own user";
+                    - a different roleId on your own user -> 400 BAD_REQUEST
+                      field roleId "You can't change your own role";
+                    - deleting / moving to another role the LAST active user
+                      whose role isSuperAdmin -> 400 BAD_REQUEST field id /
+                      roleId "At least one active super admin is required",
+                      checked in a $transaction under
+                      pg_advisory_xact_lock(hashtext('super_admin')) after a
+                      re-read;
+                    - a role without branches.all (not the system
+                      administrator) and no branch -> 400 BAD_REQUEST field
+                      branchId "branchId is required for a role without
+                      branches.all" (POST; PATCH when roleId or branchId is
+                      sent, on the final role + branch);
+                    - DELETE also sets email and employeeId to null;
+                      assertNotUsedByDeleted now checks the username only
+                      (a deleted user holds no email / employeeId any more).
+                    - create / update lock the given role row FOR SHARE in
+                      their transaction (DELETE /roles/:id locks it FOR
+                      UPDATE), so no user is saved on a role being deleted.
+    Why           : Week 5 Task 3, decision 10; the "Users and branches" lines
+                    of CLAUDE.md Postponed.
+    Frontend      : yes, see PART 0 entries 0.7, 0.8, 0.9, 0.10.
+
+3.2 File / module : prisma/migrations/20261206120000_week5_free_deleted_users
+    Week          : Week 1 (User data)
+    Change        : data only: UPDATE "User" SET email = NULL, employeeId =
+                    NULL WHERE deletedAt IS NOT NULL. No schema change.
+                    Active users untouched.
+    Why           : the users deleted before this task free their email /
+                    employee too (decision 10).
+    Frontend      : yes, see PART 0 entry 0.10.
+
+3.3 File / module : src/auth/auth.controller.ts, src/auth/auth.service.ts,
+                    src/auth/dto/change-password.dto.ts (new)
+    Week          : Week 1 (auth)
+    Change        : + PATCH /auth/password (@AnyUser) { currentPassword,
+                    newPassword (min 6) }: 200 "Password changed successfully"
+                    data null; wrong current -> 400 BAD_REQUEST field
+                    currentPassword; the same password -> 400 BAD_REQUEST field
+                    newPassword; hashed with hashPassword; the token stays
+                    valid. Login / GET /auth/me unchanged.
+    Why           : Week 5 Task 3, decision 10.
+    Frontend      : new feature, FRONTEND PART 3 (no old screen changes).
+
+3.4 File / module : src/app.module.ts
+    Week          : all weeks
+    Change        : + RolesModule in the imports.
+    Why           : the new module.
+    Frontend      : no.
+
+3.5 File / module : doc/week1/users.txt, doc/week1/auth.txt
+    Week          : Week 1 (docs)
+    Change        : users.txt: the 4 new rules (own user / own role, last
+                    system administrator, branch required, delete frees email /
+                    employee) with their error bodies; BELONGS_TO_DELETED only
+                    for the username; the roleId dropdown = GET /roles.
+                    auth.txt: + section "3) Change my password".
+    Why           : docs describe the real behavior.
+    Frontend      : read them (same content as PART 0 entries 0.7 - 0.10 and
+                    PART 3).
+
+3.6 File / module : CLAUDE.md
+    Week          : all weeks
+    Change        : + the roles module, the users rules, PATCH /auth/password,
+                    the migration week5_free_deleted_users; the two "Users and
+                    branches" Postponed lines (deleting / demoting yourself or
+                    the last system administrator; freeing email / employeeId)
+                    removed; Week 5 progress: Task 3 done.
+    Why           : keep CLAUDE.md in step with the code (project rule).
+    Frontend      : no.

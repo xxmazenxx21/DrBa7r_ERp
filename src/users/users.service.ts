@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '../../generated/prisma/client.js';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -7,31 +12,109 @@ import { ok } from '../utils/response/response';
 import { safeUserSelect } from './user.select';
 import { assertNotUsedByDeleted } from '../utils/unique/deleted-unique';
 import { resolveUserBranch } from './user-branch';
-import { assertExists } from '../utils/exists/assert-exists';
+import { doesNotExist } from '../utils/exists/assert-exists';
+import { ErrorCode, errorBody } from '../utils/errors/error-codes';
+import { P } from '../utils/permissions/permissions';
+import type { AuthUser } from '../guards/auth.guard';
+
+/** The parts of a role the users rules need. */
+interface RoleRules {
+  isSuperAdmin: boolean;
+  permissions: string[];
+}
+
+function badRequest(message: string, field: string) {
+  return new BadRequestException(
+    errorBody(400, message, ErrorCode.BAD_REQUEST, field),
+  );
+}
+
+/**
+ * The role a user is given: an ACTIVE AppRole, else 400 DOES_NOT_EXIST field
+ * roleId. The row is locked FOR SHARE until the transaction ends, so a
+ * concurrent DELETE /roles/:id (which locks it FOR UPDATE) waits, then sees
+ * this user and refuses ("Role is used by N user(s)").
+ */
+async function lockActiveRole(
+  tx: Prisma.TransactionClient,
+  roleId: string,
+): Promise<RoleRules> {
+  const locked = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "AppRole" WHERE id = ${roleId} AND "deletedAt" IS NULL FOR SHARE`;
+  if (locked.length === 0) throw doesNotExist('roleId');
+  return tx.appRole.findUniqueOrThrow({
+    where: { id: roleId },
+    select: { isSuperAdmin: true, permissions: true },
+  });
+}
+
+/**
+ * A user whose role does not see every branch (not the system administrator,
+ * no branches.all) must have a branch: the branch scope (Task 4) needs it.
+ */
+function assertBranchForRole(role: RoleRules, branchId: string | null) {
+  if (role.isSuperAdmin || role.permissions.includes(P.BRANCHES_ALL)) return;
+  if (branchId) return;
+  throw badRequest(
+    `branchId is required for a role without ${P.BRANCHES_ALL}`,
+    'branchId',
+  );
+}
+
+/**
+ * Serializes every change that can remove a system administrator (a delete,
+ * a role change), so two of them can't both see "another one is left" and
+ * leave none. The callers re-read the user AFTER taking it.
+ */
+async function lockSuperAdmins(tx: Prisma.TransactionClient) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('super_admin'))`;
+}
+
+/** 400 when `userId` is the last active user whose role is the system administrator. */
+async function assertNotLastSuperAdmin(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  field: string,
+) {
+  const others = await tx.user.count({
+    where: {
+      id: { not: userId },
+      deletedAt: null,
+      role: { isSuperAdmin: true },
+    },
+  });
+  if (others === 0) {
+    throw badRequest('At least one active super admin is required', field);
+  }
+}
 
 @Injectable()
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(createUserDto: CreateUserDto) {
+    // A deleted user keeps its username (never reused) but frees its email and
+    // employee (Week 5 Task 3), so only the username can belong to a deleted user.
     await assertNotUsedByDeleted(this.prisma.user, 'user', {
       username: createUserDto.username,
-      email: createUserDto.email,
-      employeeId: createUserDto.employeeId,
     });
-    await assertExists(this.prisma.appRole, 'roleId', createUserDto.roleId);
-    const branchId = await resolveUserBranch(this.prisma, createUserDto);
-    const user = await this.prisma.user.create({
-      data: {
-        username: createUserDto.username,
-        password: await hashPassword(createUserDto.password),
-        roleId: createUserDto.roleId,
-        email: createUserDto.email,
-        employeeId: createUserDto.employeeId,
-        branchId,
-        // lastLoginDate stays null until the first login
-      },
-      select: safeUserSelect,
+    const password = await hashPassword(createUserDto.password);
+    const user = await this.prisma.$transaction(async (tx) => {
+      const role = await lockActiveRole(tx, createUserDto.roleId);
+      const branchId = await resolveUserBranch(this.prisma, createUserDto);
+      assertBranchForRole(role, branchId ?? null);
+      return tx.user.create({
+        data: {
+          username: createUserDto.username,
+          password,
+          roleId: createUserDto.roleId,
+          email: createUserDto.email,
+          employeeId: createUserDto.employeeId,
+          branchId,
+          // lastLoginDate stays null until the first login
+        },
+        select: safeUserSelect,
+      });
     });
     return ok('user created successfully', user);
   }
@@ -55,44 +138,95 @@ export class UsersService {
     return ok('User retrieved successfully', user);
   }
 
-  async update(id: string, updateUserDto: UpdateUserDto) {
-    const { data: current } = await this.findOne(id);
+  /**
+   * `actor` = the logged-in user (@CurrentUser()). Rules (Week 5 Task 3):
+   * nobody changes their OWN role; the last active system administrator can't
+   * get another role; a role without branches.all needs a branch (checked when
+   * roleId or branchId is sent, on the user's final role + branch).
+   */
+  async update(id: string, updateUserDto: UpdateUserDto, actor: AuthUser) {
+    await this.findOne(id); // 404 first
+    const roleId = updateUserDto.roleId;
+    // actor.roleId is the role read from the DB for THIS request (AuthGuard).
+    if (id === actor.id && roleId !== undefined && roleId !== actor.roleId) {
+      throw badRequest("You can't change your own role", 'roleId');
+    }
     await assertNotUsedByDeleted(this.prisma.user, 'user', {
       username: updateUserDto.username,
-      email: updateUserDto.email,
-      employeeId: updateUserDto.employeeId,
     });
-    if (updateUserDto.roleId !== undefined) {
-      await assertExists(this.prisma.appRole, 'roleId', updateUserDto.roleId);
-    }
-    const branchId = await resolveUserBranch(
-      this.prisma,
-      updateUserDto,
-      current.employeeId,
-    );
+    const password = updateUserDto.password
+      ? await hashPassword(updateUserDto.password)
+      : undefined;
 
-    const user = await this.prisma.user.update({
-      where: { id },
-      data: {
-        username: updateUserDto.username,
-        password: updateUserDto.password
-          ? await hashPassword(updateUserDto.password)
-          : undefined,
-        roleId: updateUserDto.roleId,
-        email: updateUserDto.email,
-        employeeId: updateUserDto.employeeId,
-        branchId,
-      },
-      select: safeUserSelect,
+    const user = await this.prisma.$transaction(async (tx) => {
+      if (roleId !== undefined) await lockSuperAdmins(tx);
+      // Re-read under the lock: another request may have changed the user.
+      const stored = await tx.user.findFirst({
+        where: { id, deletedAt: null },
+        select: {
+          branchId: true,
+          employeeId: true,
+          role: { select: { isSuperAdmin: true, permissions: true } },
+        },
+      });
+      if (!stored) throw new NotFoundException(`User with id ${id} not found`);
+
+      const newRole =
+        roleId === undefined ? null : await lockActiveRole(tx, roleId);
+      // A system administrator moved to a role that is not: one must stay.
+      if (newRole && stored.role.isSuperAdmin && !newRole.isSuperAdmin) {
+        await assertNotLastSuperAdmin(tx, id, 'roleId');
+      }
+
+      const branchId = await resolveUserBranch(
+        this.prisma,
+        updateUserDto,
+        stored.employeeId,
+      );
+      if (roleId !== undefined || updateUserDto.branchId !== undefined) {
+        assertBranchForRole(
+          newRole ?? stored.role,
+          branchId === undefined ? stored.branchId : branchId,
+        );
+      }
+
+      return tx.user.update({
+        where: { id, deletedAt: null },
+        data: {
+          username: updateUserDto.username,
+          password,
+          roleId,
+          email: updateUserDto.email,
+          employeeId: updateUserDto.employeeId,
+          branchId,
+        },
+        select: safeUserSelect,
+      });
     });
     return ok('User updated successfully', user);
   }
 
-  async remove(id: string) {
-    await this.findOne(id);
-    await this.prisma.user.update({
-      where: { id },
-      data: { deletedAt: new Date() },
+  /**
+   * Soft delete. Nobody deletes their own user; the last active system
+   * administrator can't be deleted. The deleted user frees its email and its
+   * employee (both set to null) so a new user can take them; the username stays.
+   */
+  async remove(id: string, actor: AuthUser) {
+    if (id === actor.id) {
+      throw badRequest("You can't delete your own user", 'id');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await lockSuperAdmins(tx);
+      const user = await tx.user.findFirst({
+        where: { id, deletedAt: null },
+        select: { role: { select: { isSuperAdmin: true } } },
+      });
+      if (!user) throw new NotFoundException(`User with id ${id} not found`);
+      if (user.role.isSuperAdmin) await assertNotLastSuperAdmin(tx, id, 'id');
+      await tx.user.update({
+        where: { id },
+        data: { deletedAt: new Date(), email: null, employeeId: null },
+      });
     });
     return ok('User deleted successfully', null);
   }

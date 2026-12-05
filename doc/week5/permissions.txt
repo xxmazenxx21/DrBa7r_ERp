@@ -19,7 +19,7 @@ Last column = which DEFAULT role passes (a role edited later on the roles screen
 may differ): A = role-admin (مدير), C = role-accountant (محاسب),
 S = role-sales (بياع), K = role-storekeeper (أمين مخزن), V = role-viewer (عرض فقط).
 
-Endpoints: 157 (@Permissions 136, @PermissionsAny 6, @AnyUser 13, @Public 2)
+Endpoints: 164 (@Permissions 141, @PermissionsAny 7, @AnyUser 14, @Public 2)
 
 AppController   (src/app.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
@@ -29,6 +29,7 @@ AuthController   (src/auth/auth.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
   POST    /auth/login                                  Public                                                                     A C S K V
   GET     /auth/me                                     AnyUser                                                                    A C S K V
+  PATCH   /auth/password                               AnyUser                                                                    A C S K V
 
 BranchController   (src/branch/branch.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
@@ -134,6 +135,18 @@ UsersController   (src/users/users.controller.ts)
   GET     /users/:id                                   users.manage                                                               . . . . .
   PATCH   /users/:id                                   users.manage                                                               . . . . .
   DELETE  /users/:id                                   users.manage                                                               . . . . .
+
+RolesController   (src/roles/roles.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /roles                                       roles.manage                                                               . . . . .
+  GET     /roles                                       any of: roles.manage | users.manage                                        . . . . .
+  GET     /roles/:id                                   roles.manage                                                               . . . . .
+  PATCH   /roles/:id                                   roles.manage                                                               . . . . .
+  DELETE  /roles/:id                                   roles.manage                                                               . . . . .
+
+PermissionsController   (src/roles/permissions.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  GET     /permissions                                 roles.manage                                                               . . . . .
 
 PurchaseQuotationsController   (src/purchase-quotations/purchase-quotations.controller.ts)
   Method  Path                                         Access                                                                     A C S K V

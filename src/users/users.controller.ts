@@ -15,6 +15,8 @@ import { Public } from '../decorators/public.decorator';
 import { Permissions } from '../decorators/permissions.decorator';
 import { P } from '../utils/permissions/permissions';
 import { AuthService } from '../auth/auth.service';
+import { CurrentUser } from '../decorators/current-user.decorator';
+import type { AuthUser } from '../guards/auth.guard';
 
 @Controller('users')
 export class UsersController {
@@ -50,13 +52,17 @@ export class UsersController {
 
   @Patch(':id')
   @Permissions(P.USERS_MANAGE)
-  update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
-    return this.usersService.update(id, updateUserDto);
+  update(
+    @Param('id') id: string,
+    @Body() updateUserDto: UpdateUserDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.usersService.update(id, updateUserDto, user);
   }
 
   @Delete(':id')
   @Permissions(P.USERS_MANAGE)
-  remove(@Param('id') id: string) {
-    return this.usersService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.usersService.remove(id, user);
   }
 }

@@ -4,8 +4,16 @@ FRONTEND - READ THIS FIRST (Week 5 backend changes: permissions, audit log, sett
 >>> This file is updated with every Week 5 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 5 Task 2 (the permissions guard on EVERY endpoint). What
-changes for you: the login answer has a new "user" object (role object,
+Last update: Week 5 Task 3 (roles screen, users rules, change password).
+What changes for you: a NEW roles screen (GET /roles, GET /permissions as
+checkboxes per group; PART 3), the users screen's role dropdown comes from
+GET /roles, every user can change their own password (PATCH /auth/password,
+PART 3), and 4 new rules on the users screen: PART 0 entries 0.7 - 0.10
+(nobody deletes themselves / changes their own role, the last system
+administrator is protected, a branch is required for most roles, a deleted
+user's email / employee can be given to a new user).
+Earlier: Task 2 (the permissions guard on EVERY endpoint). What
+changed for you: the login answer has a new "user" object (role object,
 branchId, permissions), there is a new GET /auth/me, the users screen sends
 roleId instead of role, /auth/signup is gone, the token lasts 12 hours, and
 403 is now REAL for every user that is not the system administrator: read
@@ -17,7 +25,7 @@ behavior). Add the Arabic labels of the new enum values (PART 1).
 
 Changes to screens you already built (Week 1 / 2 / 3 / 4): PART 0 - check it
 first. New enum values and new keys: PART 1. Who may call what (permissions,
-hiding buttons): PART 2.
+hiding buttons): PART 2. The roles screen and change password: PART 3.
 The whole Week 5 plan (decisions, rules, modules by task, the 62 permissions,
 the default roles): doc/week5/00-overview.txt.
 
@@ -119,6 +127,62 @@ onwards.
             user can't use (PART 2) so it rarely happens.
     Suggested message: "ليس لديك صلاحية لتنفيذ هذه العملية"
 
+0.7 Users screen - nobody deletes their own user or changes their own role (Task 3)
+    Requests: DELETE /users/:id, PATCH /users/:id  (:id = the logged-in user)
+    BEFORE: 200 (the admin could delete himself or take away his own role).
+    AFTER:  DELETE -> 400 { "statusCode": 400, "message": "You can't delete your own user",
+                            "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+            PATCH with a DIFFERENT roleId -> 400 { "statusCode": 400,
+                "message": "You can't change your own role", "error": "Bad Request",
+                "code": "BAD_REQUEST", "field": "roleId" }
+            (the same roleId, and every other field of your own user, are fine)
+    You must: on the row of the logged-in user (data.user.id of the login /
+            GET /auth/me) hide "حذف" and disable the role dropdown.
+    Suggested messages: id -> "لا يمكنك حذف المستخدم الخاص بك";
+            roleId -> "لا يمكنك تغيير الدور الخاص بك".
+
+0.8 Users screen - the last system administrator is protected (Task 3)
+    Requests: DELETE /users/:id, PATCH /users/:id { "roleId": ... }
+    BEFORE: the last user with role-superadmin could be deleted or moved to
+            another role (then nobody could manage users or roles).
+    AFTER:  when :id is the LAST active user whose role is the system
+            administrator (isSuperAdmin):
+            DELETE -> 400 { "statusCode": 400, "message": "At least one active super admin is required",
+                            "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+            PATCH to a role that is not the system administrator -> the same
+            body with "field": "roleId".
+    You must: show the message as a toast / under the role dropdown.
+    Suggested message: "لازم يفضل مدير نظام واحد على الأقل".
+
+0.9 Users screen - a branch is required for most roles (Task 3)
+    Requests: POST /users, PATCH /users/:id (when roleId or branchId is sent)
+    BEFORE: branchId was always optional.
+    AFTER:  a role that is not the system administrator and does not have the
+            permission branches.all needs a branch (branchId, or an employee
+            whose branch is copied). Without one -> 400 { "statusCode": 400,
+            "message": "branchId is required for a role without branches.all",
+            "error": "Bad Request", "code": "BAD_REQUEST", "field": "branchId" }
+            Among the default roles that is every role except مدير النظام,
+            مدير (role-admin) and محاسب (role-accountant).
+    You must: make the branch dropdown required when the chosen role (GET
+            /roles: its "permissions") lacks "branches.all" and isSuperAdmin
+            is false; show the message under the branch dropdown.
+    Suggested message: "اختر فرع المستخدم (الدور ده مش بيشوف كل الفروع)".
+
+0.10 Users screen - a deleted user's email and employee can be reused (Task 3)
+    Requests: DELETE /users/:id, then POST /users / PATCH /users/:id
+    BEFORE: a deleted user kept its email and employeeId: giving them to a new
+            user -> 409 { "statusCode": 409, "message": "email belongs to a deleted user",
+            "error": "Conflict", "code": "BELONGS_TO_DELETED", "field": "email" }
+            (or "employeeId belongs to a deleted user").
+    AFTER:  DELETE sets the user's email and employeeId to null, so the new
+            user is created (201). Users deleted earlier were freed by the
+            migration. The USERNAME of a deleted user stays taken (409
+            "username belongs to a deleted user", unchanged).
+    You must: nothing (the BELONGS_TO_DELETED message for email / employeeId
+            just won't come any more); the employees dropdown may offer the
+            employee of a deleted user again.
+
 
 =====================================================================
 PART 1 - NEW ENUM VALUES AND NEW KEYS (send / receive the TEXT value)
@@ -148,7 +212,8 @@ sent / edited from Task 7)
   GS1  = GS1
   EGS  = EGS
 
-The 6 default roles (the role names you will show; the roles API comes in Task 3)
+The 6 default roles (the role names you will show; since Task 3 the list is
+GET /roles and the owner can add more roles: PART 3)
   role-superadmin   مدير النظام   (every permission)
   role-admin        مدير
   role-accountant   محاسب
@@ -205,6 +270,71 @@ PART 2 - PERMISSIONS: WHO MAY CALL WHAT (Task 2)
     the employees dropdown (GET /employees ...)    employees.view OR users.manage
 - The server checks anyway (403 "You do not have permission to do this"):
   hiding a button is comfort, not protection.
-- Coming next (not in Task 2): the roles screen (Task 3), each user sees
+- The roles screen came with Task 3 (PART 3). Coming next: each user sees
   only its branch without branches.all (Task 4), the cost keys hidden
   without cost.view (Task 5).
+
+
+=====================================================================
+PART 3 - THE ROLES SCREEN AND CHANGE PASSWORD (Task 3)
+=====================================================================
+Full API: doc/week5/roles.txt. The users rules of the same task: PART 0
+entries 0.7 - 0.10 and doc/week1/users.txt.
+
+The roles screen (شاشة الأدوار) - show it when user.permissions has roles.manage
+  - List: GET /roles -> array; the system administrator's role first, then by
+    name. Columns: name (الاسم), description (الوصف), usersCount (عدد
+    المستخدمين). On the row with isSuperAdmin: true show "كل الصلاحيات" and
+    NO edit / delete buttons (the server refuses with 400 field "id", message
+    "The super admin role can't be changed").
+  - Add / edit form:
+      name (اسم الدور, required, max 50), description (الوصف, optional, max 250),
+      the permissions as CHECKBOXES PER GROUP from GET /permissions:
+        data = [ { "group": "البيانات الأساسية", "items": [ { "key": "branches.manage",
+                   "label": "إدارة الفروع" }, ... ] }, ... 8 groups ... ]
+      -> one box per group (heading = group), one checkbox per item (text =
+      label, value = key); a "select all" per group is handy. Edit: tick the
+      keys of the role's "permissions".
+      POST /roles { name, description, permissions: [checked keys] } -> 201
+      PATCH /roles/:id { name?, description?, permissions? } -> 200;
+      "permissions" REPLACES the whole list: always send every checked key.
+      The answer's permissions are sorted A-Z without duplicates.
+  - Open one role: GET /roles/:id -> the role + "users": [{ id, username }]
+    (who has it).
+  - Delete: DELETE /roles/:id -> 200; refused while active users have the
+    role: 400 { "statusCode": 400, "message": "Role is used by 1 user(s)",
+    "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+    (show usersCount and ask to move the users first).
+  - Errors on save:
+      permissions.N BAD_REQUEST ("permissions.1 is not a known permission"):
+          can't happen with the checkboxes (only keys of GET /permissions).
+      name 409 ALREADY_EXISTS ("name already exists") or BELONGS_TO_DELETED
+          ("name belongs to a deleted role").
+  - A saved role applies to its users at once (their next request); a user
+    whose menu should change sees it after GET /auth/me (page refresh).
+  Suggested messages:
+      ALREADY_EXISTS / BELONGS_TO_DELETED name -> "اسم الدور مستخدم قبل كده"
+      BAD_REQUEST id (delete, used)           -> "الدور ده عليه مستخدمين: انقلهم لدور تاني الأول"
+      BAD_REQUEST id (super admin)            -> "دور مدير النظام لا يمكن تعديله أو حذفه"
+      success                                 -> "تم حفظ الدور" / "تم حذف الدور"
+
+The users screen's role dropdown
+  - GET /roles (users.manage is enough to call it): value = id, text = name.
+    Replaces the 6 fixed ids of PART 0 entry 0.3.
+  - Branch required for the chosen role: PART 0 entry 0.9.
+
+Change password (تغيير كلمة المرور) - for EVERY logged-in user (header menu)
+  - PATCH /auth/password { "currentPassword": "...", "newPassword": "..." }
+    -> 200 { "message": "Password changed successfully", "data": null }.
+    The token stays valid: don't log out.
+  - Form: current password, new password (min 6), repeat new password (the
+    repeat is checked by the frontend only; don't send it: 400 "property X
+    should not exist").
+  - Errors:
+      400 VALIDATION_FAILED field newPassword ["Password must be at least 6 characters long"]
+          -> "كلمة المرور لازم تكون 6 حروف على الأقل"
+      400 BAD_REQUEST field currentPassword "Current password is incorrect"
+          -> "كلمة المرور الحالية غير صحيحة"
+      400 BAD_REQUEST field newPassword "newPassword must be different from the current password"
+          -> "كلمة المرور الجديدة لازم تكون مختلفة عن الحالية"
+      success -> "تم تغيير كلمة المرور"

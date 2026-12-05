@@ -41,6 +41,8 @@ const ORDER = [
   'supplier',
   'employees',
   'users',
+  'roles',
+  'permissions',
   'purchase-quotations',
   'sales-quotations',
   'purchase-invoices',

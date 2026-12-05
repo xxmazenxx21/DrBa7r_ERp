@@ -3108,3 +3108,415 @@ Authorization: Bearer {{ex4token}}
 ### Integrity check -> ok true (as W4-24)
 GET {{baseUrl}}/accounts/integrity
 Authorization: Bearer {{ex4token}}
+
+### =====================================================================
+### WEEK 5 - SAMPLES (task 3): roles, users rules, change password
+### =====================================================================
+# Runs AFTER everything above (an empty DB, then the whole file top to bottom).
+# ONE admin login (ex5login / @ex5token); request names ex5*. Everything it adds
+# is deleted again (the role "بياع أول", the users, the employee); the test
+# invoice is posted then cancelled, so the stock and every balance end as before
+# (last request: trial balance 12,730.52 = 12,730.52, Maadi 97).
+
+### Login as admin (the system administrator)
+# @name ex5login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin123"
+}
+
+###
+@ex5token = {{ex5login.response.body.$.data.access_token}}
+@ex5adminId = {{ex5login.response.body.$.data.user.id}}
+
+### ---------------------------------------------------------------------
+### 1) The roles screen
+### ---------------------------------------------------------------------
+
+### The 62 permissions grouped (the checkboxes) -> 200, 8 groups in display order:
+### البيانات الأساسية (11), المخزن (2), المشتريات (10), المبيعات (10), حركة المخزن (7), الحسابات (15), الإدارة (5), خاصة (2)
+GET {{baseUrl}}/permissions
+Authorization: Bearer {{ex5token}}
+
+### The roles -> 200, 6 roles: مدير النظام first (isSuperAdmin, usersCount 1), then by name; usersCount 0 for the others
+GET {{baseUrl}}/roles
+Authorization: Bearer {{ex5token}}
+
+### New role "بياع أول" = the 9 keys of بياع + sales-invoices.cancel (one key sent twice) -> 201,
+### permissions stored without the duplicate and sorted (10 keys), isSuperAdmin false, usersCount 0
+# @name ex5role
+POST {{baseUrl}}/roles
+Content-Type: application/json
+Authorization: Bearer {{ex5token}}
+
+{
+  "name": "بياع أول",
+  "description": "بياع يقدر يلغي فاتورة",
+  "permissions": [
+    "sales-invoices.cancel",
+    "products.view",
+    "stock.view",
+    "customers.view",
+    "customers.manage",
+    "sales-quotations.view",
+    "sales-quotations.create",
+    "sales-invoices.view",
+    "sales-invoices.create",
+    "sales-invoices.post",
+    "products.view"
+  ]
+}
+
+### An unknown permission at index 1 -> 400 BAD_REQUEST, field permissions.1 ("permissions.1 is not a known permission")
+POST {{baseUrl}}/roles
+Content-Type: application/json
+Authorization: Bearer {{ex5token}}
+
+{
+  "name": "دور تجربة",
+  "permissions": ["products.view", "sales-invoices.delete"]
+}
+
+### The same name again -> 409 ALREADY_EXISTS, field name ("name already exists")
+POST {{baseUrl}}/roles
+Content-Type: application/json
+Authorization: Bearer {{ex5token}}
+
+{
+  "name": "بياع أول",
+  "permissions": []
+}
+
+### isSuperAdmin can't be sent -> 400 VALIDATION_FAILED, field isSuperAdmin ("property isSuperAdmin should not exist")
+POST {{baseUrl}}/roles
+Content-Type: application/json
+Authorization: Bearer {{ex5token}}
+
+{
+  "name": "مدير تاني",
+  "permissions": [],
+  "isSuperAdmin": true
+}
+
+### The system administrator's role can't be changed -> 400 BAD_REQUEST, field id ("The super admin role can't be changed")
+PATCH {{baseUrl}}/roles/role-superadmin
+Content-Type: application/json
+Authorization: Bearer {{ex5token}}
+
+{
+  "name": "المدير"
+}
+
+### ... nor deleted -> 400 BAD_REQUEST, field id (same message)
+DELETE {{baseUrl}}/roles/role-superadmin
+Authorization: Bearer {{ex5token}}
+
+### ---------------------------------------------------------------------
+### 2) A user on the new role cancels a test invoice
+### ---------------------------------------------------------------------
+
+### A user on "بياع أول" WITHOUT a branch -> 400 BAD_REQUEST, field branchId ("branchId is required for a role without branches.all")
+POST {{baseUrl}}/users
+Content-Type: application/json
+Authorization: Bearer {{ex5token}}
+
+{
+  "username": "karim.first",
+  "password": "karim123",
+  "roleId": "{{ex5role.response.body.$.data.id}}"
+}
+
+### An employee in Maadi for him -> 201
+# @name ex5employee
+POST {{baseUrl}}/employees/branch/{{w2branch.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex5token}}
+
+{
+  "fullName": "كريم البياع"
+}
+
+### The user, linked to the employee (branchId = Maadi, filled from the employee) -> 201
+# @name ex5user
+POST {{baseUrl}}/users
+Content-Type: application/json
+Authorization: Bearer {{ex5token}}
+
+{
+  "username": "karim.first",
+  "password": "karim123",
+  "email": "karim@example.com",
+  "roleId": "{{ex5role.response.body.$.data.id}}",
+  "employeeId": "{{ex5employee.response.body.$.data.id}}"
+}
+
+### The role with its users -> 200, usersCount 1, users [{ id, username "karim.first" }]
+GET {{baseUrl}}/roles/{{ex5role.response.body.$.data.id}}
+Authorization: Bearer {{ex5token}}
+
+### Delete the role while karim has it -> 400 BAD_REQUEST, field id ("Role is used by 1 user(s)")
+DELETE {{baseUrl}}/roles/{{ex5role.response.body.$.data.id}}
+Authorization: Bearer {{ex5token}}
+
+### karim logs in -> 201, user.role.name "بياع أول", 10 permissions (with sales-invoices.cancel)
+# @name ex5karimLogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "karim.first",
+  "password": "karim123"
+}
+
+###
+@ex5karimToken = {{ex5karimLogin.response.body.$.data.access_token}}
+
+### karim: a CASH test invoice, 1 piece x 15 in Maadi -> 201 SI DRAFT
+# @name ex5invoice
+POST {{baseUrl}}/sales-invoices
+Content-Type: application/json
+Authorization: Bearer {{ex5karimToken}}
+
+{
+  "invoiceDate": "2026-11-30",
+  "paymentType": "CASH",
+  "customerId": "{{w3customer.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "lines": [
+    {
+      "productId": "{{w2brush.response.body.$.data.id}}",
+      "itemUnitId": "{{w2piece.response.body.$.data.id}}",
+      "quantity": 1,
+      "unitPrice": 15
+    }
+  ]
+}
+
+### karim posts it -> 201 POSTED (Maadi 96)
+POST {{baseUrl}}/sales-invoices/{{ex5invoice.response.body.$.data.id}}/post
+Authorization: Bearer {{ex5karimToken}}
+
+### karim cancels it (sales-invoices.cancel, the new key of his role) -> 201 CANCELLED (Maadi 97 again, the entry reversed)
+POST {{baseUrl}}/sales-invoices/{{ex5invoice.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex5karimToken}}
+
+### karim can't open the purchase invoices -> 403 FORBIDDEN ("You do not have permission to do this")
+GET {{baseUrl}}/purchase-invoices
+Authorization: Bearer {{ex5karimToken}}
+
+### ... nor the roles -> 403 FORBIDDEN
+GET {{baseUrl}}/roles
+Authorization: Bearer {{ex5karimToken}}
+
+### ---------------------------------------------------------------------
+### 3) Change password (any logged-in user)
+### ---------------------------------------------------------------------
+
+### newPassword shorter than 6 -> 400 VALIDATION_FAILED, field newPassword ("Password must be at least 6 characters long")
+PATCH {{baseUrl}}/auth/password
+Content-Type: application/json
+Authorization: Bearer {{ex5karimToken}}
+
+{
+  "currentPassword": "karim123",
+  "newPassword": "123"
+}
+
+### Wrong currentPassword -> 400 BAD_REQUEST, field currentPassword ("Current password is incorrect")
+PATCH {{baseUrl}}/auth/password
+Content-Type: application/json
+Authorization: Bearer {{ex5karimToken}}
+
+{
+  "currentPassword": "wrong-one",
+  "newPassword": "karim456"
+}
+
+### The same password again -> 400 BAD_REQUEST, field newPassword ("newPassword must be different from the current password")
+PATCH {{baseUrl}}/auth/password
+Content-Type: application/json
+Authorization: Bearer {{ex5karimToken}}
+
+{
+  "currentPassword": "karim123",
+  "newPassword": "karim123"
+}
+
+### OK -> 200 "Password changed successfully", data null
+PATCH {{baseUrl}}/auth/password
+Content-Type: application/json
+Authorization: Bearer {{ex5karimToken}}
+
+{
+  "currentPassword": "karim123",
+  "newPassword": "karim456"
+}
+
+### The old password no longer logs in -> 401 "Invalid credentials"
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "karim.first",
+  "password": "karim123"
+}
+
+### The new one does -> 201
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "karim.first",
+  "password": "karim456"
+}
+
+### The token karim already had still works -> 200
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{ex5karimToken}}
+
+### ---------------------------------------------------------------------
+### 4) The users rules
+### ---------------------------------------------------------------------
+
+### The admin deletes himself -> 400 BAD_REQUEST, field id ("You can't delete your own user")
+DELETE {{baseUrl}}/users/{{ex5adminId}}
+Authorization: Bearer {{ex5token}}
+
+### The admin changes his own role -> 400 BAD_REQUEST, field roleId ("You can't change your own role")
+PATCH {{baseUrl}}/users/{{ex5adminId}}
+Content-Type: application/json
+Authorization: Bearer {{ex5token}}
+
+{
+  "roleId": "role-admin"
+}
+
+### A role that manages users (users.manage + branches.all) -> 201
+# @name ex5usersRole
+POST {{baseUrl}}/roles
+Content-Type: application/json
+Authorization: Bearer {{ex5token}}
+
+{
+  "name": "مسؤول المستخدمين",
+  "permissions": ["users.manage", "branches.all"]
+}
+
+### A user on it, no branch needed (the role has branches.all) -> 201
+# @name ex5ops
+POST {{baseUrl}}/users
+Content-Type: application/json
+Authorization: Bearer {{ex5token}}
+
+{
+  "username": "ops.users",
+  "password": "ops12345",
+  "roleId": "{{ex5usersRole.response.body.$.data.id}}"
+}
+
+### ops.users logs in -> 201
+# @name ex5opsLogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "ops.users",
+  "password": "ops12345"
+}
+
+###
+@ex5opsToken = {{ex5opsLogin.response.body.$.data.access_token}}
+
+### ops.users deletes the only system administrator -> 400 BAD_REQUEST, field id ("At least one active super admin is required")
+DELETE {{baseUrl}}/users/{{ex5adminId}}
+Authorization: Bearer {{ex5opsToken}}
+
+### ... or moves him to another role -> 400 BAD_REQUEST, field roleId (same message)
+PATCH {{baseUrl}}/users/{{ex5adminId}}
+Content-Type: application/json
+Authorization: Bearer {{ex5opsToken}}
+
+{
+  "roleId": "role-viewer",
+  "branchId": "{{w2branch.response.body.$.data.id}}"
+}
+
+### karim's branch can't be removed: his role has no branches.all -> 400 BAD_REQUEST, field branchId
+PATCH {{baseUrl}}/users/{{ex5user.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex5opsToken}}
+
+{
+  "employeeId": null,
+  "branchId": null
+}
+
+### Delete karim -> 200 (his email and employee are freed)
+DELETE {{baseUrl}}/users/{{ex5user.response.body.$.data.id}}
+Authorization: Bearer {{ex5opsToken}}
+
+### karim's token stops at once -> 401
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{ex5karimToken}}
+
+### His username stays taken -> 409 BELONGS_TO_DELETED, field username ("username belongs to a deleted user")
+POST {{baseUrl}}/users
+Content-Type: application/json
+Authorization: Bearer {{ex5token}}
+
+{
+  "username": "karim.first",
+  "password": "karim123",
+  "roleId": "role-viewer",
+  "branchId": "{{w2branch.response.body.$.data.id}}"
+}
+
+### ... but his email and his employee go to a new user -> 201 (branchId Maadi from the employee)
+# @name ex5user2
+POST {{baseUrl}}/users
+Content-Type: application/json
+Authorization: Bearer {{ex5token}}
+
+{
+  "username": "karim.second",
+  "password": "karim123",
+  "email": "karim@example.com",
+  "roleId": "role-viewer",
+  "employeeId": "{{ex5employee.response.body.$.data.id}}"
+}
+
+### Now the role "بياع أول" has no active user -> DELETE 200
+DELETE {{baseUrl}}/roles/{{ex5role.response.body.$.data.id}}
+Authorization: Bearer {{ex5token}}
+
+### Clean up: the users, the role, the employee -> 200 each
+DELETE {{baseUrl}}/users/{{ex5user2.response.body.$.data.id}}
+Authorization: Bearer {{ex5token}}
+
+###
+DELETE {{baseUrl}}/users/{{ex5ops.response.body.$.data.id}}
+Authorization: Bearer {{ex5token}}
+
+###
+DELETE {{baseUrl}}/roles/{{ex5usersRole.response.body.$.data.id}}
+Authorization: Bearer {{ex5token}}
+
+###
+DELETE {{baseUrl}}/employees/{{ex5employee.response.body.$.data.id}}
+Authorization: Bearer {{ex5token}}
+
+### The roles -> the 6 default roles again
+GET {{baseUrl}}/roles
+Authorization: Bearer {{ex5token}}
+
+### Final check: trial balance 12730.52 = 12730.52 (the test invoice's entry and its reversal cancel out)
+GET {{baseUrl}}/accounts/trial-balance
+Authorization: Bearer {{ex5token}}
+
+### ... and Maadi brush 97, avgCost 10.6818 (2 more movements: SALE + SALE_CANCEL)
+GET {{baseUrl}}/stock-movements/item-card?productId={{w2brush.response.body.$.data.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
+Authorization: Bearer {{ex5token}}

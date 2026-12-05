@@ -1,0 +1,282 @@
+Roles API Documentation (الأدوار والصلاحيات) - Week 5 Task 3
+============================================================
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+What this is
+------------
+The roles screen: the owner makes a ROLE (a name + a set of permissions),
+ticks its permissions from the list of 62 (grouped, Arabic labels), and
+gives it to users (POST / PATCH /users with "roleId", doc/week1/users.txt).
+A user has exactly ONE role and only that role's permissions (no per-user
+exceptions, decision 3). A changed role applies to its users on their NEXT
+request: the server reads the role from the database every time (nothing to
+refresh, no new login).
+The same task added the users rules (nobody deletes themselves or changes
+their own role, the last system administrator is protected, a branch is
+required for a role without branches.all, a deleted user frees its email and
+employee: doc/week1/users.txt) and PATCH /auth/password (section 7 below).
+
+Authentication & access
+-----------------------
+All endpoints require:  Authorization: Bearer <access_token>   (doc/week1/auth.txt)
+Who may call them (every endpoint: doc/week5/permissions.txt). The system
+administrator (role-superadmin) passes all:
+  GET    /roles            : roles.manage OR users.manage (it is also the role
+                             dropdown of the users screen)
+  GET    /roles/:id        : roles.manage
+  POST   /roles            : roles.manage
+  PATCH  /roles/:id        : roles.manage
+  DELETE /roles/:id        : roles.manage
+  GET    /permissions      : roles.manage
+  PATCH  /auth/password    : any logged-in user
+  (Among the default roles only role-superadmin has roles.manage / users.manage.)
+  - no / invalid / expired token, or a deleted user -> 401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
+  - the role lacks the permission -> 403 { "statusCode": 403, "message": "You do not have permission to do this", "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+
+Response shape: every success is { "message": "...", "data": ... }
+Every error has { statusCode, message, error, code, field } (doc/week1/00-overview.txt)
+Unknown fields in a body -> 400 "property <name> should not exist"
+Delete is a SOFT delete. Lists are plain arrays (no pagination).
+
+The system administrator's role
+-------------------------------
+role-superadmin (مدير النظام) has "isSuperAdmin": true: it passes EVERY
+permission (its "permissions" array stays [] and means nothing), so it can't
+be edited or deleted (400, field "id"). No other role can become one:
+"isSuperAdmin" is not accepted in a body (400 "property isSuperAdmin should
+not exist").
+
+Role object (what "data" contains)
+----------------------------------
+{
+  "id": "cmxazvkz900al2pql7v8yhkyw",    <-- the 6 default roles have fixed ids: role-superadmin, role-admin,
+                                            role-accountant, role-sales, role-storekeeper, role-viewer
+  "name": "بياع أول",
+  "description": "بياع يقدر يلغي فاتورة",   <-- or null
+  "isSuperAdmin": false,
+  "permissions": [                       <-- keys of the 62 (GET /permissions). A role saved by this API has
+    "customers.manage", "customers.view", "products.view",   them without duplicates, sorted A-Z; the 6
+    "sales-invoices.cancel", "sales-invoices.create",        default roles keep the display order of the
+    "sales-invoices.post", "sales-invoices.view",            migration until someone edits them.
+    "sales-quotations.create", "sales-quotations.view", "stock.view"
+  ],
+  "createdAt": "2026-12-05T22:39:09.046Z",
+  "updatedAt": "2026-12-05T22:39:09.046Z",
+  "deletedAt": null,
+  "usersCount": 0                        <-- how many ACTIVE users have this role
+}
+
+
+---------------------------------------------------------
+1) Get the permissions (the checkboxes)
+---------------------------------------------------------
+Method: GET
+URL: /permissions
+Description: The 62 permissions grouped, in display order: 8 groups
+  البيانات الأساسية (11), المخزن (2), المشتريات (10), المبيعات (10),
+  حركة المخزن (7), الحسابات (15), الإدارة (5), خاصة (2).
+  Fixed in code: the same answer every time (the keys and labels are also in
+  doc/week5/00-overview.txt "The 62 permissions").
+
+Success Response (200):
+{
+  "message": "Permissions returned successfully",
+  "data": [
+    {
+      "group": "البيانات الأساسية",
+      "items": [
+        { "key": "branches.manage", "label": "إدارة الفروع" },
+        { "key": "warehouses.manage", "label": "إدارة المخازن" },
+        ... 9 more ...
+      ]
+    },
+    { "group": "المخزن", "items": [ { "key": "stock.view", "label": "عرض أرصدة المخزن وكارت الصنف" }, { "key": "stock.adjust", "label": "تعديل رصيد المخزن يدويًا" } ] },
+    ... 6 more groups ...
+  ]
+}
+
+
+---------------------------------------------------------
+2) Get all roles
+---------------------------------------------------------
+Method: GET
+URL: /roles
+Description: Every active role, the system administrator's first, then by
+name (A-Z / ا-ي). Each one with "usersCount". Use it for the roles list AND
+for the role dropdown of the users screen.
+
+Success Response (200):
+{
+  "message": "Roles returned successfully",
+  "data": [
+    { "id": "role-superadmin", "name": "مدير النظام", "description": null, "isSuperAdmin": true,
+      "permissions": [], "createdAt": "...", "updatedAt": "...", "deletedAt": null, "usersCount": 1 },
+    { "id": "role-storekeeper", "name": "أمين مخزن", ..., "usersCount": 0 },
+    { "id": "role-sales", "name": "بياع", "isSuperAdmin": false,
+      "permissions": ["products.view", "stock.view", "customers.view", "customers.manage",
+                      "sales-quotations.view", "sales-quotations.create", "sales-invoices.view",
+                      "sales-invoices.create", "sales-invoices.post"], ..., "usersCount": 0 },
+    { "id": "role-viewer", "name": "عرض فقط", ... },
+    { "id": "role-accountant", "name": "محاسب", ... },
+    { "id": "role-admin", "name": "مدير", ... }
+  ]
+}
+
+
+---------------------------------------------------------
+3) Get one role (+ its users)
+---------------------------------------------------------
+Method: GET
+URL: /roles/:id
+
+Success Response (200): the role object + "users" = its ACTIVE users
+{ id, username }, by username:
+{
+  "message": "Role returned successfully",
+  "data": {
+    "id": "cmxazvkz900al2pql7v8yhkyw",
+    "name": "بياع أول",
+    "description": "بياع يقدر يلغي فاتورة",
+    "isSuperAdmin": false,
+    "permissions": [ ...10 keys... ],
+    "createdAt": "...", "updatedAt": "...", "deletedAt": null,
+    "users": [ { "id": "cmxazvl3p00ao2pql8ydqy636", "username": "karim.first" } ],
+    "usersCount": 1
+  }
+}
+
+Error Response (404 - not found or deleted):
+{ "statusCode": 404, "message": "Role with id xyz not found", "error": "Not Found", "code": "NOT_FOUND", "field": null }
+
+
+---------------------------------------------------------
+4) Create a role
+---------------------------------------------------------
+Method: POST
+URL: /roles
+
+Validation Rules:
+- name        : required string, trimmed, not empty, at most 50 characters,
+                unique among the roles (a DELETED role's name counts too)
+- description : optional string, at most 250 characters (or null)
+- permissions : required array of strings: keys of GET /permissions.
+                [] is allowed (the user can then only use the "any logged-in
+                user" endpoints: the dropdowns, GET /auth/me, PATCH /auth/password).
+                A key sent twice is saved once; the list is saved sorted A-Z.
+
+Request Example:
+{
+  "name": "بياع أول",
+  "description": "بياع يقدر يلغي فاتورة",
+  "permissions": ["sales-invoices.cancel", "products.view", "stock.view", "customers.view",
+                  "customers.manage", "sales-quotations.view", "sales-quotations.create",
+                  "sales-invoices.view", "sales-invoices.create", "sales-invoices.post"]
+}
+
+Success Response (201):
+{ "message": "Role created successfully", "data": { ...role object, "isSuperAdmin": false, "usersCount": 0 } }
+
+Error Cases:
+- A key that is not one of the 62 (N = its index in the array, from 0) -> 400
+    { "statusCode": 400, "message": "permissions.1 is not a known permission", "error": "Bad Request", "code": "BAD_REQUEST", "field": "permissions.1" }
+- permissions missing / not an array / an element not a string -> 400 VALIDATION_FAILED, field "permissions"
+- name missing / empty / longer than 50 -> 400 VALIDATION_FAILED, field "name"
+- name of an ACTIVE role -> 409
+    { "statusCode": 409, "message": "name already exists", "error": "Conflict", "code": "ALREADY_EXISTS", "field": "name" }
+- name of a DELETED role -> 409
+    { "statusCode": 409, "message": "name belongs to a deleted role", "error": "Conflict", "code": "BELONGS_TO_DELETED", "field": "name" }
+- "isSuperAdmin" (or any other unknown field) sent -> 400
+    { "statusCode": 400, "message": ["property isSuperAdmin should not exist"], "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "isSuperAdmin" }
+
+
+---------------------------------------------------------
+5) Update a role
+---------------------------------------------------------
+Method: PATCH
+URL: /roles/:id
+Description: name / description / permissions, all optional. "permissions"
+REPLACES the whole list (send every key the role must have). "description":
+null clears it; null on name / permissions -> 400. Same rules as create.
+The role's users get the new permissions on their next request.
+
+Request Example:
+{ "permissions": ["products.view", "stock.view", "sales-invoices.view"] }
+
+Success Response (200):
+{ "message": "Role updated successfully", "data": { ...role object with usersCount } }
+
+Error Cases:
+- Role not found / deleted -> 404 (same body as Get one)
+- The system administrator's role (role-superadmin) -> 400
+    { "statusCode": 400, "message": "The super admin role can't be changed", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+- The create errors above (permissions.N, name 409, validation)
+
+
+---------------------------------------------------------
+6) Delete a role
+---------------------------------------------------------
+Method: DELETE
+URL: /roles/:id
+Description: Soft delete. The 5 other default roles may be deleted too (when
+no active user has them).
+
+Success Response (200):
+{ "message": "Role deleted successfully", "data": null }
+
+Error Cases:
+- Role not found / already deleted -> 404 (same body as Get one)
+- The system administrator's role -> 400 (same body as Update: "The super admin role can't be changed", field "id")
+- Active users still have the role (move them to another role first; a
+  deleted user doesn't count) -> 400
+    { "statusCode": 400, "message": "Role is used by 1 user(s)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+(A user being given the role at the same moment and the delete are done one
+after the other: either the user is saved and the delete is refused, or the
+delete wins and the user gets 400 "roleId does not exist".)
+
+
+---------------------------------------------------------
+7) Change my password
+---------------------------------------------------------
+Method: PATCH
+URL: /auth/password
+Access: any logged-in user (changes the password of the token's user)
+Description: The user types the current password and the new one. The token
+in use stays valid (no new login needed); the next login uses the new
+password. (The users screen can still set anyone's password with PATCH
+/users/:id "password", users.manage.)
+
+Validation Rules:
+- currentPassword : required string (the password the user has now)
+- newPassword     : required string, at least 6 characters (same rule as POST /users)
+
+Request Example:
+{ "currentPassword": "karim123", "newPassword": "karim456" }
+
+Success Response (200):
+{ "message": "Password changed successfully", "data": null }
+
+Error Cases:
+- newPassword shorter than 6 -> 400
+    { "statusCode": 400, "message": ["Password must be at least 6 characters long"], "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "newPassword" }
+- currentPassword wrong -> 400
+    { "statusCode": 400, "message": "Current password is incorrect", "error": "Bad Request", "code": "BAD_REQUEST", "field": "currentPassword" }
+- newPassword = the current password -> 400
+    { "statusCode": 400, "message": "newPassword must be different from the current password", "error": "Bad Request", "code": "BAD_REQUEST", "field": "newPassword" }
+- a field missing / not a string -> 400 VALIDATION_FAILED on that field
+
+Suggested Arabic messages:
+  currentPassword BAD_REQUEST -> "كلمة المرور الحالية غير صحيحة"
+  newPassword BAD_REQUEST     -> "كلمة المرور الجديدة لازم تكون مختلفة عن الحالية"
+  newPassword VALIDATION_FAILED -> "كلمة المرور لازم تكون 6 حروف على الأقل"
+  success                     -> "تم تغيير كلمة المرور"
+
+
+---------------------------------------------------------
+Samples
+---------------------------------------------------------
+requests.http, section "WEEK 5 - SAMPLES (task 3)": the whole story of this
+task (the role "بياع أول", a user on it cancels a test invoice, every refused
+case, change password, the users rules), each request with its expected answer.

@@ -22,8 +22,8 @@ Base URL
 http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
 
 
-Where we are: Tasks 1 and 2 done
---------------------------------
+Where we are: Tasks 1, 2 and 3 done
+-----------------------------------
 Task 1 (setup) added the new TABLES and the permission LIST in code:
   - 3 new tables: AppRole (the roles), AuditLog (the audit log, empty until
     Task 6), CompanySetting (ONE row, id 'company'; its API comes in Task 7).
@@ -53,6 +53,20 @@ Task 2 (the new guard) made the roles REAL:
   - Removed: POST /auth/signup (404) and the print of DATABASE_URL.
   - Changes for the frontend: doc/FRONTEND_WEEK5_READ_FIRST.txt PART 0
     entries 0.1 - 0.6 and PART 2.
+Task 3 (roles and users) added the roles screen and the users rules:
+  - New module src/roles: GET /roles (with usersCount; also the role
+    dropdown of the users screen), GET /roles/:id (+ its users), POST,
+    PATCH, DELETE (soft) and GET /permissions (the 62 grouped for the
+    checkboxes). The system administrator's role can't be changed or
+    deleted; a role used by active users can't be deleted
+    (doc/week5/roles.txt).
+  - Users: nobody deletes themselves or changes their own role; the last
+    active system administrator can't be deleted or moved to another role;
+    a role without branches.all needs a branch; delete frees the email and
+    the employee (migration week5_free_deleted_users did it for the users
+    deleted before) (doc/week1/users.txt).
+  - PATCH /auth/password: every logged-in user changes their own password.
+  - Changes for the frontend: PART 0 entries 0.7 - 0.10 and PART 3.
 
 
 The Week 5 story
@@ -232,8 +246,8 @@ The 62 permissions (src/utils/permissions/permissions.ts)
 ---------------------------------------------------------
 The key is the text the API will send / receive; P.X is the name in the code
 (code never writes a permission string by hand: always P.X). The group and
-the Arabic label are what GET /permissions (Task 3) will return for the roles
-screen, in this order.
+the Arabic label are what GET /permissions (Task 3) returns for the roles
+screen, in this order (doc/week5/roles.txt).
 
   البيانات الأساسية (11)
    1. branches.manage            P.BRANCHES_MANAGE              إدارة الفروع
