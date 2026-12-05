@@ -4,8 +4,12 @@ FRONTEND - READ THIS FIRST (Week 5 backend changes: permissions, audit log, sett
 >>> This file is updated with every Week 5 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 5 Task 5 (hidden cost fields).
-What changes for you: for a user whose role lacks "cost.view" the cost keys
+Last update: Week 5 fix after Task 3 (only a super admin manages super admins).
+What changes for you: on the users screen, a user who is not the system
+administrator can no longer give the role مدير النظام or edit / delete a user
+who has it (403 with field roleId / id): PART 0 entry 0.13. The admin: no
+change.
+Earlier: Task 5 (hidden cost fields). What changed for you: for a user whose role lacks "cost.view" the cost keys
 (costPrice, unitCost, totalCost, avgCostAfter, avgCost, stockUnitCost,
 lineCost, grossProfit) are now ABSENT from every response: hide those
 columns / fields. Read PART 0 entry 0.12, then PART 5. The admin (and every
@@ -257,6 +261,30 @@ onwards.
             on undefined (e.g. formatting line.lineCost).
     Suggested message: none (no error); optional hint where the column would
             be: "التكلفة مخفية: محتاج صلاحية عرض التكلفة".
+
+0.13 Users screen - only the system administrator manages system administrators (fix after Task 3)
+    Requests: POST /users, PATCH /users/:id, DELETE /users/:id
+    Who: a user whose role is NOT the system administrator but has
+            users.manage (e.g. مدير, or a custom role). The system
+            administrator (data.user.role.isSuperAdmin): no change.
+    BEFORE: such a user could create a user on role-superadmin, move a user
+            (himself included, through another user) to it, and edit or
+            delete a system administrator: full access for anyone.
+    AFTER:  POST with a roleId whose role isSuperAdmin, or PATCH roleId TO
+            such a role -> 403 { "statusCode": 403, "message": "Only a super admin can give the super admin role",
+                                  "error": "Forbidden", "code": "FORBIDDEN", "field": "roleId" }
+            PATCH (any field) or DELETE of a user who is on such a role now
+            -> 403 { "statusCode": 403, "message": "Only a super admin can change a super admin user",
+                     "error": "Forbidden", "code": "FORBIDDEN", "field": "id" }
+            Nothing is saved. Every other user: as before.
+    You must: when data.user.role.isSuperAdmin is false: leave the roles with
+            isSuperAdmin out of the role dropdown (GET /roles gives
+            isSuperAdmin per role), and hide "تعديل" / "حذف" on the rows
+            whose role.isSuperAdmin is true (GET /users gives role
+            { id, name, isSuperAdmin }). Show the 403 under its field.
+    Suggested messages: roleId -> "دور مدير النظام يديه مدير النظام بس";
+            id -> "مدير النظام بس اللي يقدر يعدّل أو يحذف مستخدم مدير نظام".
+
 
 =====================================================================
 PART 1 - NEW ENUM VALUES AND NEW KEYS (send / receive the TEXT value)

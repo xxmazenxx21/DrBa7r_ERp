@@ -27,8 +27,8 @@ export class UsersController {
 
   @Post()
   @Permissions(P.USERS_MANAGE)
-  create(@Body() createUserDto: CreateUserDto) {
-    return this.usersService.create(createUserDto);
+  create(@Body() createUserDto: CreateUserDto, @CurrentUser() user: AuthUser) {
+    return this.usersService.create(createUserDto, user);
   }
 
   // Same as POST /auth/login.

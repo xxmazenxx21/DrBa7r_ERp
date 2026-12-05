@@ -381,6 +381,22 @@ doc/week5/permissions.txt: 164 endpoints.)
     Why           : Week 5 Task 3, decision 10; the "Users and branches" lines
                     of CLAUDE.md Postponed.
     Frontend      : yes, see PART 0 entries 0.7, 0.8, 0.9, 0.10.
+    Fix after Task 3 (commit "week5 fix: only a super admin manages super
+                    admins"): create(dto, user) gets the logged-in user too;
+                    a caller who is not a system administrator -> 403
+                    FORBIDDEN field roleId "Only a super admin can give the
+                    super admin role" (POST / PATCH roleId TO an isSuperAdmin
+                    role) and 403 FORBIDDEN field id "Only a super admin can
+                    change a super admin user" (PATCH any field / DELETE of a
+                    user on such a role now), checked in the same transaction
+                    as the other rules (on PATCH such a caller always takes
+                    the super_admin lock). Docs: doc/week1/users.txt,
+                    doc/week5/roles.txt, CLAUDE.md; requests.http: the two
+                    "ops.users" samples on the admin now answer 403 field id
+                    (before: 400 "At least one active super admin is
+                    required") + 2 new 403 roleId samples. Why: users.manage
+                    alone could give full access to anyone. Frontend: yes,
+                    see PART 0 entry 0.13.
 
 3.2 File / module : prisma/migrations/20261206120000_week5_free_deleted_users
     Week          : Week 1 (User data)

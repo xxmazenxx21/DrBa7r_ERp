@@ -3431,11 +3431,14 @@ Content-Type: application/json
 ###
 @ex5opsToken = {{ex5opsLogin.response.body.$.data.access_token}}
 
-### ops.users deletes the only system administrator -> 400 BAD_REQUEST, field id ("At least one active super admin is required")
+# ops.users is not a system administrator: he can't touch one, nor give that role
+# (fix after Task 3). The rule "at least one active super admin" stays, but only
+# a system administrator reaches a super admin user now.
+### ops.users deletes the system administrator -> 403 FORBIDDEN, field id ("Only a super admin can change a super admin user")
 DELETE {{baseUrl}}/users/{{ex5adminId}}
 Authorization: Bearer {{ex5opsToken}}
 
-### ... or moves him to another role -> 400 BAD_REQUEST, field roleId (same message)
+### ... or moves him to another role -> 403 FORBIDDEN, field id (same message)
 PATCH {{baseUrl}}/users/{{ex5adminId}}
 Content-Type: application/json
 Authorization: Bearer {{ex5opsToken}}
@@ -3443,6 +3446,26 @@ Authorization: Bearer {{ex5opsToken}}
 {
   "roleId": "role-viewer",
   "branchId": "{{w2branch.response.body.$.data.id}}"
+}
+
+### ops.users creates a user on the system administrator's role -> 403 FORBIDDEN, field roleId ("Only a super admin can give the super admin role")
+POST {{baseUrl}}/users
+Content-Type: application/json
+Authorization: Bearer {{ex5opsToken}}
+
+{
+  "username": "ops.super",
+  "password": "ops12345",
+  "roleId": "role-superadmin"
+}
+
+### ... or moves karim to it -> 403 FORBIDDEN, field roleId (same message)
+PATCH {{baseUrl}}/users/{{ex5user.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex5opsToken}}
+
+{
+  "roleId": "role-superadmin"
 }
 
 ### karim's branch can't be removed: his role has no branches.all -> 400 BAD_REQUEST, field branchId

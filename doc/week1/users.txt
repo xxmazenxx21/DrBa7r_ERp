@@ -35,6 +35,12 @@ Rules since Week 5 Task 3 (the logged-in user is read from the token):
   - At least ONE active system administrator (role-superadmin) must stay:
     the last one can't be deleted (field "id") or moved to another role
     (field "roleId").
+  - Only a system administrator manages system administrators (fix after
+    Task 3): a user who is not one (even with users.manage) can't create a
+    user on a role with "isSuperAdmin": true or PATCH a user's roleId TO
+    such a role (403 FORBIDDEN, field "roleId"), and can't PATCH (any field)
+    or DELETE a user who is on such a role now (403 FORBIDDEN, field "id").
+    The system administrator himself: no change.
   - A role that does not see every branch (not the system administrator and
     without the permission branches.all) needs a branch: branchId (or an
     employee, whose branch is copied) is required, else 400 field "branchId".
@@ -144,6 +150,9 @@ Error Cases:
     409 for them any more.)
 - No branch for a role without branches.all (not the system administrator) -> 400
     { "statusCode": 400, "message": "branchId is required for a role without branches.all", "error": "Bad Request", "code": "BAD_REQUEST", "field": "branchId" }
+- roleId of the system administrator's role (isSuperAdmin) sent by a user who
+  is not a system administrator -> 403
+    { "statusCode": 403, "message": "Only a super admin can give the super admin role", "error": "Forbidden", "code": "FORBIDDEN", "field": "roleId" }
 - employeeId or branchId that does not exist OR is deleted -> 400
     { "statusCode": 400, "message": "branchId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "branchId" }
     { "statusCode": 400, "message": "employeeId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "employeeId" }
@@ -236,6 +245,11 @@ Error Cases:
     { "statusCode": 400, "message": "You can't change your own role", "error": "Bad Request", "code": "BAD_REQUEST", "field": "roleId" }
 - The last active system administrator moved to a role that is not -> 400
     { "statusCode": 400, "message": "At least one active super admin is required", "error": "Bad Request", "code": "BAD_REQUEST", "field": "roleId" }
+- The caller is not a system administrator and the user is on a super admin
+  role now (any field) -> 403
+    { "statusCode": 403, "message": "Only a super admin can change a super admin user", "error": "Forbidden", "code": "FORBIDDEN", "field": "id" }
+- The caller is not a system administrator and roleId is a super admin role -> 403
+    { "statusCode": 403, "message": "Only a super admin can give the super admin role", "error": "Forbidden", "code": "FORBIDDEN", "field": "roleId" }
 - roleId or branchId sent and the user ends without a branch on a role
   without branches.all -> 400 (same body as Create, field "branchId";
   e.g. { "employeeId": null, "branchId": null } on a بياع)
@@ -260,6 +274,8 @@ Error Cases:
 - Not found or already deleted -> 404 (same as Get User By ID)
 - Your OWN user -> 400
     { "statusCode": 400, "message": "You can't delete your own user", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+- The caller is not a system administrator and the user is on a super admin role -> 403
+    { "statusCode": 403, "message": "Only a super admin can change a super admin user", "error": "Forbidden", "code": "FORBIDDEN", "field": "id" }
 - The last active system administrator -> 400
     { "statusCode": 400, "message": "At least one active super admin is required", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
 (Two deletes / role changes of system administrators at the same moment are

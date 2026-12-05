@@ -15,9 +15,11 @@ exceptions, decision 3). A changed role applies to its users on their NEXT
 request: the server reads the role from the database every time (nothing to
 refresh, no new login).
 The same task added the users rules (nobody deletes themselves or changes
-their own role, the last system administrator is protected, a branch is
-required for a role without branches.all, a deleted user frees its email and
-employee: doc/week1/users.txt) and PATCH /auth/password (section 7 below).
+their own role, the last system administrator is protected, only a system
+administrator gives the system administrator's role or changes / deletes a
+user who has it (403 FORBIDDEN, field roleId / id; fix after Task 3), a
+branch is required for a role without branches.all, a deleted user frees its
+email and employee: doc/week1/users.txt) and PATCH /auth/password (section 7 below).
 
 Authentication & access
 -----------------------
@@ -48,6 +50,12 @@ permission (its "permissions" array stays [] and means nothing), so it can't
 be edited or deleted (400, field "id"). No other role can become one:
 "isSuperAdmin" is not accepted in a body (400 "property isSuperAdmin should
 not exist").
+Only a system administrator may put a user on this role (POST / PATCH
+/users with its roleId) or PATCH / DELETE a user who is on it; anyone else
+with users.manage -> 403 { "statusCode": 403, "message": "Only a super admin
+can give the super admin role", ..., "code": "FORBIDDEN", "field": "roleId" }
+or { ..., "message": "Only a super admin can change a super admin user", ...,
+"field": "id" } (doc/week1/users.txt).
 
 Role object (what "data" contains)
 ----------------------------------

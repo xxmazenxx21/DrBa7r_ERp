@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -27,6 +28,39 @@ function badRequest(message: string, field: string) {
   return new BadRequestException(
     errorBody(400, message, ErrorCode.BAD_REQUEST, field),
   );
+}
+
+function forbidden(message: string, field: string) {
+  return new ForbiddenException(
+    errorBody(403, message, ErrorCode.FORBIDDEN, field),
+  );
+}
+
+/**
+ * Only a system administrator gives the system administrator's role (a user
+ * with users.manage alone could otherwise give full access to anyone,
+ * himself included): 403 field roleId.
+ */
+function assertMayGiveRole(actor: AuthUser, role: RoleRules) {
+  if (role.isSuperAdmin && !actor.isSuperAdmin) {
+    throw forbidden(
+      'Only a super admin can give the super admin role',
+      'roleId',
+    );
+  }
+}
+
+/**
+ * Only a system administrator changes (PATCH, any field) or deletes a user
+ * who is on the system administrator's role now: 403 field id.
+ */
+function assertMayChangeUser(
+  actor: AuthUser,
+  current: { isSuperAdmin: boolean },
+) {
+  if (current.isSuperAdmin && !actor.isSuperAdmin) {
+    throw forbidden('Only a super admin can change a super admin user', 'id');
+  }
 }
 
 /**
@@ -92,7 +126,8 @@ async function assertNotLastSuperAdmin(
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(createUserDto: CreateUserDto) {
+  /** `actor` = the logged-in user (@CurrentUser()). */
+  async create(createUserDto: CreateUserDto, actor: AuthUser) {
     // A deleted user keeps its username (never reused) but frees its email and
     // employee (Week 5 Task 3), so only the username can belong to a deleted user.
     await assertNotUsedByDeleted(this.prisma.user, 'user', {
@@ -101,6 +136,7 @@ export class UsersService {
     const password = await hashPassword(createUserDto.password);
     const user = await this.prisma.$transaction(async (tx) => {
       const role = await lockActiveRole(tx, createUserDto.roleId);
+      assertMayGiveRole(actor, role);
       const branchId = await resolveUserBranch(this.prisma, createUserDto);
       assertBranchForRole(role, branchId ?? null);
       return tx.user.create({
@@ -142,7 +178,8 @@ export class UsersService {
    * `actor` = the logged-in user (@CurrentUser()). Rules (Week 5 Task 3):
    * nobody changes their OWN role; the last active system administrator can't
    * get another role; a role without branches.all needs a branch (checked when
-   * roleId or branchId is sent, on the user's final role + branch).
+   * roleId or branchId is sent, on the user's final role + branch). Only a
+   * system administrator changes a user who is one, or gives that role.
    */
   async update(id: string, updateUserDto: UpdateUserDto, actor: AuthUser) {
     await this.findOne(id); // 404 first
@@ -159,7 +196,11 @@ export class UsersService {
       : undefined;
 
     const user = await this.prisma.$transaction(async (tx) => {
-      if (roleId !== undefined) await lockSuperAdmins(tx);
+      // A non system administrator takes the lock too, so the stored role read
+      // below can't be a promotion to system administrator still in progress.
+      if (roleId !== undefined || !actor.isSuperAdmin) {
+        await lockSuperAdmins(tx);
+      }
       // Re-read under the lock: another request may have changed the user.
       const stored = await tx.user.findFirst({
         where: { id, deletedAt: null },
@@ -170,9 +211,11 @@ export class UsersService {
         },
       });
       if (!stored) throw new NotFoundException(`User with id ${id} not found`);
+      assertMayChangeUser(actor, stored.role);
 
       const newRole =
         roleId === undefined ? null : await lockActiveRole(tx, roleId);
+      if (newRole) assertMayGiveRole(actor, newRole);
       // A system administrator moved to a role that is not: one must stay.
       if (newRole && stored.role.isSuperAdmin && !newRole.isSuperAdmin) {
         await assertNotLastSuperAdmin(tx, id, 'roleId');
@@ -207,8 +250,8 @@ export class UsersService {
   }
 
   /**
-   * Soft delete. Nobody deletes their own user; the last active system
-   * administrator can't be deleted. The deleted user frees its email and its
+   * Soft delete. Nobody deletes their own user; only a system administrator
+   * deletes a system administrator; the last active one can't be deleted. The deleted user frees its email and its
    * employee (both set to null) so a new user can take them; the username stays.
    */
   async remove(id: string, actor: AuthUser) {
@@ -222,6 +265,7 @@ export class UsersService {
         select: { role: { select: { isSuperAdmin: true } } },
       });
       if (!user) throw new NotFoundException(`User with id ${id} not found`);
+      assertMayChangeUser(actor, user.role);
       if (user.role.isSuperAdmin) await assertNotLastSuperAdmin(tx, id, 'id');
       await tx.user.update({
         where: { id },
