@@ -4,17 +4,20 @@ FRONTEND - READ THIS FIRST (Week 5 backend changes: permissions, audit log, sett
 >>> This file is updated with every Week 5 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 5 Task 1 (setup: new tables and the permission list; NO
-new endpoint and NO change of behavior: every screen works exactly as
-before, still with a SUPERADMIN login). What you can do now: add the Arabic
-labels of the new enum values (PART 1) and read the 62 permissions and the 6
-default roles in doc/week5/00-overview.txt (the roles screen and the
-"hide the button" checks come with Tasks 2 and 3). Branch, unit, customer
-and product objects have new optional keys that are always null for now
-(PART 1, "New keys in old responses").
+Last update: Week 5 Task 2 (the permissions guard on EVERY endpoint). What
+changes for you: the login answer has a new "user" object (role object,
+branchId, permissions), there is a new GET /auth/me, the users screen sends
+roleId instead of role, /auth/signup is gone, the token lasts 12 hours, and
+403 is now REAL for every user that is not the system administrator: read
+PART 0 entries 0.1 - 0.6 first, then PART 2 (how to hide buttons with
+user.permissions). The admin user (role-superadmin) still sees everything
+exactly as before.
+Earlier: Task 1 (setup: new tables and the permission list; no change of
+behavior). Add the Arabic labels of the new enum values (PART 1).
 
 Changes to screens you already built (Week 1 / 2 / 3 / 4): PART 0 - check it
-first. New enum values and new keys: PART 1.
+first. New enum values and new keys: PART 1. Who may call what (permissions,
+hiding buttons): PART 2.
 The whole Week 5 plan (decisions, rules, modules by task, the 62 permissions,
 the default roles): doc/week5/00-overview.txt.
 
@@ -28,7 +31,93 @@ screen, the request, BEFORE / AFTER with the exact error body, what you must
 do and a suggested Arabic message. The new Week 5 screens are in PART 1
 onwards.
 
-(no entries yet: Task 1 changes no old behavior.)
+0.1 Login screen - the "user" object of the login answer changed (Task 2)
+    Request: POST /auth/login  (and POST /users/login, identical)
+    BEFORE: 201 { "message": "Logged in successfully", "data": {
+              "access_token": "eyJ...",
+              "user": { "id": "...", "username": "admin", "role": "SUPERADMIN" } } }
+    AFTER:  201 { "message": "Logged in successfully", "data": {
+              "access_token": "eyJ...",
+              "user": { "id": "...", "username": "karim", "branchId": "cm...",
+                        "role": { "id": "role-sales", "name": "بياع", "isSuperAdmin": false },
+                        "permissions": ["customers.manage", "customers.view", "products.view",
+                                        "sales-invoices.create", "sales-invoices.post",
+                                        "sales-invoices.view", "sales-quotations.create",
+                                        "sales-quotations.view", "stock.view"] } } }
+            user.role is an OBJECT now (was a string). permissions are sorted A-Z;
+            the system administrator (isSuperAdmin: true) gets ALL 62 keys. The
+            token holds only { sub, username } (no role inside any more).
+    You must: store data.user; show user.role.name (Arabic) in the header; use
+            user.permissions to show / hide menus and buttons (PART 2). Don't
+            read user.role as a string any more.
+    Error bodies: unchanged (401 "Invalid credentials").
+
+0.2 App start / page refresh - NEW GET /auth/me (Task 2)
+    Request: GET /auth/me  (any logged-in user)
+    AFTER:  200 { "message": "User returned successfully", "data": <the same "user" object as 0.1> }
+    You must: after a page refresh, call GET /auth/me with the saved token to
+            rebuild the menu and the buttons (the role / permissions may have
+            changed since the login: the server reads them on every request).
+            401 -> back to the Login screen (0.5).
+
+0.3 Users screen - "role" becomes "roleId" (Task 2)
+    Requests: POST /users, PATCH /users/:id, GET /users, GET /users/:id
+    BEFORE: body { ..., "role": "SALES" }; response user { ..., "role": "SALES", ... }
+    AFTER:  body { ..., "roleId": "role-sales" } (REQUIRED on POST);
+            response user { ..., "roleId": "role-sales",
+                            "role": { "id": "role-sales", "name": "بياع", "isSuperAdmin": false }, ... }
+            Sending "role" -> 400 { "statusCode": 400, "message": ["property role should not exist"],
+                                    "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "role" }
+            roleId missing (POST) or null (PATCH) -> 400 { "statusCode": 400,
+                "message": ["roleId should not be empty", "roleId must be a string"],
+                "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "roleId" }
+            Unknown / deleted role -> 400 { "statusCode": 400, "message": "roleId does not exist",
+                "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "roleId" }
+            The users endpoints need the users.manage permission (only the
+            system administrator has it among the default roles).
+    You must: replace the role dropdown (5 enum values) with the 6 roles:
+            role-superadmin مدير النظام, role-admin مدير, role-accountant محاسب,
+            role-sales بياع, role-storekeeper أمين مخزن, role-viewer عرض فقط
+            (fixed ids for now; the roles list + the roles screen come with
+            Task 3). Show user.role.name in the users list. Old users kept their
+            role: SUPERADMIN -> role-superadmin, ADMIN -> role-admin, ACCOUNTANT ->
+            role-accountant, SALES -> role-sales, USER -> role-viewer.
+    Suggested messages: DOES_NOT_EXIST roleId -> "الدور غير موجود";
+            VALIDATION_FAILED roleId -> "اختر الدور".
+
+0.4 Signup - REMOVED (Task 2)
+    Request: POST /auth/signup
+    BEFORE: 201, created a SUPERADMIN (temporary).
+    AFTER:  404 { "statusCode": 404, "message": "Cannot POST /auth/signup", "error": "Not Found",
+                  "code": "NOT_FOUND", "field": null }
+    You must: remove any signup screen / link. New users: POST /users by the
+            system administrator (0.3). First login on an empty database:
+            admin / admin123.
+
+0.5 Every screen - 401 means "back to the Login screen" (Task 2)
+    BEFORE: a token lasted 3650 days; a deleted user's token kept working.
+    AFTER:  a token lasts 12 hours (JWT_EXPIRES_IN). After that, OR as soon as
+            the user is deleted, EVERY request answers
+            401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized",
+                  "code": "UNAUTHORIZED", "field": null }
+    You must: in the HTTP client, on ANY 401 (except the login request itself,
+            whose 401 is "Invalid credentials"): delete the saved token and go to
+            the Login screen.
+    Suggested message: "انتهت الجلسة، من فضلك سجّل الدخول مرة أخرى"
+
+0.6 Every screen - 403 is real now (Task 2)
+    BEFORE: only non-SUPERADMIN users got 403, on everything:
+            403 { "statusCode": 403, "message": "You do not have the required roles to access this resource",
+                  "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+    AFTER:  every endpoint needs a permission (doc/week5/permissions.txt).
+            A user whose role lacks it gets
+            403 { "statusCode": 403, "message": "You do not have permission to do this",
+                  "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+            (the code FORBIDDEN is unchanged; only the English text changed).
+            The system administrator never gets it.
+    You must: show a toast on 403 (don't log out), and hide the buttons the
+            user can't use (PART 2) so it rarely happens.
+    Suggested message: "ليس لديك صلاحية لتنفيذ هذه العملية"
 
 
 =====================================================================
@@ -88,3 +177,34 @@ New keys in old responses (additive; all null until Task 7 opens them in the DTO
   customerType = نوع العميل, nationalId = الرقم القومي, governorate =
   المحافظة, city = المدينة, street = الشارع, buildingNumber = رقم المبنى.
   The user objects (GET /users ...) do NOT change in Task 1.
+
+
+=====================================================================
+PART 2 - PERMISSIONS: WHO MAY CALL WHAT (Task 2)
+=====================================================================
+(The old screens' changes are PART 0 entries 0.1 - 0.6.)
+
+- Every endpoint needs EXACTLY ONE of: a permission (or all of several, or
+  one of several), "any logged-in user", or nothing (the two logins). The
+  full table, generated from the code: doc/week5/permissions.txt (method,
+  path, permission, and which default role passes).
+- The system administrator (role-superadmin, isSuperAdmin: true) passes
+  everything; its login / GET /auth/me answer lists all 62 keys.
+- Any logged-in user may read the dropdowns: GET /branch, /inventory,
+  /categories, /item-unit, /currency (lists and one), and GET /auth/me.
+- How to hide a button: show it only when its key is in user.permissions.
+  Examples (the key is the module name + .view / .create / .post / .cancel):
+    "ترحيل" on a sales invoice          sales-invoices.post
+    "إلغاء" on a sales invoice          sales-invoices.cancel
+    "تحويل لفاتورة" on a sales quotation sales-quotations.create AND sales-invoices.create
+    the manual stock edit (product-inventory POST / PATCH / DELETE)   stock.adjust
+    the users screen                     users.manage
+    customer / supplier statement, ledger, trial balance, integrity   reports.accounts
+    the cash boxes dropdown (GET /accounts/cash)   accounts.view OR receipt-vouchers.create
+                                                   OR payment-vouchers.create
+    the employees dropdown (GET /employees ...)    employees.view OR users.manage
+- The server checks anyway (403 "You do not have permission to do this"):
+  hiding a button is comfort, not protection.
+- Coming next (not in Task 2): the roles screen (Task 3), each user sees
+  only its branch without branches.all (Task 4), the cost keys hidden
+  without cost.view (Task 5).

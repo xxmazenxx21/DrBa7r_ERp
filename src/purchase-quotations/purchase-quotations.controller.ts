@@ -14,9 +14,9 @@ import { UpdatePurchaseQuotationDto } from './dto/update-purchase-quotation.dto'
 import { UpdateQuotationStatusDto } from './dto/update-quotation-status.dto';
 import { PurchaseQuotationQueryDto } from './dto/purchase-quotation-query.dto';
 import { ConvertToInvoiceDto } from './dto/convert-to-invoice.dto';
-import { Roles } from '../decorators/roles.decorator';
+import { Permissions } from '../decorators/permissions.decorator';
+import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
-import { Role } from '../utils/enum/enum';
 
 @Controller('purchase-quotations')
 export class PurchaseQuotationsController {
@@ -25,7 +25,7 @@ export class PurchaseQuotationsController {
   ) {}
 
   @Post()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_QUOTATIONS_CREATE)
   create(
     @Body() dto: CreatePurchaseQuotationDto,
     @CurrentUser('sub') userId: string,
@@ -34,19 +34,19 @@ export class PurchaseQuotationsController {
   }
 
   @Get()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_QUOTATIONS_VIEW)
   findAll(@Query() query: PurchaseQuotationQueryDto) {
     return this.purchaseQuotationsService.findAll(query);
   }
 
   @Get(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_QUOTATIONS_VIEW)
   findOne(@Param('id') id: string) {
     return this.purchaseQuotationsService.findOne(id);
   }
 
   @Post(':id/convert-to-invoice')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_QUOTATIONS_CREATE, P.PURCHASE_INVOICES_CREATE)
   convertToInvoice(
     @Param('id') id: string,
     @Body() dto: ConvertToInvoiceDto,
@@ -56,13 +56,13 @@ export class PurchaseQuotationsController {
   }
 
   @Patch(':id/status')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_QUOTATIONS_CREATE)
   changeStatus(@Param('id') id: string, @Body() dto: UpdateQuotationStatusDto) {
     return this.purchaseQuotationsService.changeStatus(id, dto);
   }
 
   @Patch(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_QUOTATIONS_CREATE)
   update(
     @Param('id') id: string,
     @Body() dto: UpdatePurchaseQuotationDto,
@@ -72,7 +72,7 @@ export class PurchaseQuotationsController {
   }
 
   @Delete(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_QUOTATIONS_CREATE)
   remove(@Param('id') id: string) {
     return this.purchaseQuotationsService.remove(id);
   }

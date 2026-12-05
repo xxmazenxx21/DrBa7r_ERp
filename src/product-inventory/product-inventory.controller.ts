@@ -10,8 +10,8 @@ import {
 import { ProductInventoryService } from './product-inventory.service';
 import { CreateProductInventoryDto } from './dto/create-product-inventory.dto';
 import { UpdateProductInventoryDto } from './dto/update-product-inventory.dto';
-import { Roles } from '../decorators/roles.decorator';
-import { Role } from '../utils/enum/enum';
+import { Permissions } from '../decorators/permissions.decorator';
+import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
 
 @Controller('product-inventory')
@@ -21,7 +21,7 @@ export class ProductInventoryController {
   ) {}
 
   @Post('inventory/:inventoryId')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.STOCK_ADJUST)
   create(
     @Param('inventoryId') inventoryId: string,
     @Body() createProductInventoryDto: CreateProductInventoryDto,
@@ -35,19 +35,19 @@ export class ProductInventoryController {
   }
 
   @Get('inventory/:inventoryId')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.STOCK_VIEW)
   findAllByInventoryId(@Param('inventoryId') inventoryId: string) {
     return this.productInventoryService.findAllByInventoryId(inventoryId);
   }
 
   @Get(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.STOCK_VIEW)
   findOne(@Param('id') id: string) {
     return this.productInventoryService.findOne(id);
   }
 
   @Patch(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.STOCK_ADJUST)
   update(
     @Param('id') id: string,
     @Body() updateProductInventoryDto: UpdateProductInventoryDto,
@@ -61,7 +61,7 @@ export class ProductInventoryController {
   }
 
   @Delete(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.STOCK_ADJUST)
   remove(@Param('id') id: string, @CurrentUser('sub') userId: string) {
     return this.productInventoryService.remove(id, userId);
   }

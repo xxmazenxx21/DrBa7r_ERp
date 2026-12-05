@@ -18,6 +18,8 @@ docker compose up -d --build). Base URL: http://localhost:3000
 Login: POST /auth/login { "username": "admin", "password": "admin123" }
 -> data.access_token. Send it on EVERY request:  Authorization: Bearer <token>
 Only SUPERADMIN users can call the API for now (any other role gets 403).
+(Since Week 5 Task 2: every endpoint needs a permission of the user's role; the
+admin, role-superadmin, passes all. See doc/week5/permissions.txt.)
 
 General API rules (they apply to everything below):
   - Every success response is   { "message": "...", "data": ... }
@@ -206,6 +208,8 @@ STEP W3-0 - Login (تسجيل الدخول)
   POST /auth/login
   { "username": "admin", "password": "admin123" }
 Response 201: data.access_token (keep it), data.user { id, username, role: "SUPERADMIN" }
+(Since Week 5 Task 2: data.user { id, username, branchId, role: { id, name,
+isSuperAdmin }, permissions }, see doc/week1/auth.txt.)
 Errors: 401 UNAUTHORIZED "Invalid credentials" -> "اسم المستخدم أو كلمة المرور غير صحيحة"
 
 ---------------------------------------------------------------------

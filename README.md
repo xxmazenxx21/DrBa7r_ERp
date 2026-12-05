@@ -64,9 +64,9 @@ docker compose up -d --build
 
 ### 3. Log in
 
-| Base URL                | username | password   | role       |
-|-------------------------|----------|------------|------------|
-| `http://localhost:3000` | `admin`  | `admin123` | SUPERADMIN |
+| Base URL                | username | password   | role                                        |
+|-------------------------|----------|------------|---------------------------------------------|
+| `http://localhost:3000` | `admin`  | `admin123` | `role-superadmin` (مدير النظام: every permission) |
 
 ```bash
 curl -X POST http://localhost:3000/auth/login \
@@ -74,21 +74,15 @@ curl -X POST http://localhost:3000/auth/login \
   -d '{"username":"admin","password":"admin123"}'
 ```
 
-The response looks like `{ "message": "Logged in successfully", "data": { "access_token": "...", "user": { "id", "username", "role" } } }`. Send `data.access_token` on every other request:
+The response looks like `{ "message": "Logged in successfully", "data": { "access_token": "...", "user": { "id", "username", "branchId", "role": { "id", "name", "isSuperAdmin" }, "permissions": [...] } } }`. Send `data.access_token` on every other request:
 
 ```
 Authorization: Bearer <access_token>
 ```
 
-> Right now **every endpoint requires a SUPERADMIN** account. A user with any other role gets `403 Forbidden`.
+> Since Week 5 **every endpoint needs a permission** of the user's role (the table: [`doc/week5/permissions.txt`](doc/week5/permissions.txt)). The `admin` user (role `role-superadmin`) passes all of them; another user gets `403 Forbidden` where its role lacks the permission. The token lasts **12 hours** (`JWT_EXPIRES_IN`); after that, or when the user is deleted, every request answers `401` and you log in again. `GET /auth/me` returns the logged-in user.
 
-You can also create your own SUPERADMIN with the **temporary** `POST /auth/signup` (it will be removed before delivery):
-
-```bash
-curl -X POST http://localhost:3000/auth/signup \
-  -H "Content-Type: application/json" \
-  -d '{"username":"myname","password":"secret123"}'
-```
+There is **no signup** any more (`POST /auth/signup` was removed in Week 5). Create more users with `POST /users` as `admin` (see [`doc/week1/users.txt`](doc/week1/users.txt)).
 
 ### 4. See the logs
 
@@ -144,7 +138,8 @@ cp .env.example .env
 | `POSTGRES_USER`     | `erp`                     | Database user                     |
 | `POSTGRES_PASSWORD` | `erp_password`            | Database password                 |
 | `POSTGRES_DB`       | `erp`                     | Database name                     |
-| `JWT_SECRET`        | `change_me_in_production` | Secret used to sign login tokens  |
+| `JWT_SECRET`        | `change_me_in_production` | Secret used to sign login tokens. **Required**: without it (or empty) the API refuses to start. Use a long random value outside your machine. |
+| `JWT_EXPIRES_IN`    | `12h`                     | How long a login token lasts (`12h`, `30m`, `7d`, or a number of seconds) |
 | `ADMIN_USERNAME`    | `admin`                   | First admin's username            |
 | `ADMIN_PASSWORD`    | `admin123`                | First admin's password            |
 
@@ -171,7 +166,9 @@ Host: localhost   Port: 5433   User: erp   Password: erp_password   Database: er
 | API keeps restarting | Run `docker compose logs api` to see the error. |
 | A new endpoint returns 404 after `git pull` | You forgot `--build`. Run `docker compose up -d --build`. |
 | Login returns 401 | Check the username and password. If you changed `ADMIN_*` after the first run, see the note in Configuration. |
-| Every request returns 403 | You are logged in with a role other than SUPERADMIN. Log in as a SUPERADMIN. |
+| A request returns 403 `FORBIDDEN` | Your user's role lacks that endpoint's permission (see [`doc/week5/permissions.txt`](doc/week5/permissions.txt)). Log in as `admin`, or give the role the permission. |
+| Every request suddenly returns 401 | The token expired (12 hours by default) or the user was deleted. Log in again. |
+| API refuses to start: `JWT_SECRET is missing or empty` | Set `JWT_SECRET` in `.env` (local runs) or in the environment. Docker Compose has a default. |
 | Want a completely fresh start | Step 6: `docker compose down -v`, then `docker compose up -d --build`. |
 | `GET /accounts/integrity` fails on an old local database | Entries written before the "cancel entries take inventory from the cancel movements" fix (Week 4) are not corrected. If `GET /accounts/integrity` fails on an old local database, reset it with `docker compose down -v` (then `docker compose up -d --build`). |
 
@@ -183,6 +180,7 @@ Host: localhost   Port: 5433   User: erp   Password: erp_password   Database: er
 > 1. [`doc/FRONTEND_WEEK5_READ_FIRST.txt`](doc/FRONTEND_WEEK5_READ_FIRST.txt): what is new / changed in Week 5 (permissions, audit log, settings, import; updated with every Week 5 task)
 > 2. [`doc/week5/00-overview.txt`](doc/week5/00-overview.txt): the Week 5 plan: decisions, rules, modules by task, the 62 permissions with their Arabic labels and the default roles
 >    ([`doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 5 makes to Week 1–4 modules and docs, task by task)
+>    ([`doc/week5/permissions.txt`](doc/week5/permissions.txt): the permission of EVERY endpoint, generated from the code with `node scripts/list-permissions.js` after `npm run build`)
 > 3. [`doc/FRONTEND_WEEK4_READ_FIRST.txt`](doc/FRONTEND_WEEK4_READ_FIRST.txt): what is new / changed in Week 4 (accounting)
 > 4. [`doc/week4/week4flow.txt`](doc/week4/week4flow.txt): the whole Week 4 flow (an accounting primer, the chart of accounts, journal entries, vouchers, statements, trial balance, credit limit) in one file
 > 5. [`doc/week4/00-overview.txt`](doc/week4/00-overview.txt): the Week 4 story, decisions, rules, modules, the exact lines of every automatic entry and the default chart of accounts
@@ -213,7 +211,8 @@ Requirements: Node.js 22+ and a running PostgreSQL.
 npm install
 # create .env with:
 #   DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/DBNAME?schema=public
-#   JWT_SECRET=some_secret
+#   JWT_SECRET=some_secret      (required: the API and the backfill refuse to start without it)
+#   JWT_EXPIRES_IN=12h          (optional, default 12h)
 npx prisma migrate dev    # create tables + generate Prisma client
 npm run start:dev         # http://localhost:3000, auto-reload
 ```

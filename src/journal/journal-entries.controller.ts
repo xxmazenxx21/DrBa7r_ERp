@@ -12,16 +12,16 @@ import { JournalEntriesService } from './journal-entries.service';
 import { CreateJournalEntryDto } from './dto/create-journal-entry.dto';
 import { UpdateJournalEntryDto } from './dto/update-journal-entry.dto';
 import { JournalEntryQueryDto } from './dto/journal-entry-query.dto';
-import { Roles } from '../decorators/roles.decorator';
+import { Permissions } from '../decorators/permissions.decorator';
+import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
-import { Role } from '../utils/enum/enum';
 
 @Controller('journal-entries')
 export class JournalEntriesController {
   constructor(private readonly journalEntriesService: JournalEntriesService) {}
 
   @Post()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.JOURNAL_ENTRIES_CREATE)
   create(
     @Body() dto: CreateJournalEntryDto,
     @CurrentUser('sub') userId: string,
@@ -30,19 +30,19 @@ export class JournalEntriesController {
   }
 
   @Get()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.JOURNAL_ENTRIES_VIEW)
   findAll(@Query() query: JournalEntryQueryDto) {
     return this.journalEntriesService.findAll(query);
   }
 
   @Get(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.JOURNAL_ENTRIES_VIEW)
   findOne(@Param('id') id: string) {
     return this.journalEntriesService.findOne(id);
   }
 
   @Patch(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.JOURNAL_ENTRIES_CREATE)
   update(
     @Param('id') id: string,
     @Body() dto: UpdateJournalEntryDto,
@@ -52,19 +52,19 @@ export class JournalEntriesController {
   }
 
   @Delete(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.JOURNAL_ENTRIES_CREATE)
   remove(@Param('id') id: string, @CurrentUser('sub') userId: string) {
     return this.journalEntriesService.remove(id, userId);
   }
 
   @Post(':id/post')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.JOURNAL_ENTRIES_POST)
   post(@Param('id') id: string, @CurrentUser('sub') userId: string) {
     return this.journalEntriesService.post(id, userId);
   }
 
   @Post(':id/cancel')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.JOURNAL_ENTRIES_CANCEL)
   cancel(@Param('id') id: string, @CurrentUser('sub') userId: string) {
     return this.journalEntriesService.cancel(id, userId);
   }

@@ -4,9 +4,7 @@ import {
   IsOptional,
   IsEmail,
   MinLength,
-  IsEnum,
 } from 'class-validator';
-import { Role } from '../../utils/enum/enum';
 import { IsUsername } from '../../utils/validation/username';
 
 export class CreateUserDto {
@@ -31,6 +29,9 @@ export class CreateUserDto {
   @IsOptional()
   branchId?: string | null;
 
-  @IsEnum(Role)
-  role: Role;
+  // the user's role: id of an ACTIVE AppRole row (e.g. 'role-sales'); the role
+  // decides the permissions (Week 5 Task 2). Missing / deleted -> 400 DOES_NOT_EXIST.
+  @IsString()
+  @IsNotEmpty()
+  roleId: string;
 }

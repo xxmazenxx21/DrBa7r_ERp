@@ -12,7 +12,7 @@ posted or cancelled, receipt and payment vouchers (سندات القبض وال�
 account / customer / supplier statements, the trial balance (ميزان المراجعة)
 and the customer credit limit. Everything in doc/week1/00-overview.txt,
 doc/week2/00-overview.txt and doc/week3/00-overview.txt still applies (login,
-SUPERADMIN only, { message, data }, errors with "code" + "field", soft delete,
+a permission per endpoint since Week 5 Task 2, { message, data }, errors with "code" + "field", soft delete,
 pagination, the server computes totals).
 
 Base URL
@@ -405,8 +405,9 @@ What it goes over (code: src/journal/journal-backfill.service.ts):
   Order: all of them in ONE timeline by entry date, then by the time it
   happened (posting / cancel / movement / creation), so the JE numbers follow
   the dates. createdBy of an entry = the document's postedBy (a reversal: its
-  cancelledBy), the movement's createdBy, or the oldest active SUPERADMIN for
-  opening balances.
+  cancelledBy), the movement's createdBy, or the oldest active system
+  administrator (a user of role-superadmin, the old SUPERADMIN) for opening
+  balances.
   ONE transaction per source: a source that fails (e.g. a branch cash box
   that is no longer a usable account) is logged with its type and code
   ("PI PI-2026-000001 failed: <message> | <code> | <field>"), nothing of it is

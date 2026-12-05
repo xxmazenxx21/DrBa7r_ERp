@@ -29,10 +29,34 @@ import { StockCountsModule } from './stock-counts/stock-counts.module';
 import { AccountsModule } from './accounts/accounts.module';
 import { JournalModule } from './journal/journal.module';
 import { VouchersModule } from './vouchers/vouchers.module';
-import { JwtModule } from '@nestjs/jwt';
+import { JwtModule, type JwtSignOptions } from '@nestjs/jwt';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthGuard } from './guards/auth.guard';
-import { RolesGuard } from './guards/roles.guard';
+import { PermissionsGuard } from './guards/permissions.guard';
+
+/**
+ * JWT_SECRET is required (Week 5 decision 9): without it, or with an empty
+ * value, the app refuses to start instead of signing tokens with a known secret.
+ */
+function requiredJwtSecret(configService: ConfigService): string {
+  const secret = configService.get<string>('JWT_SECRET')?.trim();
+  if (!secret) {
+    throw new Error(
+      'JWT_SECRET is missing or empty: set it in .env or in the environment (see .env.example)',
+    );
+  }
+  return secret;
+}
+
+/**
+ * Token lifetime: JWT_EXPIRES_IN, default '12h' (decision 9). A time span like
+ * '12h' / '30m' / '7d', or a plain number of seconds ('43200'; a digits-only
+ * string would otherwise be read as milliseconds by jsonwebtoken).
+ */
+function jwtExpiresIn(configService: ConfigService) {
+  const raw = configService.get<string>('JWT_EXPIRES_IN')?.trim() || '12h';
+  return (/^\d+$/.test(raw) ? Number(raw) : raw) as JwtSignOptions['expiresIn'];
+}
 
 @Module({
   imports: [
@@ -40,8 +64,8 @@ import { RolesGuard } from './guards/roles.guard';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => ({
-        secret: configService.get<string>('JWT_SECRET') || 'defaultSecret',
-        signOptions: { expiresIn: '3650d' },
+        secret: requiredJwtSecret(configService),
+        signOptions: { expiresIn: jwtExpiresIn(configService) },
       }),
       inject: [ConfigService],
       global: true,
@@ -78,12 +102,14 @@ import { RolesGuard } from './guards/roles.guard';
   providers: [
     AppService,
     {
+      // #1: the token + the user and its role from the DB (else 401)
       provide: APP_GUARD,
       useClass: AuthGuard,
     },
     {
+      // #2: @Public / system admin / @AnyUser / @Permissions / @PermissionsAny, else 403
       provide: APP_GUARD,
-      useClass: RolesGuard,
+      useClass: PermissionsGuard,
     },
   ],
 })

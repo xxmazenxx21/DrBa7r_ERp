@@ -12,9 +12,12 @@ import { PurchaseInvoicesService } from './purchase-invoices.service';
 import { CreatePurchaseInvoiceDto } from './dto/create-purchase-invoice.dto';
 import { UpdatePurchaseInvoiceDto } from './dto/update-purchase-invoice.dto';
 import { PurchaseInvoiceQueryDto } from './dto/purchase-invoice-query.dto';
-import { Roles } from '../decorators/roles.decorator';
+import {
+  Permissions,
+  PermissionsAny,
+} from '../decorators/permissions.decorator';
+import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
-import { Role } from '../utils/enum/enum';
 
 @Controller('purchase-invoices')
 export class PurchaseInvoicesController {
@@ -23,7 +26,7 @@ export class PurchaseInvoicesController {
   ) {}
 
   @Post()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_INVOICES_CREATE)
   create(
     @Body() dto: CreatePurchaseInvoiceDto,
     @CurrentUser('sub') userId: string,
@@ -32,25 +35,25 @@ export class PurchaseInvoicesController {
   }
 
   @Get()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_INVOICES_VIEW)
   findAll(@Query() query: PurchaseInvoiceQueryDto) {
     return this.purchaseInvoicesService.findAll(query);
   }
 
   @Get(':id/returnable')
-  @Roles(Role.SUPERADMIN)
+  @PermissionsAny(P.PURCHASE_INVOICES_VIEW, P.PURCHASE_RETURNS_CREATE)
   returnable(@Param('id') id: string) {
     return this.purchaseInvoicesService.returnable(id);
   }
 
   @Get(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_INVOICES_VIEW)
   findOne(@Param('id') id: string) {
     return this.purchaseInvoicesService.findOne(id);
   }
 
   @Patch(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_INVOICES_CREATE)
   update(
     @Param('id') id: string,
     @Body() dto: UpdatePurchaseInvoiceDto,
@@ -60,19 +63,19 @@ export class PurchaseInvoicesController {
   }
 
   @Delete(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_INVOICES_CREATE)
   remove(@Param('id') id: string, @CurrentUser('sub') userId: string) {
     return this.purchaseInvoicesService.remove(id, userId);
   }
 
   @Post(':id/post')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_INVOICES_POST)
   post(@Param('id') id: string, @CurrentUser('sub') userId: string) {
     return this.purchaseInvoicesService.post(id, userId);
   }
 
   @Post(':id/cancel')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_INVOICES_CANCEL)
   cancel(@Param('id') id: string, @CurrentUser('sub') userId: string) {
     return this.purchaseInvoicesService.cancel(id, userId);
   }

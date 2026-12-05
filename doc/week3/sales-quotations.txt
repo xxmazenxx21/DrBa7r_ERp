@@ -8,9 +8,13 @@ http://localhost:3000   (the backend runs on your machine with Docker, see READM
 Authentication & access
 -----------------------
 All endpoints require:  Authorization: Bearer <access_token>   (see doc/week1/auth.txt)
-Only SUPERADMIN can call them:
-  - no / invalid token  -> 401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
-  - other roles         -> 403 { "statusCode": 403, "message": "You do not have the required roles to access this resource", "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+Who may call them (since Week 5 Task 2; every endpoint: doc/week5/permissions.txt).
+The role needs the permission; the system administrator (role-superadmin) passes all:
+  GET (list, one)                 : sales-quotations.view
+  POST, PATCH /:id, PATCH /:id/status, DELETE /:id : sales-quotations.create
+  POST /:id/convert-to-invoice    : sales-quotations.create AND sales-invoices.create
+  - no / invalid / expired token, or a deleted user -> 401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
+  - the role lacks the permission -> 403 { "statusCode": 403, "message": "You do not have permission to do this", "error": "Forbidden", "code": "FORBIDDEN", "field": null }
 
 Response shape: every success is { "message": "...", "data": ... }
 Every error has { statusCode, message, error, code, field } (see doc/week1/00-overview.txt)

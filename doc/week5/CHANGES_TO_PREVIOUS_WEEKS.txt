@@ -20,8 +20,8 @@ One section per task. Each entry says:
 
 Every Week 5 task updates this file in the same commit.
 
-Last update: Week 5 Task 1 (commit "week5 task 1: setup - roles, audit and
-settings tables, permission list").
+Last update: Week 5 Task 2 (commit "week5 task 2: permissions guard on every
+endpoint").
 
 
 =====================================================================
@@ -113,3 +113,231 @@ data. Nothing is dropped or re-created; every existing row and value stays.)
                     (task list, Task 1 done, the 18 decisions and the 7 rules).
     Why           : keep CLAUDE.md in step with the code (project rule).
     Frontend      : no.
+
+
+=====================================================================
+Task 2 - the permissions guard on every endpoint
+=====================================================================
+(One hand-written migration, week5_drop_user_role: fill a null roleId from
+the old role, roleId NOT NULL, the FK re-created ON DELETE RESTRICT, DROP
+COLUMN "role", DROP TYPE "Role". No other table or row changes.)
+
+2.1 File / module : src/guards/auth.guard.ts (+ src/auth/auth-user.ts, new),
+                    src/decorators/current-user.decorator.ts
+    Week          : Week 1 (auth)
+    Change        : BEFORE: AuthGuard only verified the JWT and put its payload
+                    { sub, username, role } on request.user.
+                    AFTER:  it verifies the JWT, then ONE query: the user by sub
+                    with deletedAt null + its role; none -> 401. request.user is
+                    an AuthUser (sub = id, username, branchId, roleId, roleName,
+                    isSuperAdmin, permissions, allBranches, canViewCost).
+                    @CurrentUser('sub') unchanged; @CurrentUser() returns the
+                    AuthUser.
+    Why           : decision 9 / rule 3 (the user and the role from the DB on
+                    every request).
+    Frontend      : yes: a deleted user's token -> 401 at once (see PART 0
+                    entry 0.5).
+
+2.2 File / module : src/guards/roles.guard.ts, src/decorators/roles.decorator.ts
+                    (DELETED) -> src/guards/permissions.guard.ts,
+                    src/decorators/permissions.decorator.ts (new); app.module.ts
+                    registers PermissionsGuard as the 2nd global guard.
+    Week          : Week 1 (auth)
+    Change        : BEFORE: RolesGuard + @Roles(Role.SUPERADMIN) on every method;
+                    403 "You do not have the required roles to access this
+                    resource".
+                    AFTER:  PermissionsGuard: @Public / system administrator /
+                    @AnyUser pass; @Permissions = all keys, @PermissionsAny =
+                    one key; none -> 403. The 403 message is now "You do not
+                    have permission to do this" (code FORBIDDEN unchanged).
+    Why           : decisions 2 - 4, rule 1 (the text of the 403 is the one the
+                    Task 2 table sets).
+    Frontend      : yes, see PART 0 entry 0.6.
+
+2.3 File / module : every controller of Weeks 1 - 4 (26 files: app, branch,
+                    inventory, categories, item-unit, currency, products,
+                    product-units, product-inventory, stock-movements, customer,
+                    supplier, employees, users, purchase-quotations / -invoices /
+                    -returns, sales-quotations / -invoices / -returns,
+                    stock-transfers, stock-counts, accounts, journal-entries,
+                    receipt-vouchers, payment-vouchers)
+    Week          : Weeks 1 - 4
+    Change        : BEFORE: @Roles(Role.SUPERADMIN) on each of the 154 methods.
+                    AFTER:  the permission of the Task 2 table on each method
+                    (136 @Permissions, 6 @PermissionsAny, 12 @AnyUser); the
+                    whole list: doc/week5/permissions.txt. The manual stock
+                    edit (product-inventory POST / PATCH / DELETE) needs
+                    stock.adjust. GET / (the hello route) = @AnyUser.
+    Why           : decision 2 (a permission per endpoint).
+    Frontend      : yes, see PART 0 entry 0.6 and PART 2.
+
+2.4 File / module : src/auth (auth.controller.ts, auth.service.ts), users
+                    POST /users/login
+    Week          : Week 1 (auth)
+    Change        : BEFORE: login answered user { id, username, role: "SUPERADMIN" }
+                    and signed { sub, username, role }.
+                    AFTER:  user { id, username, branchId, role: { id, name,
+                    isSuperAdmin }, permissions (sorted; all 62 for the system
+                    administrator) }; the token is { sub, username } only.
+                    + NEW GET /auth/me (@AnyUser) = the same user object.
+    Why           : decision 9, Task 2 (d).
+    Frontend      : yes, see PART 0 entries 0.1 and 0.2.
+
+2.5 File / module : POST /auth/signup (route, AuthService.signup,
+                    src/auth/dto/create-auth.dto.ts DELETED)
+    Week          : Week 1 (auth, the temporary signup)
+    Change        : BEFORE: public, created a SUPERADMIN. AFTER: removed -> 404.
+    Why           : decision 18.
+    Frontend      : yes, see PART 0 entry 0.4.
+
+2.6 File / module : src/users (create-user.dto.ts, users.service.ts,
+                    user.select.ts)
+    Week          : Week 1 (users)
+    Change        : BEFORE: body "role" (enum, required on create); the user
+                    object had "role": "SALES".
+                    AFTER:  body "roleId" (required on create, assertExists on
+                    the roles table -> 400 DOES_NOT_EXIST field roleId; null on
+                    PATCH -> 400); the user object has "roleId" + "role": { id,
+                    name, isSuperAdmin } (safeUserSelect).
+    Why           : decision 5 (the role is a row of AppRole).
+    Frontend      : yes, see PART 0 entry 0.3.
+
+2.7 File / module : prisma/models/user.prisma + migration week5_drop_user_role
+    Week          : Week 1 (User)
+    Change        : BEFORE: role Role @default(USER) + roleId String? (relation
+                    appRole, FK ON DELETE SET NULL) + enum Role.
+                    AFTER:  roleId String (required, relation renamed to role,
+                    FK ON DELETE RESTRICT); the column "role" and the enum Role
+                    are dropped. The migration first set the roleId of any user
+                    still without one from its old role (SUPERADMIN ->
+                    role-superadmin, ADMIN -> role-admin, ACCOUNTANT ->
+                    role-accountant, SALES -> role-sales, USER -> role-viewer),
+                    soft-deleted users included.
+    Why           : Task 2 (e): the old role is replaced by the roles table.
+    Frontend      : through 2.6 only.
+
+2.8 File / module : src/utils/enum/enum.ts
+    Week          : Week 1
+    Change        : the TS enum Role is removed (ItemType / CostingMethod stay).
+    Why           : no @Roles anywhere any more.
+    Frontend      : no.
+
+2.9 File / module : src/app.module.ts (JwtModule), docker-compose.yml,
+                    .env.example
+    Week          : Week 1 (auth setup)
+    Change        : BEFORE: secret JWT_SECRET || 'defaultSecret', expiresIn
+                    '3650d'.
+                    AFTER:  JWT_SECRET required (missing / empty -> the app,
+                    and the journal backfill script, refuse to start with
+                    "JWT_SECRET is missing or empty ..."); expiresIn =
+                    JWT_EXPIRES_IN || '12h' (a digits-only value = seconds).
+                    docker-compose.yml passes JWT_EXPIRES_IN (default 12h);
+                    .env.example lists it.
+    Why           : decision 9; the Before-delivery item of CLAUDE.md.
+    Frontend      : yes, see PART 0 entry 0.5 (12-hour token).
+
+2.10 File / module : src/prisma/prisma.service.ts
+    Week          : Week 1
+    Change        : the console.log of DATABASE_URL (it printed the DB password)
+                    is removed.
+    Why           : decision 18.
+    Frontend      : no.
+
+2.11 File / module : scripts/seed-admin.js
+    Week          : Week 1 (the first admin)
+    Change        : BEFORE: INSERT ... role 'SUPERADMIN', roleId 'role-superadmin'.
+                    AFTER:  INSERT ... roleId 'role-superadmin' only.
+    Why           : the column role no longer exists.
+    Frontend      : no.
+
+2.12 File / module : src/journal/journal-backfill.service.ts (oldestSuperAdmin)
+    Week          : Week 4 Task 6 (retroactive entries)
+    Change        : BEFORE: createdBy of an opening-balance entry = the oldest
+                    active user with role SUPERADMIN.
+                    AFTER:  the oldest active user whose role has isSuperAdmin
+                    (role-superadmin) - the same user, since the migrations
+                    mapped SUPERADMIN to role-superadmin. doc/week4/00-overview.txt
+                    says so.
+    Why           : the column role no longer exists.
+    Frontend      : no.
+
+2.13 File / module : package.json (jest config)
+    Week          : all weeks (tooling)
+    Change        : + moduleNameMapper "^(\\.{1,2}/.*)\\.js$" -> "$1", so jest
+                    resolves the ".js" imports of the generated Prisma client
+                    (route-permissions.spec.ts loads every controller).
+    Why           : the new unit test of rule 1.
+    Frontend      : no.
+
+2.14 File / module : doc/week1/auth.txt, doc/week1/users.txt,
+                    doc/week1/00-overview.txt
+    Week          : Week 1 (docs)
+    Change        : rewritten for the new login / GET /auth/me / no signup /
+                    401 / 403 (auth.txt), roleId + the role object + users.manage
+                    (users.txt), the access rules, the login answer, the
+                    FORBIDDEN line and the 401 / 403 examples (00-overview.txt).
+    Why           : docs describe the real behavior (project rule).
+    Frontend      : read them (same content as PART 0 entries 0.1 - 0.6).
+
+2.15 File / module : the "Authentication & access" block of every module doc:
+                    doc/week1 branch, inventory, categories, item-unit, products,
+                    product-inventory, customer, supplier, employees;
+                    doc/week2 currency, product-units, stock,
+                    purchase-quotations, purchase-invoices, purchase-returns;
+                    doc/week3 sales-quotations, sales-invoices, sales-returns,
+                    stock-transfers, stock-counts; doc/week4 accounts,
+                    journal-entries, vouchers, statements
+    Week          : Weeks 1 - 4 (docs)
+    Change        : BEFORE: "Only SUPERADMIN can call them" + the old 403 text.
+                    AFTER:  the module's permissions (reads / writes / post /
+                    cancel), a pointer to doc/week5/permissions.txt and the new
+                    401 / 403 bodies.
+    Why           : docs describe the real behavior.
+    Frontend      : information only (PART 0 entry 0.6 / PART 2).
+
+2.16 File / module : doc/week2/00-overview.txt, doc/week3/00-overview.txt,
+                    doc/week4/00-overview.txt, doc/week2/week2flow.txt,
+                    doc/week3/week3flow.txt, doc/week4/week4flow.txt
+    Week          : Weeks 2 - 4 (docs)
+    Change        : "SUPERADMIN only" -> "a permission per endpoint since Week 5
+                    Task 2" (overviews); the flows keep their text and get a
+                    one-line "(Since Week 5 Task 2 ...)" note under "Only
+                    SUPERADMIN users can call the API" and under the login
+                    answer; doc/week4/00-overview.txt: the backfill's createdBy
+                    = the oldest system administrator (2.12).
+    Why           : docs describe the real behavior; the flows stay the record
+                    of their week's run.
+    Frontend      : information only.
+
+2.17 File / module : requests.http (Week 1 samples)
+    Week          : Week 1 (samples)
+    Change        : the signup sample (0a) is removed; "0b. Login" -> "0. Login"
+                    as admin / admin123 (it used the signup user); + "0b. GET
+                    /auth/me"; the user samples send "roleId": "role-sales" /
+                    "role-viewer" instead of "role": "SALES" / "USER". The big
+                    tests and the MORE EXAMPLES sections are unchanged.
+    Why           : signup removed, roleId (2.5, 2.6).
+    Frontend      : no.
+
+2.18 File / module : README.md
+    Week          : all weeks
+    Change        : login table / answer, "every endpoint needs a permission",
+                    no signup (the curl example removed), JWT_SECRET required +
+                    JWT_EXPIRES_IN in the configuration table and the
+                    "without Docker" .env, troubleshooting rows for 403 / 401 /
+                    the missing secret, a pointer to doc/week5/permissions.txt.
+    Why           : Task 2 (h).
+    Frontend      : read the new login / 401 / 403 lines.
+
+2.19 File / module : CLAUDE.md
+    Week          : all weeks
+    Change        : the Auth part of Architecture (AuthUser, the two guards, the
+                    four decorators, "every handler has exactly one"), the JWT /
+                    signup / DATABASE_URL notes, the users module (roleId), the
+                    seed and models lines, the backfill createdBy, "Roles" in
+                    Conventions; the TEMPORARY signup and the done
+                    Before-delivery / Week 5 Postponed lines removed; Week 5
+                    progress: Task 2 done.
+    Why           : keep CLAUDE.md in step with the code (project rule).
+    Frontend      : no.
+

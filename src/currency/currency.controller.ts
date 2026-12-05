@@ -10,33 +10,33 @@ import {
 import { CurrencyService } from './currency.service';
 import { CreateCurrencyDto } from './dto/create-currency.dto';
 import { UpdateCurrencyDto } from './dto/update-currency.dto';
-import { Roles } from '../decorators/roles.decorator';
-import { Role } from '../utils/enum/enum';
+import { AnyUser, Permissions } from '../decorators/permissions.decorator';
+import { P } from '../utils/permissions/permissions';
 
 @Controller('currency')
 export class CurrencyController {
   constructor(private readonly currencyService: CurrencyService) {}
 
   @Post()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.CURRENCIES_MANAGE)
   create(@Body() createCurrencyDto: CreateCurrencyDto) {
     return this.currencyService.create(createCurrencyDto);
   }
 
   @Get()
-  @Roles(Role.SUPERADMIN)
+  @AnyUser()
   findAll() {
     return this.currencyService.findAll();
   }
 
   @Get(':id')
-  @Roles(Role.SUPERADMIN)
+  @AnyUser()
   findOne(@Param('id') id: string) {
     return this.currencyService.findOne(id);
   }
 
   @Patch(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.CURRENCIES_MANAGE)
   update(
     @Param('id') id: string,
     @Body() updateCurrencyDto: UpdateCurrencyDto,
@@ -45,7 +45,7 @@ export class CurrencyController {
   }
 
   @Delete(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.CURRENCIES_MANAGE)
   remove(@Param('id') id: string) {
     return this.currencyService.remove(id);
   }

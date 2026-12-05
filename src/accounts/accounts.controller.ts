@@ -15,8 +15,11 @@ import { AccountQueryDto } from './dto/account-query.dto';
 import { LedgerQueryDto } from './dto/ledger-query.dto';
 import { TrialBalanceQueryDto } from './dto/trial-balance-query.dto';
 import { AccountReportsService } from './account-reports.service';
-import { Roles } from '../decorators/roles.decorator';
-import { Role } from '../utils/enum/enum';
+import {
+  Permissions,
+  PermissionsAny,
+} from '../decorators/permissions.decorator';
+import { P } from '../utils/permissions/permissions';
 
 @Controller('accounts')
 export class AccountsController {
@@ -26,7 +29,7 @@ export class AccountsController {
   ) {}
 
   @Post()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.ACCOUNTS_MANAGE)
   create(@Body() dto: CreateAccountDto) {
     return this.accountsService.create(dto);
   }
@@ -34,7 +37,7 @@ export class AccountsController {
   // Static routes stay BEFORE @Get(':id').
   // No ?flat -> the tree; ?flat=true -> a flat list (filters type, leafOnly, search).
   @Get()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.ACCOUNTS_VIEW)
   findAll(@Query() query: AccountQueryDto) {
     return query.flat
       ? this.accountsService.findAll(query)
@@ -42,46 +45,50 @@ export class AccountsController {
   }
 
   @Get('cash')
-  @Roles(Role.SUPERADMIN)
+  @PermissionsAny(
+    P.ACCOUNTS_VIEW,
+    P.RECEIPT_VOUCHERS_CREATE,
+    P.PAYMENT_VOUCHERS_CREATE,
+  )
   findCash() {
     return this.accountsService.findCash();
   }
 
   // ميزان المراجعة (Week 4 Task 8)
   @Get('trial-balance')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.REPORTS_ACCOUNTS)
   trialBalance(@Query() query: TrialBalanceQueryDto) {
     return this.reports.trialBalance(query);
   }
 
   // فحص السلامة (Week 4 Task 8)
   @Get('integrity')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.REPORTS_ACCOUNTS)
   integrity() {
     return this.reports.integrity();
   }
 
   // كشف حساب (Week 4 Task 8): a group account = all its leaf descendants
   @Get(':id/ledger')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.REPORTS_ACCOUNTS)
   ledger(@Param('id') id: string, @Query() query: LedgerQueryDto) {
     return this.reports.ledger(id, query);
   }
 
   @Get(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.ACCOUNTS_VIEW)
   findOne(@Param('id') id: string) {
     return this.accountsService.findOne(id);
   }
 
   @Patch(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.ACCOUNTS_MANAGE)
   update(@Param('id') id: string, @Body() dto: UpdateAccountDto) {
     return this.accountsService.update(id, dto);
   }
 
   @Delete(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.ACCOUNTS_MANAGE)
   remove(@Param('id') id: string) {
     return this.accountsService.remove(id);
   }

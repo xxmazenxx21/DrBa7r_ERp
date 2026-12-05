@@ -7,6 +7,7 @@ import { ok } from '../utils/response/response';
 import { safeUserSelect } from './user.select';
 import { assertNotUsedByDeleted } from '../utils/unique/deleted-unique';
 import { resolveUserBranch } from './user-branch';
+import { assertExists } from '../utils/exists/assert-exists';
 
 @Injectable()
 export class UsersService {
@@ -18,12 +19,13 @@ export class UsersService {
       email: createUserDto.email,
       employeeId: createUserDto.employeeId,
     });
+    await assertExists(this.prisma.appRole, 'roleId', createUserDto.roleId);
     const branchId = await resolveUserBranch(this.prisma, createUserDto);
     const user = await this.prisma.user.create({
       data: {
         username: createUserDto.username,
         password: await hashPassword(createUserDto.password),
-        role: createUserDto.role,
+        roleId: createUserDto.roleId,
         email: createUserDto.email,
         employeeId: createUserDto.employeeId,
         branchId,
@@ -60,6 +62,9 @@ export class UsersService {
       email: updateUserDto.email,
       employeeId: updateUserDto.employeeId,
     });
+    if (updateUserDto.roleId !== undefined) {
+      await assertExists(this.prisma.appRole, 'roleId', updateUserDto.roleId);
+    }
     const branchId = await resolveUserBranch(
       this.prisma,
       updateUserDto,
@@ -73,7 +78,7 @@ export class UsersService {
         password: updateUserDto.password
           ? await hashPassword(updateUserDto.password)
           : undefined,
-        role: updateUserDto.role,
+        roleId: updateUserDto.roleId,
         email: updateUserDto.email,
         employeeId: updateUserDto.employeeId,
         branchId,

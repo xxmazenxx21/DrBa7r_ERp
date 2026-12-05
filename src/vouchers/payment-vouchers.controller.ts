@@ -12,9 +12,9 @@ import { VouchersService } from './vouchers.service';
 import { CreateVoucherDto } from './dto/create-voucher.dto';
 import { UpdateVoucherDto } from './dto/update-voucher.dto';
 import { VoucherQueryDto } from './dto/voucher-query.dto';
-import { Roles } from '../decorators/roles.decorator';
+import { Permissions } from '../decorators/permissions.decorator';
+import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
-import { Role } from '../utils/enum/enum';
 import { VoucherType } from '../../generated/prisma/enums.js';
 
 const TYPE = VoucherType.PAYMENT;
@@ -28,25 +28,25 @@ export class PaymentVouchersController {
   constructor(private readonly vouchers: VouchersService) {}
 
   @Post()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PAYMENT_VOUCHERS_CREATE)
   create(@Body() dto: CreateVoucherDto, @CurrentUser('sub') userId: string) {
     return this.vouchers.create(TYPE, dto, userId);
   }
 
   @Get()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PAYMENT_VOUCHERS_VIEW)
   findAll(@Query() query: VoucherQueryDto) {
     return this.vouchers.findAll(TYPE, query);
   }
 
   @Get(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PAYMENT_VOUCHERS_VIEW)
   findOne(@Param('id') id: string) {
     return this.vouchers.findOne(TYPE, id);
   }
 
   @Patch(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PAYMENT_VOUCHERS_CREATE)
   update(
     @Param('id') id: string,
     @Body() dto: UpdateVoucherDto,
@@ -56,19 +56,19 @@ export class PaymentVouchersController {
   }
 
   @Delete(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PAYMENT_VOUCHERS_CREATE)
   remove(@Param('id') id: string, @CurrentUser('sub') userId: string) {
     return this.vouchers.remove(TYPE, id, userId);
   }
 
   @Post(':id/post')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PAYMENT_VOUCHERS_POST)
   post(@Param('id') id: string, @CurrentUser('sub') userId: string) {
     return this.vouchers.post(TYPE, id, userId);
   }
 
   @Post(':id/cancel')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PAYMENT_VOUCHERS_CANCEL)
   cancel(@Param('id') id: string, @CurrentUser('sub') userId: string) {
     return this.vouchers.cancel(TYPE, id, userId);
   }

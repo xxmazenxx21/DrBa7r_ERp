@@ -12,16 +12,16 @@ import { StockTransfersService } from './stock-transfers.service';
 import { CreateStockTransferDto } from './dto/create-stock-transfer.dto';
 import { UpdateStockTransferDto } from './dto/update-stock-transfer.dto';
 import { StockTransferQueryDto } from './dto/stock-transfer-query.dto';
-import { Roles } from '../decorators/roles.decorator';
+import { Permissions } from '../decorators/permissions.decorator';
+import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
-import { Role } from '../utils/enum/enum';
 
 @Controller('stock-transfers')
 export class StockTransfersController {
   constructor(private readonly stockTransfersService: StockTransfersService) {}
 
   @Post()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.STOCK_TRANSFERS_CREATE)
   create(
     @Body() dto: CreateStockTransferDto,
     @CurrentUser('sub') userId: string,
@@ -30,19 +30,19 @@ export class StockTransfersController {
   }
 
   @Get()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.STOCK_TRANSFERS_VIEW)
   findAll(@Query() query: StockTransferQueryDto) {
     return this.stockTransfersService.findAll(query);
   }
 
   @Get(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.STOCK_TRANSFERS_VIEW)
   findOne(@Param('id') id: string) {
     return this.stockTransfersService.findOne(id);
   }
 
   @Patch(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.STOCK_TRANSFERS_CREATE)
   update(
     @Param('id') id: string,
     @Body() dto: UpdateStockTransferDto,
@@ -52,19 +52,19 @@ export class StockTransfersController {
   }
 
   @Delete(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.STOCK_TRANSFERS_CREATE)
   remove(@Param('id') id: string) {
     return this.stockTransfersService.remove(id);
   }
 
   @Post(':id/post')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.STOCK_TRANSFERS_POST)
   post(@Param('id') id: string, @CurrentUser('sub') userId: string) {
     return this.stockTransfersService.post(id, userId);
   }
 
   @Post(':id/cancel')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.STOCK_TRANSFERS_CANCEL)
   cancel(@Param('id') id: string, @CurrentUser('sub') userId: string) {
     return this.stockTransfersService.cancel(id, userId);
   }

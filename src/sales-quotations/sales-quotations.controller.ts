@@ -14,9 +14,9 @@ import { UpdateSalesQuotationDto } from './dto/update-sales-quotation.dto';
 import { UpdateQuotationStatusDto } from './dto/update-quotation-status.dto';
 import { SalesQuotationQueryDto } from './dto/sales-quotation-query.dto';
 import { ConvertToInvoiceDto } from './dto/convert-to-invoice.dto';
-import { Roles } from '../decorators/roles.decorator';
+import { Permissions } from '../decorators/permissions.decorator';
+import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
-import { Role } from '../utils/enum/enum';
 
 @Controller('sales-quotations')
 export class SalesQuotationsController {
@@ -25,7 +25,7 @@ export class SalesQuotationsController {
   ) {}
 
   @Post()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.SALES_QUOTATIONS_CREATE)
   create(
     @Body() dto: CreateSalesQuotationDto,
     @CurrentUser('sub') userId: string,
@@ -34,19 +34,19 @@ export class SalesQuotationsController {
   }
 
   @Get()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.SALES_QUOTATIONS_VIEW)
   findAll(@Query() query: SalesQuotationQueryDto) {
     return this.salesQuotationsService.findAll(query);
   }
 
   @Get(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.SALES_QUOTATIONS_VIEW)
   findOne(@Param('id') id: string) {
     return this.salesQuotationsService.findOne(id);
   }
 
   @Post(':id/convert-to-invoice')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.SALES_QUOTATIONS_CREATE, P.SALES_INVOICES_CREATE)
   convertToInvoice(
     @Param('id') id: string,
     @Body() dto: ConvertToInvoiceDto,
@@ -56,13 +56,13 @@ export class SalesQuotationsController {
   }
 
   @Patch(':id/status')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.SALES_QUOTATIONS_CREATE)
   changeStatus(@Param('id') id: string, @Body() dto: UpdateQuotationStatusDto) {
     return this.salesQuotationsService.changeStatus(id, dto);
   }
 
   @Patch(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.SALES_QUOTATIONS_CREATE)
   update(
     @Param('id') id: string,
     @Body() dto: UpdateSalesQuotationDto,
@@ -72,7 +72,7 @@ export class SalesQuotationsController {
   }
 
   @Delete(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.SALES_QUOTATIONS_CREATE)
   remove(@Param('id') id: string) {
     return this.salesQuotationsService.remove(id);
   }

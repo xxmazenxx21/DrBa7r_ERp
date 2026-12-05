@@ -12,8 +12,8 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { LoginUserDto } from './dto/login.user.dto';
 import { Public } from '../decorators/public.decorator';
-import { Roles } from '../decorators/roles.decorator';
-import { Role } from '../utils/enum/enum';
+import { Permissions } from '../decorators/permissions.decorator';
+import { P } from '../utils/permissions/permissions';
 import { AuthService } from '../auth/auth.service';
 
 @Controller('users')
@@ -24,7 +24,7 @@ export class UsersController {
   ) {}
 
   @Post()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.USERS_MANAGE)
   create(@Body() createUserDto: CreateUserDto) {
     return this.usersService.create(createUserDto);
   }
@@ -37,25 +37,25 @@ export class UsersController {
   }
 
   @Get()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.USERS_MANAGE)
   findAll() {
     return this.usersService.findAll();
   }
 
   @Get(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.USERS_MANAGE)
   findOne(@Param('id') id: string) {
     return this.usersService.findOne(id);
   }
 
   @Patch(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.USERS_MANAGE)
   update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
     return this.usersService.update(id, updateUserDto);
   }
 
   @Delete(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.USERS_MANAGE)
   remove(@Param('id') id: string) {
     return this.usersService.remove(id);
   }

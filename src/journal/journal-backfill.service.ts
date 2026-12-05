@@ -4,7 +4,6 @@ import { Prisma } from '../../generated/prisma/client.js';
 import {
   DocumentStatus,
   JournalSource,
-  Role,
   StockMovementType,
   VoucherType,
 } from '../../generated/prisma/enums.js';
@@ -99,7 +98,7 @@ const cancelSelect = { cancelledBy: true, cancelledDate: true };
  * original. ONE transaction per source: a failure is logged (type + code)
  * and the run goes on.
  * createdBy of an entry = the document's postedBy (a reversal: cancelledBy),
- * the movement's createdBy, or the oldest SUPERADMIN (opening balances).
+ * the movement's createdBy, or the oldest system administrator (opening balances).
  * Idempotent: keyed sources (documents, movements) are found by sourceKey,
  * a party with ANY *_OPENING entry is skipped -> a second run creates nothing.
  * It never writes a document or the stock: only JournalService writes, and
@@ -241,13 +240,14 @@ export class JournalBackfillService {
   }
 
   /**
-   * createdBy of an opening-balance entry: the oldest active SUPERADMIN
-   * (like the stock_movements migration), else the oldest user.
+   * createdBy of an opening-balance entry: the oldest active system
+   * administrator (a user whose role has isSuperAdmin = role-superadmin, the
+   * old SUPERADMIN; like the stock_movements migration), else the oldest user.
    */
   private async oldestSuperAdmin(tx: Tx): Promise<string> {
     const user =
       (await tx.user.findFirst({
-        where: { role: Role.SUPERADMIN, deletedAt: null },
+        where: { role: { isSuperAdmin: true }, deletedAt: null },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         select: { id: true },
       })) ??

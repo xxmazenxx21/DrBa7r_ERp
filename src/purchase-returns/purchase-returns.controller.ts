@@ -12,9 +12,9 @@ import { PurchaseReturnsService } from './purchase-returns.service';
 import { CreatePurchaseReturnDto } from './dto/create-purchase-return.dto';
 import { UpdatePurchaseReturnDto } from './dto/update-purchase-return.dto';
 import { PurchaseReturnQueryDto } from './dto/purchase-return-query.dto';
-import { Roles } from '../decorators/roles.decorator';
+import { Permissions } from '../decorators/permissions.decorator';
+import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
-import { Role } from '../utils/enum/enum';
 
 @Controller('purchase-returns')
 export class PurchaseReturnsController {
@@ -23,7 +23,7 @@ export class PurchaseReturnsController {
   ) {}
 
   @Post()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_RETURNS_CREATE)
   create(
     @Body() dto: CreatePurchaseReturnDto,
     @CurrentUser('sub') userId: string,
@@ -32,19 +32,19 @@ export class PurchaseReturnsController {
   }
 
   @Get()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_RETURNS_VIEW)
   findAll(@Query() query: PurchaseReturnQueryDto) {
     return this.purchaseReturnsService.findAll(query);
   }
 
   @Get(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_RETURNS_VIEW)
   findOne(@Param('id') id: string) {
     return this.purchaseReturnsService.findOne(id);
   }
 
   @Patch(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_RETURNS_CREATE)
   update(
     @Param('id') id: string,
     @Body() dto: UpdatePurchaseReturnDto,
@@ -54,19 +54,19 @@ export class PurchaseReturnsController {
   }
 
   @Delete(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_RETURNS_CREATE)
   remove(@Param('id') id: string) {
     return this.purchaseReturnsService.remove(id);
   }
 
   @Post(':id/post')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_RETURNS_POST)
   post(@Param('id') id: string, @CurrentUser('sub') userId: string) {
     return this.purchaseReturnsService.post(id, userId);
   }
 
   @Post(':id/cancel')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.PURCHASE_RETURNS_CANCEL)
   cancel(@Param('id') id: string, @CurrentUser('sub') userId: string) {
     return this.purchaseReturnsService.cancel(id, userId);
   }

@@ -1,0 +1,260 @@
+ERP API - Week 5: who may call every endpoint (permissions.txt)
+================================================================
+
+GENERATED from the code by `node scripts/list-permissions.js` (after
+`npm run build`): the decorators on every controller method. Do not edit by
+hand; run the script again after a change.
+
+Access column (exactly ONE per handler, Week 5 rule 1):
+  a.b + c.d          @Permissions(...): the role needs ALL the keys listed
+  any of: a.b | c.d  @PermissionsAny(...): the role needs AT LEAST ONE of them
+  AnyUser            @AnyUser(): any logged-in user (dropdowns, GET /auth/me)
+  Public             @Public(): no token at all (login only)
+The system administrator (role-superadmin, isSuperAdmin) passes EVERY row.
+No / bad / expired token, or a deleted user -> 401 UNAUTHORIZED.
+Refused -> 403 { "statusCode": 403, "message": "You do not have permission to do this",
+                 "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+
+Last column = which DEFAULT role passes (a role edited later on the roles screen
+may differ): A = role-admin (مدير), C = role-accountant (محاسب),
+S = role-sales (بياع), K = role-storekeeper (أمين مخزن), V = role-viewer (عرض فقط).
+
+Endpoints: 157 (@Permissions 136, @PermissionsAny 6, @AnyUser 13, @Public 2)
+
+AppController   (src/app.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  GET     /                                            AnyUser                                                                    A C S K V
+
+AuthController   (src/auth/auth.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /auth/login                                  Public                                                                     A C S K V
+  GET     /auth/me                                     AnyUser                                                                    A C S K V
+
+BranchController   (src/branch/branch.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /branch                                      branches.manage                                                            A . . . .
+  GET     /branch                                      AnyUser                                                                    A C S K V
+  GET     /branch/:id                                  AnyUser                                                                    A C S K V
+  PATCH   /branch/:id                                  branches.manage                                                            A . . . .
+  DELETE  /branch/:id                                  branches.manage                                                            A . . . .
+
+InventoryController   (src/inventory/inventory.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /inventory/branch/:branchId                  warehouses.manage                                                          A . . . .
+  GET     /inventory/branch/:branchId                  AnyUser                                                                    A C S K V
+  GET     /inventory                                   AnyUser                                                                    A C S K V
+  GET     /inventory/:id                               AnyUser                                                                    A C S K V
+  PATCH   /inventory/:id                               warehouses.manage                                                          A . . . .
+  DELETE  /inventory/:id                               warehouses.manage                                                          A . . . .
+
+CategoriesController   (src/categories/categories.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /categories                                  products.manage                                                            A . . . .
+  GET     /categories                                  AnyUser                                                                    A C S K V
+  GET     /categories/:id                              AnyUser                                                                    A C S K V
+  PATCH   /categories/:id                              products.manage                                                            A . . . .
+  DELETE  /categories/:id                              products.manage                                                            A . . . .
+
+ItemUnitController   (src/item-unit/item-unit.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /item-unit                                   products.manage                                                            A . . . .
+  GET     /item-unit                                   AnyUser                                                                    A C S K V
+  GET     /item-unit/:id                               AnyUser                                                                    A C S K V
+  PATCH   /item-unit/:id                               products.manage                                                            A . . . .
+  DELETE  /item-unit/:id                               products.manage                                                            A . . . .
+
+CurrencyController   (src/currency/currency.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /currency                                    currencies.manage                                                          A . . . .
+  GET     /currency                                    AnyUser                                                                    A C S K V
+  GET     /currency/:id                                AnyUser                                                                    A C S K V
+  PATCH   /currency/:id                                currencies.manage                                                          A . . . .
+  DELETE  /currency/:id                                currencies.manage                                                          A . . . .
+
+ProductsController   (src/products/products.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /products                                    products.manage                                                            A . . . .
+  GET     /products                                    products.view                                                              A C S K V
+  GET     /products/:id                                products.view                                                              A C S K V
+  PATCH   /products/:id                                products.manage                                                            A . . . .
+  DELETE  /products/:id                                products.manage                                                            A . . . .
+
+ProductUnitsController   (src/product-units/product-units.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /products/:productId/units                   products.manage                                                            A . . . .
+  GET     /products/:productId/units                   products.view                                                              A C S K V
+  PATCH   /product-units/:id                           products.manage                                                            A . . . .
+  DELETE  /product-units/:id                           products.manage                                                            A . . . .
+
+ProductInventoryController   (src/product-inventory/product-inventory.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /product-inventory/inventory/:inventoryId    stock.adjust                                                               A . . . .
+  GET     /product-inventory/inventory/:inventoryId    stock.view                                                                 A C S K V
+  GET     /product-inventory/:id                       stock.view                                                                 A C S K V
+  PATCH   /product-inventory/:id                       stock.adjust                                                               A . . . .
+  DELETE  /product-inventory/:id                       stock.adjust                                                               A . . . .
+
+StockMovementsController   (src/stock/stock-movements.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  GET     /stock-movements                             stock.view                                                                 A C S K V
+  GET     /stock-movements/item-card                   stock.view                                                                 A C S K V
+
+CustomerController   (src/customer/customer.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /customer                                    customers.manage                                                           A C S . .
+  GET     /customer                                    customers.view                                                             A C S . V
+  GET     /customer/:id/statement                      reports.accounts                                                           A C . . .
+  GET     /customer/:id                                customers.view                                                             A C S . V
+  PATCH   /customer/:id                                customers.manage                                                           A C S . .
+  DELETE  /customer/:id                                customers.manage                                                           A C S . .
+
+SupplierController   (src/supplier/supplier.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /supplier                                    suppliers.manage                                                           A C . . .
+  GET     /supplier                                    suppliers.view                                                             A C . . V
+  GET     /supplier/:id/statement                      reports.accounts                                                           A C . . .
+  GET     /supplier/:id                                suppliers.view                                                             A C . . V
+  PATCH   /supplier/:id                                suppliers.manage                                                           A C . . .
+  DELETE  /supplier/:id                                suppliers.manage                                                           A C . . .
+
+EmployeesController   (src/employees/employees.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /employees/branch/:branchId                  employees.manage                                                           A . . . .
+  GET     /employees/branch/:branchId                  any of: employees.view | users.manage                                      A C . . .
+  GET     /employees                                   any of: employees.view | users.manage                                      A C . . .
+  GET     /employees/:id                               any of: employees.view | users.manage                                      A C . . .
+  PATCH   /employees/:id                               employees.manage                                                           A . . . .
+  DELETE  /employees/:id                               employees.manage                                                           A . . . .
+
+UsersController   (src/users/users.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /users                                       users.manage                                                               . . . . .
+  POST    /users/login                                 Public                                                                     A C S K V
+  GET     /users                                       users.manage                                                               . . . . .
+  GET     /users/:id                                   users.manage                                                               . . . . .
+  PATCH   /users/:id                                   users.manage                                                               . . . . .
+  DELETE  /users/:id                                   users.manage                                                               . . . . .
+
+PurchaseQuotationsController   (src/purchase-quotations/purchase-quotations.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /purchase-quotations                         purchase-quotations.create                                                 A . . . .
+  GET     /purchase-quotations                         purchase-quotations.view                                                   A C . . .
+  GET     /purchase-quotations/:id                     purchase-quotations.view                                                   A C . . .
+  POST    /purchase-quotations/:id/convert-to-invoice  purchase-quotations.create + purchase-invoices.create                      A . . . .
+  PATCH   /purchase-quotations/:id/status              purchase-quotations.create                                                 A . . . .
+  PATCH   /purchase-quotations/:id                     purchase-quotations.create                                                 A . . . .
+  DELETE  /purchase-quotations/:id                     purchase-quotations.create                                                 A . . . .
+
+SalesQuotationsController   (src/sales-quotations/sales-quotations.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /sales-quotations                            sales-quotations.create                                                    A . S . .
+  GET     /sales-quotations                            sales-quotations.view                                                      A C S . .
+  GET     /sales-quotations/:id                        sales-quotations.view                                                      A C S . .
+  POST    /sales-quotations/:id/convert-to-invoice     sales-quotations.create + sales-invoices.create                            A . S . .
+  PATCH   /sales-quotations/:id/status                 sales-quotations.create                                                    A . S . .
+  PATCH   /sales-quotations/:id                        sales-quotations.create                                                    A . S . .
+  DELETE  /sales-quotations/:id                        sales-quotations.create                                                    A . S . .
+
+PurchaseInvoicesController   (src/purchase-invoices/purchase-invoices.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /purchase-invoices                           purchase-invoices.create                                                   A . . . .
+  GET     /purchase-invoices                           purchase-invoices.view                                                     A C . . V
+  GET     /purchase-invoices/:id/returnable            any of: purchase-invoices.view | purchase-returns.create                   A C . . V
+  GET     /purchase-invoices/:id                       purchase-invoices.view                                                     A C . . V
+  PATCH   /purchase-invoices/:id                       purchase-invoices.create                                                   A . . . .
+  DELETE  /purchase-invoices/:id                       purchase-invoices.create                                                   A . . . .
+  POST    /purchase-invoices/:id/post                  purchase-invoices.post                                                     A . . . .
+  POST    /purchase-invoices/:id/cancel                purchase-invoices.cancel                                                   A . . . .
+
+SalesInvoicesController   (src/sales-invoices/sales-invoices.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /sales-invoices                              sales-invoices.create                                                      A . S . .
+  GET     /sales-invoices                              sales-invoices.view                                                        A C S . V
+  GET     /sales-invoices/:id/returnable               any of: sales-invoices.view | sales-returns.create                         A C S . V
+  GET     /sales-invoices/:id                          sales-invoices.view                                                        A C S . V
+  PATCH   /sales-invoices/:id                          sales-invoices.create                                                      A . S . .
+  DELETE  /sales-invoices/:id                          sales-invoices.create                                                      A . S . .
+  POST    /sales-invoices/:id/post                     sales-invoices.post                                                        A . S . .
+  POST    /sales-invoices/:id/cancel                   sales-invoices.cancel                                                      A . . . .
+
+PurchaseReturnsController   (src/purchase-returns/purchase-returns.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /purchase-returns                            purchase-returns.create                                                    A . . . .
+  GET     /purchase-returns                            purchase-returns.view                                                      A C . . .
+  GET     /purchase-returns/:id                        purchase-returns.view                                                      A C . . .
+  PATCH   /purchase-returns/:id                        purchase-returns.create                                                    A . . . .
+  DELETE  /purchase-returns/:id                        purchase-returns.create                                                    A . . . .
+  POST    /purchase-returns/:id/post                   purchase-returns.post                                                      A . . . .
+  POST    /purchase-returns/:id/cancel                 purchase-returns.cancel                                                    A . . . .
+
+SalesReturnsController   (src/sales-returns/sales-returns.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /sales-returns                               sales-returns.create                                                       A . . . .
+  GET     /sales-returns                               sales-returns.view                                                         A C . . .
+  GET     /sales-returns/:id                           sales-returns.view                                                         A C . . .
+  PATCH   /sales-returns/:id                           sales-returns.create                                                       A . . . .
+  DELETE  /sales-returns/:id                           sales-returns.create                                                       A . . . .
+  POST    /sales-returns/:id/post                      sales-returns.post                                                         A . . . .
+  POST    /sales-returns/:id/cancel                    sales-returns.cancel                                                       A . . . .
+
+StockTransfersController   (src/stock-transfers/stock-transfers.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /stock-transfers                             stock-transfers.create                                                     A . . K .
+  GET     /stock-transfers                             stock-transfers.view                                                       A C . K .
+  GET     /stock-transfers/:id                         stock-transfers.view                                                       A C . K .
+  PATCH   /stock-transfers/:id                         stock-transfers.create                                                     A . . K .
+  DELETE  /stock-transfers/:id                         stock-transfers.create                                                     A . . K .
+  POST    /stock-transfers/:id/post                    stock-transfers.post                                                       A . . K .
+  POST    /stock-transfers/:id/cancel                  stock-transfers.cancel                                                     A . . . .
+
+JournalEntriesController   (src/journal/journal-entries.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /journal-entries                             journal-entries.create                                                     A C . . .
+  GET     /journal-entries                             journal-entries.view                                                       A C . . .
+  GET     /journal-entries/:id                         journal-entries.view                                                       A C . . .
+  PATCH   /journal-entries/:id                         journal-entries.create                                                     A C . . .
+  DELETE  /journal-entries/:id                         journal-entries.create                                                     A C . . .
+  POST    /journal-entries/:id/post                    journal-entries.post                                                       A C . . .
+  POST    /journal-entries/:id/cancel                  journal-entries.cancel                                                     A C . . .
+
+ReceiptVouchersController   (src/vouchers/receipt-vouchers.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /receipt-vouchers                            receipt-vouchers.create                                                    A C . . .
+  GET     /receipt-vouchers                            receipt-vouchers.view                                                      A C . . .
+  GET     /receipt-vouchers/:id                        receipt-vouchers.view                                                      A C . . .
+  PATCH   /receipt-vouchers/:id                        receipt-vouchers.create                                                    A C . . .
+  DELETE  /receipt-vouchers/:id                        receipt-vouchers.create                                                    A C . . .
+  POST    /receipt-vouchers/:id/post                   receipt-vouchers.post                                                      A C . . .
+  POST    /receipt-vouchers/:id/cancel                 receipt-vouchers.cancel                                                    A C . . .
+
+PaymentVouchersController   (src/vouchers/payment-vouchers.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /payment-vouchers                            payment-vouchers.create                                                    A C . . .
+  GET     /payment-vouchers                            payment-vouchers.view                                                      A C . . .
+  GET     /payment-vouchers/:id                        payment-vouchers.view                                                      A C . . .
+  PATCH   /payment-vouchers/:id                        payment-vouchers.create                                                    A C . . .
+  DELETE  /payment-vouchers/:id                        payment-vouchers.create                                                    A C . . .
+  POST    /payment-vouchers/:id/post                   payment-vouchers.post                                                      A C . . .
+  POST    /payment-vouchers/:id/cancel                 payment-vouchers.cancel                                                    A C . . .
+
+StockCountsController   (src/stock-counts/stock-counts.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /stock-counts                                stock-counts.create                                                        A . . K .
+  GET     /stock-counts                                stock-counts.view                                                          A C . K .
+  GET     /stock-counts/:id                            stock-counts.view                                                          A C . K .
+  PATCH   /stock-counts/:id/lines                      stock-counts.create                                                        A . . K .
+  PATCH   /stock-counts/:id                            stock-counts.create                                                        A . . K .
+  DELETE  /stock-counts/:id                            stock-counts.create                                                        A . . K .
+  POST    /stock-counts/:id/post                       stock-counts.post                                                          A . . K .
+
+AccountsController   (src/accounts/accounts.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /accounts                                    accounts.manage                                                            A C . . .
+  GET     /accounts                                    accounts.view                                                              A C . . .
+  GET     /accounts/cash                               any of: accounts.view | receipt-vouchers.create | payment-vouchers.create  A C . . .
+  GET     /accounts/trial-balance                      reports.accounts                                                           A C . . .
+  GET     /accounts/integrity                          reports.accounts                                                           A C . . .
+  GET     /accounts/:id/ledger                         reports.accounts                                                           A C . . .
+  GET     /accounts/:id                                accounts.view                                                              A C . . .
+  PATCH   /accounts/:id                                accounts.manage                                                            A C . . .
+  DELETE  /accounts/:id                                accounts.manage                                                            A C . . .

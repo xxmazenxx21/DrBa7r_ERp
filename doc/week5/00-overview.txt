@@ -22,21 +22,37 @@ Base URL
 http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
 
 
-Where we are: Task 1 (setup) only
----------------------------------
-Task 1 adds the new TABLES and the permission LIST in code; there is NO new
-API yet, and the system works EXACTLY as before: the old guard
-(@Roles(SUPERADMIN)) still runs and the old column User.role still exists
-(Task 2 replaces both). After Task 1:
+Where we are: Tasks 1 and 2 done
+--------------------------------
+Task 1 (setup) added the new TABLES and the permission LIST in code:
   - 3 new tables: AppRole (the roles), AuditLog (the audit log, empty until
     Task 6), CompanySetting (ONE row, id 'company'; its API comes in Task 7).
-  - User.roleId (optional until Task 2): every existing user got the role row
-    of its old role (see "The default roles" below); the first admin made by
-    the seed gets role SUPERADMIN AND roleId 'role-superadmin'.
+  - User.roleId: every existing user got the role row of its old role (see
+    "The default roles" below); the first admin made by the seed gets roleId
+    'role-superadmin'.
   - Optional ETA columns on Product, ItemUnit, Customer and Branch (they are
     returned as null; the DTOs that accept them come in Task 7).
   - src/utils/permissions/permissions.ts: the 62 permission keys (P), their
     group + Arabic label (PERMISSIONS) and the 6 default roles (DEFAULT_ROLES).
+Task 2 (the new guard) made the roles REAL:
+  - Every request reads the user and its role from the DB (AuthGuard); the
+    token holds { sub, username } only and lasts JWT_EXPIRES_IN (12h);
+    JWT_SECRET is required. A deleted user -> 401 at once.
+  - Every endpoint has exactly one of @Permissions / @PermissionsAny /
+    @AnyUser / @Public (PermissionsGuard; none -> 403 for all but the system
+    administrator). The table of every endpoint, generated from the code:
+    doc/week5/permissions.txt (`node scripts/list-permissions.js` after a
+    build); the unit test src/utils/permissions/route-permissions.spec.ts
+    keeps the rule.
+  - Login (POST /auth/login, POST /users/login) and the new GET /auth/me
+    return the "user" object { id, username, branchId, role: { id, name,
+    isSuperAdmin }, permissions } (doc/week1/auth.txt).
+  - Users: roleId instead of role (doc/week1/users.txt). Migration
+    week5_drop_user_role: roleId NOT NULL, the old column User.role and the
+    enum Role are dropped.
+  - Removed: POST /auth/signup (404) and the print of DATABASE_URL.
+  - Changes for the frontend: doc/FRONTEND_WEEK5_READ_FIRST.txt PART 0
+    entries 0.1 - 0.6 and PART 2.
 
 
 The Week 5 story
@@ -335,5 +351,7 @@ The default roles (DEFAULT_ROLES; the migration INSERTs exactly these)
 The migration gave every existing user the role of its old enum value
 (SUPERADMIN -> role-superadmin, ADMIN -> role-admin, ACCOUNTANT ->
 role-accountant, SALES -> role-sales, USER -> role-viewer). Nobody has
-role-storekeeper yet. Until Task 2 the roles have NO effect: the old guard
-(SUPERADMIN only) still decides.
+role-storekeeper yet. Since Task 2 the roles decide (the old guard
+"SUPERADMIN only" is gone); the migration week5_drop_user_role filled the
+roleId of the users made between Task 1 and Task 2 the same way, then dropped
+the old column.

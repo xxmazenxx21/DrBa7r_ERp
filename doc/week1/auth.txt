@@ -8,15 +8,19 @@ http://localhost:3000   (the backend runs on your machine with Docker, see READM
 Overview
 --------
 The backend is secured globally with JWT. Every endpoint requires a valid
-Bearer token AND the SUPERADMIN role, EXCEPT:
-    POST /auth/signup   (public, TEMPORARY)
+Bearer token, EXCEPT the two public login endpoints:
     POST /auth/login    (public)
     POST /users/login   (public, identical to /auth/login)
+
+POST /auth/signup was REMOVED in Week 5 Task 2 (it answers 404 "Cannot POST
+/auth/signup"). New users are created with POST /users (users.txt), which
+needs the users.manage permission.
 
 First account on a fresh (Docker) database:
     username: admin
     password: admin123
-    role:     SUPERADMIN
+    role:     role-superadmin (مدير النظام, the system administrator: passes
+              every permission)
 
 How to Authenticate
 -------------------
@@ -25,115 +29,25 @@ request:
 
     Authorization: Bearer <access_token>
 
+The token holds only { sub (the user id), username }. On EVERY request the
+server reads the user and its role from the database, so:
+  - a deleted user's token stops working at once (401),
+  - a changed role / changed permissions apply on the next request.
+The token lasts 12 hours by default (JWT_EXPIRES_IN, see README.md); after
+that every request answers 401 and the user logs in again.
+
 
 ---------------------------------------------------------
 AUTH APIs
 ---------------------------------------------------------
 
-1) Signup  ** TEMPORARY - will be removed before production **
-   Method: POST
-   URL: /auth/signup
-   Access: Public (no token needed)
-   Description: Creates a new account. The account is ALWAYS a SUPERADMIN,
-                whatever role you send. The password is stored hashed and is
-                never returned.
-
-   Validation Rules:
-   - username: required, 3-30 characters, only letters (A-Z a-z), digits,
-               dot (.), underscore (_), dash (-). NO spaces. Trimmed. Unique.
-   - password: required string, minimum 6 characters
-   - email: optional, valid email (must be unique)
-   - employeeId: optional string (id of an ACTIVE employee)
-   - branchId: optional string (id of an ACTIVE branch). With an employeeId it
-               is filled from the employee; a different branch -> 400
-               (same branch rule as POST /users, see users.txt)
-   - role: optional, one of SUPERADMIN | ADMIN | ACCOUNTANT | SALES | USER
-           (accepted but IGNORED - the user is always SUPERADMIN)
-
-   Request Example:
-   {
-     "username": "drba7r",
-     "password": "drba7r12345",
-     "email": "drba7r@example.com"
-   }
-
-   Response Example (201 Created):
-   {
-     "message": "User signed up successfully",
-     "data": {
-       "id": "cmwpqmbpt000e2fleknaahyq0",
-       "username": "drba7r",
-       "email": "drba7r@example.com",
-       "role": "SUPERADMIN",
-       "employeeId": null,
-       "branchId": null,
-       "lastLoginDate": null,
-       "createdAt": "2026-11-21T01:36:50.897Z",
-       "updatedAt": "2026-11-21T01:36:50.897Z"
-     }
-   }
-
-   Error Response (409 - username or email already used by an ACTIVE user):
-   {
-     "statusCode": 409,
-     "message": "username already exists",
-     "error": "Conflict",
-     "code": "ALREADY_EXISTS",
-     "field": "username"
-   }
-   (or "email already exists" / "employeeId already exists")
-
-   Error Response (409 - username / email / employeeId belongs to a DELETED user):
-   {
-     "statusCode": 409,
-     "message": "username belongs to a deleted user",
-     "error": "Conflict",
-     "code": "BELONGS_TO_DELETED",
-     "field": "username"
-   }
-
-   Error Response (400 - employeeId / branchId does not exist or is deleted):
-   {
-     "statusCode": 400,
-     "message": "branchId does not exist",
-     "error": "Bad Request",
-     "code": "DOES_NOT_EXIST",
-     "field": "branchId"
-   }
-
-   Error Response (400 - validation / unknown field):
-   {
-     "statusCode": 400,
-     "message": ["Password must be at least 6 characters long"],
-     "error": "Bad Request",
-     "code": "VALIDATION_FAILED",
-     "field": "password"
-   }
-
-   Error Response (400 - bad username, e.g. "ahmed ali"):
-   {
-     "statusCode": 400,
-     "message": ["username must be 3-30 characters: letters, digits, dot, underscore or dash only (no spaces)"],
-     "error": "Bad Request",
-     "code": "VALIDATION_FAILED",
-     "field": "username"
-   }
-
-   Error Response (400 - branchId different from the employee's branch):
-   {
-     "statusCode": 400,
-     "message": "branchId must match the employee's branch",
-     "error": "Bad Request",
-     "code": "BAD_REQUEST",
-     "field": "branchId"
-   }
-
-2) Login
+1) Login
    Method: POST
    URL: /auth/login        (POST /users/login is identical)
    Access: Public (no token needed)
    Description: Checks username/password, updates the user's lastLoginDate,
-                and returns a JWT plus the user's id, username and role.
+                and returns a JWT plus the "user" object: id, username,
+                branchId, the role and the role's permissions.
 
    Validation Rules:
    - username: required string (spaces at the start/end are trimmed; the
@@ -143,8 +57,8 @@ AUTH APIs
 
    Request Example:
    {
-     "username": "admin",
-     "password": "admin123"
+     "username": "karim",
+     "password": "karim123"
    }
 
    Response Example (201 Created):
@@ -153,15 +67,31 @@ AUTH APIs
      "data": {
        "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
        "user": {
-         "id": "92c91eff-edfe-4606-b1a6-d59df502e8a6",
-         "username": "admin",
-         "role": "SUPERADMIN"
+         "id": "cmxayzbj800al2qmna5xduf6k",
+         "username": "karim",
+         "branchId": "cmxayy8nn00012qmny09lrxc0",
+         "role": { "id": "role-sales", "name": "بياع", "isSuperAdmin": false },
+         "permissions": [
+           "customers.manage", "customers.view", "products.view",
+           "sales-invoices.create", "sales-invoices.post", "sales-invoices.view",
+           "sales-quotations.create", "sales-quotations.view", "stock.view"
+         ]
        }
      }
    }
 
-   Use data.user.role to know if the account is SUPERADMIN. Right now only
-   SUPERADMIN can use the rest of the API (every other role gets 403).
+   The "user" object:
+   - id, username
+   - branchId : the user's branch, or null
+   - role     : { id, name, isSuperAdmin } (the 6 default roles and their
+                ids: doc/week5/00-overview.txt "The default roles")
+   - permissions : the role's permission keys, sorted A-Z. The system
+                administrator (isSuperAdmin: true) gets ALL 62 keys, so the
+                frontend needs only ONE rule to show / hide a button:
+                "is the key in user.permissions?". The permission each
+                endpoint needs: doc/week5/permissions.txt.
+                (Hiding a button is only comfort: the server refuses with 403
+                anyway.)
 
    Error Response (401 - wrong username/password, or user is deleted):
    {
@@ -181,23 +111,50 @@ AUTH APIs
      "field": "username"
    }
 
+2) Me (the logged-in user)
+   Method: GET
+   URL: /auth/me
+   Access: any logged-in user
+   Description: The same "user" object as the login answer, for the user of
+                the token (e.g. after a page refresh, to rebuild the menu and
+                the buttons without logging in again). Read from the database,
+                so it shows the CURRENT role and permissions.
+
+   Response Example (200 OK):
+   {
+     "message": "User returned successfully",
+     "data": {
+       "id": "c197ec59-2004-4440-ae21-1b0314c62042",
+       "username": "admin",
+       "branchId": null,
+       "role": { "id": "role-superadmin", "name": "مدير النظام", "isSuperAdmin": true },
+       "permissions": [ "accounts.manage", "accounts.view", "audit.view", ... all 62 ... ]
+     }
+   }
+
+   Error Response (401 - no / invalid / expired token, or the user was deleted):
+   { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
+
 
 ---------------------------------------------------------
-Roles
+Roles and permissions (Week 5)
 ---------------------------------------------------------
-    SUPERADMIN | ADMIN | ACCOUNTANT | SALES | USER
-
-The role is in the login response (data.user.role) and inside the JWT payload
-({ sub, username, role }).
-Current rule: EVERY endpoint (except signup/login) requires SUPERADMIN.
-Per-endpoint roles will be opened up later; the docs will say so.
+A user has ONE role (User.roleId, a row of the roles table); a role is a set
+of the 62 fixed permission keys (doc/week5/00-overview.txt). There are no
+per-user exceptions. Every endpoint needs exactly one of:
+  - a permission (or all of several, or one of several),
+  - any logged-in user (the dropdowns: branches, warehouses, categories,
+    units, currencies; and GET /auth/me),
+  - nothing (the two login endpoints).
+The full table, written from the code: doc/week5/permissions.txt.
+The system administrator (role-superadmin) passes every permission.
 
 
 ---------------------------------------------------------
 Frontend Integration Guide
 ---------------------------------------------------------
 
-1. Missing / invalid token (401)
+1. Missing / invalid / expired token, or a deleted user (401)
    {
      "statusCode": 401,
      "message": "Unauthorized",
@@ -205,20 +162,22 @@ Frontend Integration Guide
      "code": "UNAUTHORIZED",
      "field": null
    }
-   Action: intercept 401 in your Axios/Fetch client, clear the session,
-   and redirect to the Login screen.
+   Action: intercept 401 in your Axios/Fetch client (on ANY request), clear
+   the token and redirect to the Login screen.
+   Suggested message: "انتهت الجلسة، من فضلك سجّل الدخول مرة أخرى"
 
-2. Role not allowed (403)
-   Any logged-in user that is NOT SUPERADMIN gets this on every endpoint:
+2. Permission missing (403)
+   A logged-in user whose role lacks the endpoint's permission:
    {
      "statusCode": 403,
-     "message": "You do not have the required roles to access this resource",
+     "message": "You do not have permission to do this",
      "error": "Forbidden",
      "code": "FORBIDDEN",
      "field": null
    }
-   Action: show a "Permission Denied" toast/alert.
+   Action: show a toast; don't log out.
+   Suggested message: "ليس لديك صلاحية لتنفيذ هذه العملية"
 
 3. Token lifetime
-   Tokens are valid for a very long time (3650 days), so in practice the user
-   stays logged in until they log out (delete the token on the frontend).
+   12 hours by default (JWT_EXPIRES_IN). After it expires every request gets
+   401 -> back to the Login screen (point 1).

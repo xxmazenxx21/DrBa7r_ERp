@@ -10,7 +10,7 @@ Week 3 adds SALES (المبيعات) and STOCK CONTROL between warehouses:
 sales quotations, sales invoices, sales returns, stock transfers and stock
 counts. They mirror the Week 2 purchase documents, but the stock goes the
 other way. Everything in doc/week1/00-overview.txt and doc/week2/00-overview.txt
-still applies (login, SUPERADMIN only, { message, data }, errors with
+still applies (login, a permission per endpoint since Week 5 Task 2, { message, data }, errors with
 "code" + "field", soft delete, pagination, the server computes totals).
 
 Base URL

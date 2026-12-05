@@ -11,9 +11,9 @@ import {
 import { CustomerService } from './customer.service';
 import { CreateCustomerDto } from './dto/create-customer.dto';
 import { UpdateCustomerDto } from './dto/update-customer.dto';
-import { Roles } from '../decorators/roles.decorator';
+import { Permissions } from '../decorators/permissions.decorator';
+import { P } from '../utils/permissions/permissions';
 import { StatementQueryDto } from '../utils/dto/statement-query.dto';
-import { Role } from '../utils/enum/enum';
 import { CurrentUser } from '../decorators/current-user.decorator';
 
 @Controller('customer')
@@ -21,7 +21,7 @@ export class CustomerController {
   constructor(private readonly customerService: CustomerService) {}
 
   @Post()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.CUSTOMERS_MANAGE)
   create(
     @Body() createCustomerDto: CreateCustomerDto,
     @CurrentUser('sub') userId: string,
@@ -30,26 +30,26 @@ export class CustomerController {
   }
 
   @Get()
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.CUSTOMERS_VIEW)
   findAll() {
     return this.customerService.findAll();
   }
 
   // كشف حساب (Week 4 Task 8)
   @Get(':id/statement')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.REPORTS_ACCOUNTS)
   statement(@Param('id') id: string, @Query() query: StatementQueryDto) {
     return this.customerService.statement(id, query);
   }
 
   @Get(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.CUSTOMERS_VIEW)
   findOne(@Param('id') id: string) {
     return this.customerService.findOne(id);
   }
 
   @Patch(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.CUSTOMERS_MANAGE)
   update(
     @Param('id') id: string,
     @Body() updateCustomerDto: UpdateCustomerDto,
@@ -59,7 +59,7 @@ export class CustomerController {
   }
 
   @Delete(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.CUSTOMERS_MANAGE)
   remove(@Param('id') id: string) {
     return this.customerService.remove(id);
   }

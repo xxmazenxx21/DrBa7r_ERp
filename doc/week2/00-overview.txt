@@ -7,7 +7,7 @@ ERP API - Week 2 Overview
 Week 2 adds purchasing: currencies, product units, stock movements, purchase
 quotations, purchase invoices and purchase returns. One .txt file per module
 in this folder. Everything in doc/week1/00-overview.txt still applies
-(login, SUPERADMIN only, { message, data }, soft delete, error shape,
+(login, a permission per endpoint since Week 5 Task 2, { message, data }, soft delete, error shape,
 decimal limits, null clears nullable fields).
 
 Base URL

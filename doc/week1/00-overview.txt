@@ -12,7 +12,7 @@ http://localhost:3000   (the backend runs on your machine with Docker, see READM
 
 Files in this folder (one per module)
 -------------------------------------
-  auth.txt               POST /auth/signup, POST /auth/login  (get your token here)
+  auth.txt               POST /auth/login (get your token here), GET /auth/me
   users.txt              /users  (+ POST /users/login, same as /auth/login)
   branch.txt             /branch
   inventory.txt          /inventory          (warehouses, belong to a branch)
@@ -27,22 +27,28 @@ Files in this folder (one per module)
 
 Authentication & access
 -----------------------
-EVERY endpoint requires a JWT and the SUPERADMIN role, EXCEPT these three
-public endpoints:
-    POST /auth/signup   (TEMPORARY - see auth.txt)
+EVERY endpoint requires a JWT, EXCEPT the two public login endpoints:
     POST /auth/login
     POST /users/login   (same as /auth/login)
+(POST /auth/signup was REMOVED in Week 5 Task 2: it answers 404.)
 
 Send the token on every request:
 
     Authorization: Bearer <access_token>
 
-- No token / invalid token          -> 401
-- Logged in but role is not SUPERADMIN -> 403 (on every endpoint)
+Since Week 5 Task 2 every endpoint needs a PERMISSION of the user's role
+(roles and the 62 permissions: doc/week5/00-overview.txt; the permission of
+every endpoint: doc/week5/permissions.txt). The dropdowns (branches,
+warehouses, categories, units, currencies) are open to any logged-in user.
+The system administrator (role-superadmin, the "admin" user) passes every
+permission.
+
+- No token / invalid or expired token, or a deleted user -> 401
+- Logged in, but the role lacks the endpoint's permission  -> 403
 
 First login on a fresh (Docker) database: username "admin", password "admin123"
-(a SUPERADMIN created automatically when there are no users), or create your
-own SUPERADMIN with POST /auth/signup.
+(the system administrator, created automatically when there are no users).
+More users: POST /users (needs users.manage), see users.txt.
 
 
 Response shape (ALL successful responses)
@@ -54,8 +60,9 @@ Every successful response, in every module, is exactly:
     create / update / get one  -> data = the record (object)
     get all / list             -> data = array (empty [] when there is nothing)
     delete                     -> data = null
-    signup                     -> data = the new user (never the password)
-    login                      -> data = { access_token, user: { id, username, role } }
+    login                      -> data = { access_token, user: { id, username, branchId,
+                                  role: { id, name, isSuperAdmin }, permissions } }
+                                  (see auth.txt; GET /auth/me returns the same "user")
 
 Example:
 {
@@ -131,7 +138,7 @@ Error codes:
                                                        product(s)", malformed JSON, "branchId
                                                        must match the employee's branch")
     UNAUTHORIZED         401     null                  no token, bad token, wrong login
-    FORBIDDEN            403     null                  logged in, but role is not SUPERADMIN
+    FORBIDDEN            403     null                  logged in, but the role lacks the permission
     NOT_FOUND            404     null                  record (or route) not found / deleted
     ALREADY_EXISTS       409     the unique field      value already used by an ACTIVE record
                          (400 for "Product inventory already exists", field "productId")
@@ -175,13 +182,13 @@ CREDIT_LIMIT_EXCEEDED: doc/week4/00-overview.txt.)
 categoryId on a product, productId on stock, branchId / employeeId on a user):
 { "statusCode": 400, "message": "categoryId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "categoryId" }
 
-401 Unauthorized (no token, invalid token):
+401 Unauthorized (no token, invalid or expired token, or the user was deleted):
 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
 
-403 Forbidden (logged in, but the role is not SUPERADMIN):
+403 Forbidden (logged in, but the role lacks the endpoint's permission; Week 5 Task 2):
 {
   "statusCode": 403,
-  "message": "You do not have the required roles to access this resource",
+  "message": "You do not have permission to do this",
   "error": "Forbidden",
   "code": "FORBIDDEN",
   "field": null

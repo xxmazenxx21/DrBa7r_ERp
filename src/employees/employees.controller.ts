@@ -11,8 +11,11 @@ import {
 import { EmployeesService } from './employees.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
-import { Roles } from '../decorators/roles.decorator';
-import { Role } from '../utils/enum/enum';
+import {
+  Permissions,
+  PermissionsAny,
+} from '../decorators/permissions.decorator';
+import { P } from '../utils/permissions/permissions';
 import { BranchFilterDto } from '../utils/dto/branch-filter.dto';
 
 @Controller('employees')
@@ -20,7 +23,7 @@ export class EmployeesController {
   constructor(private readonly employeesService: EmployeesService) {}
 
   @Post('branch/:branchId')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.EMPLOYEES_MANAGE)
   create(
     @Param('branchId') branchId: string,
     @Body() createEmployeeDto: CreateEmployeeDto,
@@ -29,26 +32,26 @@ export class EmployeesController {
   }
 
   @Get('branch/:branchId')
-  @Roles(Role.SUPERADMIN)
+  @PermissionsAny(P.EMPLOYEES_VIEW, P.USERS_MANAGE)
   findAllByBranch(@Param('branchId') branchId: string) {
     return this.employeesService.findAllByBranch(branchId);
   }
 
   // GET /employees  or  GET /employees?branchId=...  (must stay BEFORE @Get(':id'))
   @Get()
-  @Roles(Role.SUPERADMIN)
+  @PermissionsAny(P.EMPLOYEES_VIEW, P.USERS_MANAGE)
   findAll(@Query() query: BranchFilterDto) {
     return this.employeesService.findAll(query.branchId);
   }
 
   @Get(':id')
-  @Roles(Role.SUPERADMIN)
+  @PermissionsAny(P.EMPLOYEES_VIEW, P.USERS_MANAGE)
   findOne(@Param('id') id: string) {
     return this.employeesService.findOne(id);
   }
 
   @Patch(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.EMPLOYEES_MANAGE)
   update(
     @Param('id') id: string,
     @Body() updateEmployeeDto: UpdateEmployeeDto,
@@ -57,7 +60,7 @@ export class EmployeesController {
   }
 
   @Delete(':id')
-  @Roles(Role.SUPERADMIN)
+  @Permissions(P.EMPLOYEES_MANAGE)
   remove(@Param('id') id: string) {
     return this.employeesService.remove(id);
   }
