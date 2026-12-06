@@ -293,10 +293,15 @@ entityCode = the warehouse id / name and branchId = the warehouse's branch.
 
 The Week 5 story (test/fixtures/week5, made by scripts/make-import-fixtures.ts)
 -------------------------------------------------------------------------------
+(requests.http "WEEK 5 - THE BIG TEST"; the whole story: doc/week5/week5flow.txt)
   W5-18 products-bad.xlsx ?dryRun=true -> 200 ok false, total 3, valid 2,
-        one error { row 3, "المجموعة", DOES_NOT_EXIST }; the same file without
-        dryRun -> 400 and no product is created.
+        one error { row 3, "المجموعة", DOES_NOT_EXIST }. (The same file
+        without dryRun would answer 400 VALIDATION_FAILED field file and
+        create no product.)
   W5-19 products.xlsx -> 201 created 3 (معجون نعناع, فرشة أطفال, خيط أسنان).
   W5-20 opening-stock.xlsx to مخزن المعادي -> 201 created 3: 3 OPENING
         movements and 3 entries 1104 / 3102 (1,000 + 480 + 450 = 1,930).
-        The audit log has 2 IMPORT lines.
+        The audit log has 2 IMPORT lines. Afterwards "WEEK 5 - MORE
+        EXAMPLES" part 10 shows the previews of the same files again
+        (ALREADY_EXISTS on the 3 barcodes, "already has stock in this
+        warehouse") and the file errors; nothing is saved there.

@@ -285,6 +285,8 @@ Suggested Arabic messages:
 ---------------------------------------------------------
 Samples
 ---------------------------------------------------------
-requests.http, section "WEEK 5 - SAMPLES (task 3)": the whole story of this
-task (the role "بياع أول", a user on it cancels a test invoice, every refused
-case, change password, the users rules), each request with its expected answer.
+requests.http, section "WEEK 5 - MORE EXAMPLES" parts 1 - 4: the whole story
+of this task (the role "بياع أول", a user on it cancels a test invoice, every
+refused case, change password, the users rules), each request with its
+expected answer. The big test (W5-2 the roles list, W5-3 / W5-4 two users,
+W5-21 change password, W5-22 delete a user): doc/week5/week5flow.txt.

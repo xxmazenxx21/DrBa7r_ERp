@@ -20,7 +20,7 @@ One section per task. Each entry says:
 
 Every Week 5 task updates this file in the same commit.
 
-Last update: Week 5 Task 9 (commit "week5 task 9: import from Excel").
+Last update: Week 5 Task 10 (commit "week5 task 10: docs + week5flow + the big test").
 
 
 =====================================================================
@@ -889,3 +889,90 @@ requests) gives the same status and body as before the task.
     Why           : keep CLAUDE.md in step with the code (project rule).
     Frontend      : no.
 
+
+=====================================================================
+Task 10 - docs + week5flow + the big test
+=====================================================================
+(New in Week 5, so not listed: doc/week5/week5flow.txt, the sections "WEEK 5
+- THE BIG TEST" and "WEEK 5 - MORE EXAMPLES" of requests.http, the Task 10
+updates of doc/week5/*.txt and doc/FRONTEND_WEEK5_READ_FIRST.txt.) No code
+changed: no answer, status or message of any week changed (no PART 0 entry).
+The whole requests.http on an empty database (471 requests from W2-0) gives
+every status written in its titles; the 372 requests that existed before the
+task give the same status as before.
+
+10.1 File / module : requests.http, the sections "WEEK 2 - MORE EXAMPLES",
+                    "WEEK 3 - MORE EXAMPLES", "WEEK 4 - MORE EXAMPLES"
+    Week          : Weeks 2 - 4 (samples)
+    Change        : BEFORE: their comments carried the numbers of a run
+                    right after W4-24 (Maadi 97, SI-2026-000004 ...,
+                    JE-2026-000023 ..., trial balance 12,730.52, cash
+                    8,911.00).
+                    AFTER: they run after W5-24, so the comments carry the
+                    post-Week-5 numbers: Maadi 73 (W3 MORE 61 / 73 / 97
+                    instead of 85 / 97 / 121), SI numbers + 1 (W3 MORE
+                    000005 - 000007, W4 MORE 000008), JE numbers + 4 (W4
+                    MORE 000027 ... 000049), trial balance 15,050.40, cash
+                    9,300.88, 1104 2,966.14, the integrity counts (20 / 21
+                    documents, Maadi 2709.78 vs 2709.77), the item card
+                    counts (11 + 6, 19 movements). The product-unit PATCH
+                    title notes that it replaces the carton barcode of W5-15.
+                    The headers say "after the four big tests". The requests
+                    and their expected statuses did NOT change.
+    Why           : Task 10 ("the older MORE EXAMPLES sections now run after
+                    W5-24: move the numbers in their comments").
+    Frontend      : no.
+
+10.2 File / module : requests.http, the header of "WEEK 2 - THE BIG TEST"
+    Week          : Week 2 (samples)
+    Change        : + "WEEK 5 - THE BIG TEST (W5-0 ... W5-24) comes right
+                    after W4-24; the four MORE EXAMPLES sections run after
+                    W5-24".
+    Why           : the layout of the file.
+    Frontend      : no.
+
+10.3 File / module : requests.http, "WEEK 5 - SAMPLES (task 3)"
+    Week          : Week 5 (Task 3 samples)
+    Change        : merged into "WEEK 5 - MORE EXAMPLES" parts 1 - 4 (same
+                    requests; the comments carry the post-W5 numbers, e.g.
+                    the test invoice is SI-2026-000009); its two final-check
+                    requests became part 11.
+    Why           : Task 10 ("merge the per-task Week 5 samples").
+    Frontend      : no.
+
+10.4 File / module : README.md
+    Week          : all weeks
+    Change        : the frontend reading list + doc/week5/week5flow.txt
+                    (item 2; the older items renumbered 3 - 10); the
+                    requests.http paragraph + "WEEK 5 - THE BIG TEST" (its
+                    final numbers) and "WEEK 5 - MORE EXAMPLES", and the
+                    multipart files of test/fixtures/week5/.
+    Why           : Task 10 ("add week5flow.txt to README").
+    Frontend      : read week5flow.txt.
+
+10.5 File / module : CLAUDE.md
+    Week          : all weeks
+    Change        : Week 5 progress: all 10 tasks done, Task 10 entry, how
+                    to run the four big tests, Next = owner review / merge /
+                    Week 6; Week 2 progress: the requests.http layout with
+                    "WEEK 5 - THE BIG TEST" and "WEEK 5 - MORE EXAMPLES"
+                    (471 requests from W2-0).
+    Why           : keep CLAUDE.md in step (project rule).
+    Frontend      : no.
+
+10.6 File / module : doc/week5/audit.txt, roles.txt, import.txt,
+                    00-overview.txt, doc/FRONTEND_WEEK5_READ_FIRST.txt
+    Week          : Week 5 (listed here only to record what the re-check
+                    found)
+    Change        : lines written before Tasks 6 - 9 that still spoke of
+                    them as future ("CompanySetting comes in Task 7",
+                    "PATCH /settings (Task 7), import (Task 9) written by
+                    those tasks", "the audit screen comes in Task 6", "Don't
+                    SEND them yet ... before Task 7", "later settings and
+                    import") now describe the real behavior; the pointer to
+                    "WEEK 5 - SAMPLES (task 3)" now points to "WEEK 5 - MORE
+                    EXAMPLES"; the file lists include week5flow.txt; audit.txt
+                    has the 69 lines of the four big tests. No API fact was
+                    wrong.
+    Why           : Task 10 ("re-check doc/week5/*.txt ... against the code").
+    Frontend      : no behavior change.

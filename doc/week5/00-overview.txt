@@ -2,9 +2,25 @@ ERP API - Week 5 Overview (Permissions, audit log, settings, import: الصلا�
 =====================================================================================================
 
 >>> Frontend: read doc/FRONTEND_WEEK5_READ_FIRST.txt first (everything new or
->>> changed in Week 5, updated with every task), then this file.
+>>> changed in Week 5, updated with every task), then doc/week5/week5flow.txt
+>>> (the whole week in one self-contained file, from a real run of the big
+>>> test), then this file.
 >>> Every change to an earlier week's module / doc is logged in
 >>> doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt.
+
+The Week 5 files:
+  doc/FRONTEND_WEEK5_READ_FIRST.txt   what changed (PART 0) and the new screens (PARTS 1 - 9)
+  doc/week5/week5flow.txt             the whole flow: a primer on permissions, W5-0 ... W5-24
+                                      with the real answers, state machines, dropdowns, build order
+  doc/week5/00-overview.txt           this file: decisions, rules, modules, the 62 permissions
+  doc/week5/permissions.txt           who may call EVERY endpoint (generated from the code)
+  doc/week5/roles.txt                 the roles screen, GET /permissions, change password
+  doc/week5/audit.txt                 the audit log
+  doc/week5/settings.txt              the company settings
+  doc/week5/import.txt                the import from Excel
+  doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt   every change to Weeks 1 - 4
+  (and the Week 1 / 2 docs the week changed: auth.txt, users.txt, branch.txt,
+  item-unit.txt, customer.txt, products.txt, product-units.txt ...)
 
 Week 5 adds PERMISSIONS (الصلاحيات: roles made of fixed permission keys,
 instead of "SUPERADMIN only"), the BRANCH SCOPE (نطاق الفرع), hiding the COST
@@ -22,8 +38,8 @@ Base URL
 http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
 
 
-Where we are: Tasks 1 - 9 done
-------------------------------
+Where we are: all 10 tasks done
+-------------------------------
 Task 1 (setup) added the new TABLES and the permission LIST in code:
   - 3 new tables: AppRole (the roles), AuditLog (the audit log, written since
     Task 6), CompanySetting (ONE row, id 'company'; its API: Task 7, settings.txt).
@@ -121,6 +137,19 @@ Task 9 (import from Excel):
     SupplierService .createWith, ProductInventoryService.openWith (the old
     create() methods now call them; no answer changed).
   - Changes for the frontend: PART 9 (no PART 0 entry).
+Task 10 (docs + the big test), no code change:
+  - requests.http: "WEEK 5 - THE BIG TEST" (W5-0 ... W5-24) right after
+    W4-24, and "WEEK 5 - MORE EXAMPLES" at the end (the samples of Tasks 3 -
+    9: roles, users rules, change password, branch scope, hidden cost, audit
+    log, settings + ETA fields, barcode + branch delete, import previews;
+    every change undone). The older MORE EXAMPLES sections run after W5-24;
+    only the numbers in their comments moved (Maadi 73, SI / JE numbers).
+  - doc/week5/week5flow.txt: the whole week from a real run on an empty
+    database. The four big tests: W2-16 218 @ 10.6818 · W3-21 Maadi 145 ·
+    W3-22 Nasr City 24 · W4-22 12,730.52 = 12,730.52 · W4-23 Maadi 97 ·
+    W5-8 SI-2026-000004 without the cost keys · W5-12 256.36 / 85.64 ·
+    W5-20 JE-2026-000016 ... 000018 = 1,930 · W5-23 15,050.40 = 15,050.40,
+    Maadi 73 (11 movements) · W5-24 ok true.
 
 
 The Week 5 story
@@ -147,7 +176,8 @@ The most important rule of the week: the admin's role is "مدير النظام"
 big tests (W2-0 ... W4-24) must end with EXACTLY the same numbers after every
 task: Maadi 97, trial balance 12,730.52 = 12,730.52, integrity ok. If one
 number changes, there is a bug; an expected number is never changed to make a
-test pass.
+test pass. Since Task 10 the fourth big test (W5-0 ... W5-24) follows them and
+ends at Maadi 73, trial balance 15,050.40 = 15,050.40, integrity ok.
 
 A small change from "Simple Week 5" (the PDF is the reference): removing
 /auth/signup, the stock.adjust permission on the manual stock edit and

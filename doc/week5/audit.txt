@@ -102,14 +102,20 @@ One line:
                                               LOGIN_FAILED     username exists (wrong password / deleted
                                                                user), null when it doesn't
   PATCH /auth/password                        PASSWORD_CHANGE  null
-  PATCH /settings (Task 7), import (Task 9)   UPDATE / IMPORT  written by those tasks
+  PATCH /settings (Task 7)                    UPDATE           entityType CompanySetting, entityId /
+                                                               entityCode "company"; the changed fields
+                                                               (+ updatedBy); logo -> { "changed": true }
+  POST /import/:type (Task 9, not a dryRun)   IMPORT           { "rows": N }; entityType = the imported kind
+                                                               (Product / Customer / Supplier /
+                                                               ProductInventory: entityId / entityCode =
+                                                               the warehouse id / name)
 
   entityType values: Branch, Inventory, Categories, ItemUnit, Currency,
   Product, ProductUnit, ProductInventory, Customer, Supplier, Employee, User,
   AppRole, Account, PurchaseQuotation, SalesQuotation, PurchaseInvoice,
   SalesInvoice, PurchaseReturn, SalesReturn, StockTransfer, StockCount,
-  JournalEntry (manual entries only), Voucher (receipt and payment).
-  (CompanySetting comes in Task 7.)
+  JournalEntry (manual entries only), Voucher (receipt and payment),
+  CompanySetting (the company settings, Task 7).
 
   entityCode: the document number (SI-2026-000004, RV-2026-000001,
   JE-2026-000010 ...), the master-data code (PRD-..., CUS-..., SUP-...,
@@ -212,3 +218,9 @@ and DELETE (W3-10) and NO POST line; W4-15 (CREDIT_LIMIT_EXCEEDED) leaves
 none either (SI-2026-000003 = CREATE, UPDATE, POST).
 The three big tests (W2-0 ... W4-24, 74 requests) write 55 lines: CREATE 27,
 POST 11, UPDATE 6, STATUS 6, LOGIN 3, DELETE 1, CANCEL 1.
+The four big tests (W2-0 ... W5-24, 103 requests) write 69: the 55 + the 14
+of Week 5 (LOGIN 3: admin, karim, mona; CREATE 3: mona, karim, SI-2026-000004;
+UPDATE 3: the settings, the brush barcode, the carton barcode; IMPORT 2;
+POST 1; PASSWORD_CHANGE 1; DELETE 1: karim). The refused W5-9 / W5-10 /
+W5-11 / W5-13 (403) and W5-16 (409) write nothing. W5-14 reads the 2 lines
+of SI-2026-000004: POST then CREATE, both by karim (doc/week5/week5flow.txt).

@@ -178,17 +178,18 @@ Host: localhost   Port: 5433   User: erp   Password: erp_password   Database: er
 
 > **Frontend, read in this order:**
 > 1. [`doc/FRONTEND_WEEK5_READ_FIRST.txt`](doc/FRONTEND_WEEK5_READ_FIRST.txt): what is new / changed in Week 5 (permissions, audit log, settings, import; updated with every Week 5 task)
-> 2. [`doc/week5/00-overview.txt`](doc/week5/00-overview.txt): the Week 5 plan: decisions, rules, modules by task, the 62 permissions with their Arabic labels and the default roles
+> 2. [`doc/week5/week5flow.txt`](doc/week5/week5flow.txt): the whole Week 5 flow (a primer on permissions, roles, branch scope, hidden cost, the audit log, settings, barcode, import; the big test step by step with the real answers) in one file
+> 3. [`doc/week5/00-overview.txt`](doc/week5/00-overview.txt): the Week 5 plan: decisions, rules, modules by task, the 62 permissions with their Arabic labels and the default roles
 >    ([`doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 5 makes to Week 1–4 modules and docs, task by task)
 >    ([`doc/week5/permissions.txt`](doc/week5/permissions.txt): the permission of EVERY endpoint, generated from the code with `node scripts/list-permissions.js` after `npm run build`)
-> 3. [`doc/FRONTEND_WEEK4_READ_FIRST.txt`](doc/FRONTEND_WEEK4_READ_FIRST.txt): what is new / changed in Week 4 (accounting)
-> 4. [`doc/week4/week4flow.txt`](doc/week4/week4flow.txt): the whole Week 4 flow (an accounting primer, the chart of accounts, journal entries, vouchers, statements, trial balance, credit limit) in one file
-> 5. [`doc/week4/00-overview.txt`](doc/week4/00-overview.txt): the Week 4 story, decisions, rules, modules, the exact lines of every automatic entry and the default chart of accounts
+> 4. [`doc/FRONTEND_WEEK4_READ_FIRST.txt`](doc/FRONTEND_WEEK4_READ_FIRST.txt): what is new / changed in Week 4 (accounting)
+> 5. [`doc/week4/week4flow.txt`](doc/week4/week4flow.txt): the whole Week 4 flow (an accounting primer, the chart of accounts, journal entries, vouchers, statements, trial balance, credit limit) in one file
+> 6. [`doc/week4/00-overview.txt`](doc/week4/00-overview.txt): the Week 4 story, decisions, rules, modules, the exact lines of every automatic entry and the default chart of accounts
 >    ([`doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 4 makes to Week 1–3 modules and docs, task by task)
-> 6. [`doc/FRONTEND_WEEK3_READ_FIRST.txt`](doc/FRONTEND_WEEK3_READ_FIRST.txt): what is new / changed in Week 3
-> 7. [`doc/week3/00-overview.txt`](doc/week3/00-overview.txt): the Week 3 story, decisions, rules and modules
-> 8. [`doc/week3/week3flow.txt`](doc/week3/week3flow.txt): the whole Week 3 flow (sales, returns, transfers, stock counts) in one file
-> 9. [`doc/week2/week2flow.txt`](doc/week2/week2flow.txt): the whole Week 2 flow (purchasing, stock, item card) in one file
+> 7. [`doc/FRONTEND_WEEK3_READ_FIRST.txt`](doc/FRONTEND_WEEK3_READ_FIRST.txt): what is new / changed in Week 3
+> 8. [`doc/week3/00-overview.txt`](doc/week3/00-overview.txt): the Week 3 story, decisions, rules and modules
+> 9. [`doc/week3/week3flow.txt`](doc/week3/week3flow.txt): the whole Week 3 flow (sales, returns, transfers, stock counts) in one file
+> 10. [`doc/week2/week2flow.txt`](doc/week2/week2flow.txt): the whole Week 2 flow (purchasing, stock, item card) in one file
 
 The docs are in [`doc/`](doc/), organized by week, with one `.txt` file per module. Start with
 [`doc/week1/00-overview.txt`](doc/week1/00-overview.txt) (login, general rules, errors, every Week 1 module),
@@ -199,7 +200,7 @@ The docs are in [`doc/`](doc/), organized by week, with one `.txt` file per modu
 
 Every error response has a stable `code` (e.g. `ALREADY_EXISTS`, `NOT_FOUND`) and a `field`. The frontend translates errors with these, not with the English `message`.
 
-`requests.http` has ready-to-run sample requests (VS Code REST Client / JetBrains HTTP client). Its section **"WEEK 2 - THE BIG TEST"** runs the whole purchasing flow in 16 requests on an empty database (step 6 above), from a quotation to the item card (Maadi ends at 218 brushes @ 10.6818). Right after it, **"WEEK 3 - THE BIG TEST"** (W3-0 ... W3-22) continues on the same data with the sales flow, a return, a transfer and a stock count (Maadi ends at 145, Nasr City at 24), and **"WEEK 4 - THE BIG TEST"** (W4-0 ... W4-24) adds the accounting: a capital entry, vouchers, the credit limit, statements and the trial balance (الشفاء 859.52, النيل 0.00, cash 8,911.00, trial balance 12,730.52 = 12,730.52, Maadi 97, integrity ok). Then "WEEK 2 - MORE EXAMPLES", "WEEK 3 - MORE EXAMPLES" and "WEEK 4 - MORE EXAMPLES" show lists, filters, errors and cancels (each undoes what it changes, so the big tests' numbers stay the same).
+`requests.http` has ready-to-run sample requests (VS Code REST Client / JetBrains HTTP client). Its section **"WEEK 2 - THE BIG TEST"** runs the whole purchasing flow in 16 requests on an empty database (step 6 above), from a quotation to the item card (Maadi ends at 218 brushes @ 10.6818). Right after it, **"WEEK 3 - THE BIG TEST"** (W3-0 ... W3-22) continues on the same data with the sales flow, a return, a transfer and a stock count (Maadi ends at 145, Nasr City at 24), and **"WEEK 4 - THE BIG TEST"** (W4-0 ... W4-24) adds the accounting: a capital entry, vouchers, the credit limit, statements and the trial balance (الشفاء 859.52, النيل 0.00, cash 8,911.00, trial balance 12,730.52 = 12,730.52, Maadi 97, integrity ok), and **"WEEK 5 - THE BIG TEST"** (W5-0 ... W5-24) adds the permissions: the company settings, an accountant and a salesman of one branch who doesn't see the cost and is refused where his role stops, the audit log, the barcode scanner and an import from Excel (الشفاء 859.52, cash 9,300.88, trial balance 15,050.40 = 15,050.40, Maadi 73, integrity ok). Then "WEEK 2 - MORE EXAMPLES", "WEEK 3 - MORE EXAMPLES", "WEEK 4 - MORE EXAMPLES" and "WEEK 5 - MORE EXAMPLES" show lists, filters, errors and cancels (each undoes what it changes, so the big tests' numbers stay the same). The import requests upload the files of `test/fixtures/week5/` (multipart).
 
 ---
 

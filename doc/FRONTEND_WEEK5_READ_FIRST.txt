@@ -4,8 +4,14 @@ FRONTEND - READ THIS FIRST (Week 5 backend changes: permissions, audit log, sett
 >>> This file is updated with every Week 5 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 5 Task 9 (import from Excel).
-What changes for you: a NEW screen, the import (download a template, preview
+Last update: Week 5 Task 10 (docs + the big test). Week 5 is complete.
+What changes for you: nothing in the API (no PART 0 entry). NEW:
+doc/week5/week5flow.txt = the whole Week 5 in one self-contained file (a
+primer on permissions, the 25 steps of the big test W5-0 ... W5-24 with the
+real answers, state machines, dropdowns, lists, build order). Read it with
+this file. requests.http has "WEEK 5 - THE BIG TEST" and "WEEK 5 - MORE
+EXAMPLES" (every screen of the week, every error).
+Earlier: Task 9 (import from Excel). What changes for you: a NEW screen, the import (download a template, preview
 with dryRun, import: PART 9). Nothing changes in the screens you already
 built (the services were split internally; every answer is as before), so
 no PART 0 entry.
@@ -62,7 +68,9 @@ hiding buttons): PART 2. The roles screen and change password: PART 3.
 Branch scope (who sees which branch): PART 4. Hidden cost fields: PART 5.
 The audit log screen: PART 6. Company settings: PART 7. The barcode scanner: PART 8. The import from Excel: PART 9.
 The whole Week 5 plan (decisions, rules, modules by task, the 62 permissions,
-the default roles): doc/week5/00-overview.txt.
+the default roles): doc/week5/00-overview.txt. The whole Week 5 flow, step by
+step with the real answers: doc/week5/week5flow.txt. Who may call every
+endpoint: doc/week5/permissions.txt.
 
 
 =====================================================================
@@ -387,7 +395,7 @@ PART 1 - NEW ENUM VALUES AND NEW KEYS (send / receive the TEXT value)
 =====================================================================
 
 AuditAction (NEW enum: the operation of a line of the audit log, سجل العمليات;
-the audit screen comes in Task 6)
+the audit screen: PART 6)
   CREATE           = إنشاء
   UPDATE           = تعديل
   DELETE           = حذف
@@ -400,13 +408,13 @@ the audit screen comes in Task 6)
   IMPORT           = استيراد
 
 CustomerType (NEW enum: the customer's type for the Tax Authority, مصلحة الضرائب;
-sent / edited from Task 7)
+sent / edited since Task 7, PART 0 entry 0.14)
   BUSINESS   = شركة
   PERSON     = فرد
   FOREIGNER  = أجنبي
 
 EtaCodeType (NEW enum: the type of the product's code at the Tax Authority;
-sent / edited from Task 7)
+sent / edited since Task 7, PART 0 entry 0.14)
   GS1  = GS1
   EGS  = EGS
 
@@ -433,13 +441,14 @@ New keys in old responses (additive; null until set; accepted in the DTOs since 
   product's "primaryItemUnit" / its units' "itemUnit" (GET /products/:id,
   product-units, product-inventory). The documents' small { id, code, name }
   objects don't change.
-  Don't SEND them yet: the request DTOs
-  don't accept them before Task 7 (400 "property X should not exist").
+  Since Task 7 the request DTOs accept them (optional, null clears: PART 0
+  entry 0.14); before Task 7 sending one gave 400 "property X should not exist".
   Labels: etaBranchCode = كود الفرع عند المصلحة, etaUnitCode = كود الوحدة عند
   المصلحة, etaItemCode = كود الصنف عند المصلحة, etaCodeType = نوع كود الصنف,
   customerType = نوع العميل, nationalId = الرقم القومي, governorate =
   المحافظة, city = المدينة, street = الشارع, buildingNumber = رقم المبنى.
-  The user objects (GET /users ...) do NOT change in Task 1.
+  The user objects (GET /users ...) did not change in Task 1 (Task 2 changed
+  "role" to "roleId" + a role object: PART 0 entry 0.3).
 
 
 =====================================================================
@@ -628,7 +637,7 @@ PART 6 - THE AUDIT LOG SCREEN (سجل العمليات) (Task 6)
 (Full API: doc/week5/audit.txt.)
 
 What it is: every write in the system (create, edit, delete, post, cancel,
-status change, login, failed login, password change, later settings and
+status change, login, failed login, password change, the settings and the
 import) leaves ONE line: who, what, on which record, when, what changed. The
 server writes it; you only READ it. Lines are never edited or deleted.
 
