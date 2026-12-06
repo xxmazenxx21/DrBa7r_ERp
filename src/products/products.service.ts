@@ -83,6 +83,8 @@ export class ProductsService {
           bulkWholesalePrice: dto.bulkWholesalePrice,
           reorderLimit: dto.reorderLimit,
           hasExpiryDate: dto.hasExpiryDate,
+          etaCodeType: dto.etaCodeType,
+          etaItemCode: dto.etaItemCode,
         },
       });
       await this.audit.log(tx, {
@@ -184,6 +186,8 @@ export class ProductsService {
           bulkWholesalePrice: dto.bulkWholesalePrice,
           reorderLimit: dto.reorderLimit,
           hasExpiryDate: dto.hasExpiryDate,
+          etaCodeType: dto.etaCodeType,
+          etaItemCode: dto.etaItemCode,
         },
       });
       await this.audit.log(tx, {

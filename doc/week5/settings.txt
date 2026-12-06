@@ -1,0 +1,130 @@
+Company Settings API Documentation (إعدادات الشركة) - Week 5 Task 7
+=================================================================
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+What this is
+------------
+ONE row for the whole company (id "company", inserted by the migration
+week5_setup): the name, logo, address, phone, tax number ... printed on the
+invoices, the suggested tax percent and the ETA activity code. There is no
+POST and no DELETE: the row always exists, it is only read and changed
+(Week 5 decision 13).
+
+defaultTaxPercent is ONLY a suggestion for the frontend (the tax box of a new
+invoice / quotation). No document reads it on the server: an invoice sent
+without taxPercent still has tax 0 (checked: defaultTaxPercent 14, a new
+sales invoice without taxPercent -> taxPercent "0", taxValue "0").
+
+Authentication & access
+-----------------------
+  GET /settings   : any logged-in user (@AnyUser, decision 7: the print header)
+  PATCH /settings : settings.manage (default roles: مدير النظام only)
+  - no / invalid / expired token, or a deleted user -> 401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
+  - PATCH without settings.manage -> 403 { "statusCode": 403, "message": "You do not have permission to do this", "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+
+Response shape: every success is { "message": "...", "data": ... }
+Every error has { statusCode, message, error, code, field } (doc/week1/00-overview.txt)
+
+Settings object (what "data" contains)
+--------------------------------------
+{
+  "id": "company",
+  "companyName": "البحر للتجارة",            اسم الشركة ("" until it is set)
+  "companyNameEn": null,                     الاسم بالإنجليزي
+  "logo": null,                              الشعار: "data:image/png;base64,..." or null
+  "phone": null,                             التليفون
+  "email": null,                             الإيميل
+  "address": null,                           العنوان
+  "taxNumber": "123-456-789",                الرقم الضريبي
+  "commercialRecord": null,                  السجل التجاري
+  "defaultTaxPercent": "14",                 الضريبة الافتراضية % (a Decimal string; default "0")
+  "invoiceFooter": "البضاعة المباعة لا ترد بعد 14 يوم",   تذييل الفاتورة
+  "etaActivityCode": null,                   كود النشاط عند المصلحة
+  "updatedAt": "2026-12-06T03:45:26.710Z",
+  "updatedBy": "e37673da-d149-4855-8aad-cead98d96e78"     the id of the last user who saved (null before)
+}
+
+---------------------------------------------------------
+SETTINGS APIs
+---------------------------------------------------------
+
+1) Get the settings
+   Method: GET
+   URL: /settings
+
+   Response Example (200):
+   {
+     "message": "Company settings returned successfully",
+     "data": { ...settings object }
+   }
+
+2) Change the settings
+   Method: PATCH
+   URL: /settings
+   Description: Partial update: send only the fields that change. null
+                CLEARS an optional field; null on companyName or
+                defaultTaxPercent -> 400 (their columns can't be empty).
+                Unknown fields -> 400 "property X should not exist".
+
+   Validation Rules:
+   - companyName: string, trimmed, 1-150 characters
+   - companyNameEn: string ≤ 150 (null clears)
+   - address: string ≤ 250 (null clears)
+   - invoiceFooter: string ≤ 500 (null clears)
+   - taxNumber, phone, commercialRecord: string ≤ 50 each (null clears)
+   - etaActivityCode: string ≤ 20 (null clears)
+   - email: an email address (null clears)
+   - defaultTaxPercent: number 0-100, at most 2 decimal places
+   - logo: a data URL "data:image/png;base64,<base64>" or
+     "data:image/jpeg;base64,<base64>"; the decoded picture at most 500KB
+     (512,000 bytes); null removes it. Anything else (another type, an
+     https:// link, bad base64, a bigger picture) ->
+     400 BAD_REQUEST field "logo" (below).
+   - The whole JSON body may be up to 1mb (the server's limit, main.ts);
+     bigger -> 413 (below).
+
+   Request Example (W5-1 of the Week 5 story):
+   {
+     "companyName": "البحر للتجارة",
+     "taxNumber": "123-456-789",
+     "defaultTaxPercent": 14,
+     "invoiceFooter": "البضاعة المباعة لا ترد بعد 14 يوم"
+   }
+
+   Response Example (200):
+   {
+     "message": "Company settings updated successfully",
+     "data": { ...settings object, "updatedBy": "<your user id>" }
+   }
+
+   Audit: ONE line UPDATE, entityType "CompanySetting", entityId / entityCode
+   "company", changes = the changed fields, e.g. for the example above:
+     { "companyName": { "from": "", "to": "البحر للتجارة" },
+       "taxNumber": { "from": null, "to": "123-456-789" },
+       "defaultTaxPercent": { "from": "0", "to": "14" },
+       "invoiceFooter": { "from": null, "to": "البضاعة المباعة لا ترد بعد 14 يوم" },
+       "updatedBy": { "from": null, "to": "<user id>" } }
+   A changed logo is written as "logo": { "changed": true } (never the
+   picture itself). See doc/week5/audit.txt.
+
+   Error Responses:
+   - 400 logo:
+     { "statusCode": 400, "message": "logo must be a PNG or JPEG data URL up to 500KB",
+       "error": "Bad Request", "code": "BAD_REQUEST", "field": "logo" }
+   - 400 validation, e.g.
+     { "statusCode": 400, "message": ["defaultTaxPercent must not be greater than 100"],
+       "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "defaultTaxPercent" }
+     { "statusCode": 400, "message": ["defaultTaxPercent must have at most 2 decimal places"], ... "field": "defaultTaxPercent" }
+     { "statusCode": 400, "message": ["email must be an email"], ... "field": "email" }
+     companyName null / "" -> ["companyName must be shorter than or equal to 150 characters",
+       "companyName should not be empty", "companyName must be a string"] (null)
+       or ["companyName should not be empty"] ("")
+   - 413 body over 1mb:
+     { "statusCode": 413, "message": "request entity too large",
+       "error": "Payload Too Large", "code": "BAD_REQUEST", "field": null }
+   - 403 without settings.manage (above).
+
+No POST / DELETE: POST /settings and DELETE /settings -> 404.

@@ -25,6 +25,7 @@ export class ItemUnitService {
       const created = await tx.itemUnit.create({
         data: {
           name: createItemUnitDto.name,
+          etaUnitCode: createItemUnitDto.etaUnitCode,
           code: await generateUniqueCode(tx.itemUnit, 'unit'),
         },
       });
@@ -68,7 +69,10 @@ export class ItemUnitService {
     const item = await this.prisma.$transaction(async (tx) => {
       const after = await tx.itemUnit.update({
         where: { id },
-        data: { name: updateItemUnitDto.name },
+        data: {
+          name: updateItemUnitDto.name,
+          etaUnitCode: updateItemUnitDto.etaUnitCode,
+        },
       });
       await this.audit.log(tx, {
         user,

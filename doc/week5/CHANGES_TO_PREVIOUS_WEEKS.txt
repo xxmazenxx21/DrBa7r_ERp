@@ -20,7 +20,7 @@ One section per task. Each entry says:
 
 Every Week 5 task updates this file in the same commit.
 
-Last update: Week 5 Task 6 (commit "week5 task 6: audit log").
+Last update: Week 5 Task 7 (commit "week5 task 7: company settings + ETA fields").
 
 
 =====================================================================
@@ -694,6 +694,70 @@ body as before the task, the three big tests the same numbers.
     Change        : + the AuditService rule in Conventions (like the Stock
                     and Journal rules), the audit module in Architecture, the
                     spec in the npm test list; Week 5 progress: Task 6 done.
+    Why           : keep CLAUDE.md in step with the code (project rule).
+    Frontend      : no.
+
+
+=====================================================================
+Task 7 - company settings + ETA fields
+=====================================================================
+(New in Week 5, so not listed: src/settings (GET / PATCH /settings, the logo
+check + logo.spec.ts), doc/week5/settings.txt, FRONTEND PART 7.) The whole
+requests.http from W2-0 (372 requests) gives the same status and body as
+before the task (the ETA keys were already returned as null since Task 1).
+
+7.1 File / module : src/branch/dto/create-branch.dto.ts, branch.service.ts,
+                    src/item-unit/dto/create-item-unit.dto.ts, item-unit.service.ts,
+                    src/customer/dto/create-customer.dto.ts, customer.service.ts,
+                    src/products/dto/create-product.dto.ts, products.service.ts
+                    (the Update DTOs inherit them through PartialType)
+    Week          : Week 1
+    Change        : BEFORE: the ETA columns of Task 1 could not be sent
+                    (400 "property X should not exist").
+                    AFTER: optional, null clears, copied field by field into
+                    data on create and update: branch etaBranchCode (≤ 20) +
+                    governorate / city / street / buildingNumber (≤ 100);
+                    item unit etaUnitCode (≤ 10); customer customerType
+                    (enum), nationalId (14 digits, "nationalId must be 14
+                    digits"), the same 4 address fields; product etaCodeType
+                    (GS1 / EGS), etaItemCode (≤ 100). No business rule.
+    Why           : Week 5 Task 7, decision 14.
+    Frontend      : yes, see PART 0 entry 0.14.
+
+7.2 File / module : src/main.ts, src/filters/http-exception.filter.ts
+    Week          : Week 1 (the app)
+    Change        : BEFORE: JSON bodies up to Express' default 100kb; a
+                    bigger one -> 500 INTERNAL_ERROR (body-parser's error is
+                    not an HttpException).
+                    AFTER: app.useBodyParser('json', { limit: '1mb' }); the
+                    catch-all filter maps an Express middleware error with
+                    a 4xx status + expose (http-errors) to that status with
+                    code BAD_REQUEST: a body over 1mb -> 413 "request entity
+                    too large". Other errors: unchanged (malformed JSON was
+                    and stays 400 BAD_REQUEST).
+    Why           : the logo of PATCH /settings is a data URL up to 500KB.
+    Frontend      : yes, see PART 0 entry 0.15.
+
+7.3 File / module : doc/week1/branch.txt, item-unit.txt, customer.txt, products.txt
+    Week          : Week 1 (docs)
+    Change        : + the ETA keys in the object, their validation rules and
+                    the null-clears note of PATCH.
+    Why           : docs describe the real behavior.
+    Frontend      : read them (same content as PART 0 entry 0.14).
+
+7.4 File / module : scripts/list-permissions.js, doc/week5/permissions.txt
+    Week          : Week 5 Task 2 (the table)
+    Change        : + the settings controller; 167 endpoints (+ GET /settings
+                    @AnyUser, PATCH /settings settings.manage).
+    Why           : the table lists every endpoint.
+    Frontend      : read the new rows.
+
+7.5 File / module : CLAUDE.md
+    Week          : all weeks
+    Change        : the settings module, the ETA fields of branch / item-unit
+                    / customer / products, the 1mb body limit + the 413
+                    mapping, logo.spec.ts in the npm test list; Week 5
+                    progress: Task 7 done.
     Why           : keep CLAUDE.md in step with the code (project rule).
     Frontend      : no.
 

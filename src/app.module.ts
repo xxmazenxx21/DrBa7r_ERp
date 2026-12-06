@@ -31,6 +31,7 @@ import { JournalModule } from './journal/journal.module';
 import { VouchersModule } from './vouchers/vouchers.module';
 import { RolesModule } from './roles/roles.module';
 import { AuditModule } from './audit/audit.module';
+import { SettingsModule } from './settings/settings.module';
 import { JwtModule, type JwtSignOptions } from '@nestjs/jwt';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthGuard } from './guards/auth.guard';
@@ -102,6 +103,7 @@ function jwtExpiresIn(configService: ConfigService) {
     VouchersModule,
     RolesModule,
     AuditModule,
+    SettingsModule,
   ],
   controllers: [AppController],
   providers: [

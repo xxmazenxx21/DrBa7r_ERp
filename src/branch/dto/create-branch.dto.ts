@@ -1,4 +1,10 @@
-import { IsNotEmpty, IsOptional, IsString, MinLength } from 'class-validator';
+import {
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MinLength,
+  MaxLength,
+} from 'class-validator';
 
 export class CreateBranchDto {
   @IsString()
@@ -16,4 +22,31 @@ export class CreateBranchDto {
   @IsOptional()
   @IsString()
   address?: string;
+
+  // ETA (Week 5 Task 7): كود الفرع عند المصلحة. Optional, null clears.
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  etaBranchCode?: string | null;
+
+  // ETA address (Week 5 Task 7, all optional, null clears; no business rule)
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  governorate?: string | null; // المحافظة
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  city?: string | null; // المدينة
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  street?: string | null; // الشارع
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  buildingNumber?: string | null; // رقم المبنى
 }

@@ -25,6 +25,11 @@ export class BranchService {
         data: {
           name: createBranchDto.name,
           address: createBranchDto.address,
+          etaBranchCode: createBranchDto.etaBranchCode,
+          governorate: createBranchDto.governorate,
+          city: createBranchDto.city,
+          street: createBranchDto.street,
+          buildingNumber: createBranchDto.buildingNumber,
           code: await generateUniqueCode(tx.branch, 'branch'),
         },
       });
@@ -64,6 +69,11 @@ export class BranchService {
     const data = {
       name: updateBranchDto.name,
       address: updateBranchDto.address,
+      etaBranchCode: updateBranchDto.etaBranchCode,
+      governorate: updateBranchDto.governorate,
+      city: updateBranchDto.city,
+      street: updateBranchDto.street,
+      buildingNumber: updateBranchDto.buildingNumber,
       cashAccountId, // undefined = unchanged, null = back to acc-1101
     };
     const write = async (tx: Prisma.TransactionClient) => {

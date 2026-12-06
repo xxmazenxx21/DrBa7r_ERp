@@ -19,6 +19,8 @@ import { ErrorBody, ErrorCode, errorBody } from '../utils/errors/error-codes';
  *     400 + message array -> VALIDATION_FAILED, other 4xx -> BAD_REQUEST,
  *     401 -> UNAUTHORIZED, 403 -> FORBIDDEN, 404 -> NOT_FOUND,
  *     409 -> ALREADY_EXISTS, 5xx / unknown errors -> INTERNAL_ERROR.
+ * - An Express middleware error with a 4xx `status` and `expose` (http-errors,
+ *   e.g. body-parser's 413 for a body over 1mb) -> that status, BAD_REQUEST.
  * Prisma errors are handled by PrismaExceptionFilter (registered after this one).
  */
 @Catch()
@@ -32,6 +34,29 @@ export class HttpExceptionFilter implements ExceptionFilter {
   }
 
   private toBody(exception: unknown): ErrorBody {
+    // An Express middleware error with a client status (body-parser: a JSON
+    // body over the 1mb limit -> 413 "request entity too large", Week 5 Task 7).
+    const clientError = exception as {
+      status?: unknown;
+      expose?: unknown;
+      message?: unknown;
+    };
+    if (
+      !(exception instanceof HttpException) &&
+      clientError?.expose === true &&
+      typeof clientError.status === 'number' &&
+      clientError.status >= 400 &&
+      clientError.status < 500
+    ) {
+      const status = clientError.status;
+      return errorBody(
+        status,
+        typeof clientError.message === 'string'
+          ? clientError.message
+          : (STATUS_CODES[status] ?? 'Error'),
+        ErrorCode.BAD_REQUEST,
+      );
+    }
     if (!(exception instanceof HttpException)) {
       this.logger.error(exception);
       return errorBody(500, 'Internal server error', ErrorCode.INTERNAL_ERROR);

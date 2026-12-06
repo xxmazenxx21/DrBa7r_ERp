@@ -22,16 +22,16 @@ Base URL
 http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
 
 
-Where we are: Tasks 1, 2, 3, 4, 5 and 6 done
---------------------------------------------
+Where we are: Tasks 1 - 7 done
+------------------------------
 Task 1 (setup) added the new TABLES and the permission LIST in code:
-  - 3 new tables: AppRole (the roles), AuditLog (the audit log, empty until
-    Task 6), CompanySetting (ONE row, id 'company'; its API comes in Task 7).
+  - 3 new tables: AppRole (the roles), AuditLog (the audit log, written since
+    Task 6), CompanySetting (ONE row, id 'company'; its API: Task 7, settings.txt).
   - User.roleId: every existing user got the role row of its old role (see
     "The default roles" below); the first admin made by the seed gets roleId
     'role-superadmin'.
   - Optional ETA columns on Product, ItemUnit, Customer and Branch (they are
-    returned as null; the DTOs that accept them come in Task 7).
+    returned as null; the DTOs accept them since Task 7).
   - src/utils/permissions/permissions.ts: the 62 permission keys (P), their
     group + Arabic label (PERMISSIONS) and the 6 default roles (DEFAULT_ROLES).
 Task 2 (the new guard) made the roles REAL:
@@ -91,6 +91,15 @@ Task 6 (audit log) writes ONE line per write operation:
     CANCEL / STATUS), + LOGIN / LOGIN_FAILED / PASSWORD_CHANGE. See "Audit
     log" below. No old answer changed.
   - Changes for the frontend: PART 6 (no PART 0 entry).
+Task 7 (company settings + ETA fields):
+  - New module src/settings: GET /settings (any logged-in user) and PATCH
+    /settings (settings.manage) on the ONE row 'company'; the logo is a PNG /
+    JPEG data URL up to 500KB; defaultTaxPercent is only stored (a suggestion
+    for the frontend); one audit UPDATE per save (doc/week5/settings.txt).
+  - The optional ETA fields are now accepted by POST / PATCH of branch,
+    item-unit, customer and products (null clears, no business rule).
+  - JSON bodies up to 1mb; bigger -> 413 (was 500 above 100kb).
+  - Changes for the frontend: PART 0 entries 0.14 / 0.15 and PART 7.
 
 
 The Week 5 story
@@ -249,7 +258,7 @@ CompanySetting (prisma/models/companySetting.prisma) - إعدادات الشرك
   invoiceFooter?, etaActivityCode?, updatedAt, updatedBy?. The migration
   inserts the row; it is never added or deleted (its API: Task 7).
 
-The ETA columns (all optional / nullable; their DTOs come in Task 7)
+The ETA columns (all optional / nullable; accepted by the DTOs since Task 7, null clears)
   Product    etaCodeType EtaCodeType? (نوع كود الصنف), etaItemCode String? max 100 (كود الصنف عند المصلحة)
   ItemUnit   etaUnitCode String? max 10 (كود الوحدة عند المصلحة)
   Customer   customerType CustomerType? (نوع العميل), nationalId String? max 14 (الرقم القومي),

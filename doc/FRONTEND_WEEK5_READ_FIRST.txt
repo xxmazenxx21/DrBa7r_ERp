@@ -4,8 +4,12 @@ FRONTEND - READ THIS FIRST (Week 5 backend changes: permissions, audit log, sett
 >>> This file is updated with every Week 5 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 5 Task 6 (audit log / سجل العمليات).
-What changes for you: a NEW screen, the audit log (GET /audit-logs, needs
+Last update: Week 5 Task 7 (company settings + ETA fields).
+What changes for you: a NEW screen, the company settings (GET /settings for
+everyone, PATCH /settings with settings.manage: PART 7), the optional ETA
+fields on 4 old screens (branch, unit, customer, product: PART 0 entry 0.14)
+and a JSON body over 1mb now answers 413 instead of 500 (PART 0 entry 0.15).
+Earlier: Task 6 (audit log). What changes for you: a NEW screen, the audit log (GET /audit-logs, needs
 audit.view: PART 6), and a "السجل" button on every document screen. Nothing
 changes in the screens you already built: every answer and every error is
 exactly as before (the server writes the lines by itself), so no PART 0
@@ -48,7 +52,7 @@ Changes to screens you already built (Week 1 / 2 / 3 / 4): PART 0 - check it
 first. New enum values and new keys: PART 1. Who may call what (permissions,
 hiding buttons): PART 2. The roles screen and change password: PART 3.
 Branch scope (who sees which branch): PART 4. Hidden cost fields: PART 5.
-The audit log screen: PART 6.
+The audit log screen: PART 6. Company settings: PART 7.
 The whole Week 5 plan (decisions, rules, modules by task, the 62 permissions,
 the default roles): doc/week5/00-overview.txt.
 
@@ -292,6 +296,51 @@ onwards.
             id -> "مدير النظام بس اللي يقدر يعدّل أو يحذف مستخدم مدير نظام".
 
 
+0.14 Branch / unit / customer / product screens - new OPTIONAL ETA fields (Task 7)
+    Requests: POST and PATCH of /branch, /item-unit, /customer, /products
+    BEFORE: these keys were already in every answer (null, since Task 1),
+            but sending one -> 400 "property etaCodeType should not exist".
+    AFTER:  they are accepted (all optional; null clears; leave them out and
+            nothing changes):
+              branch   : etaBranchCode (max 20), governorate, city, street,
+                         buildingNumber (max 100 each)
+              unit     : etaUnitCode (max 10)
+              customer : customerType ("BUSINESS" / "PERSON" / "FOREIGNER"),
+                         nationalId (exactly 14 digits), governorate, city,
+                         street, buildingNumber (max 100 each)
+              product  : etaCodeType ("GS1" / "EGS"), etaItemCode (max 100)
+            Errors (400 VALIDATION_FAILED, field = the key):
+              { "statusCode": 400, "message": ["nationalId must be 14 digits"],
+                "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "nationalId" }
+              "etaCodeType must be one of the following values: GS1, EGS"
+              "customerType must be one of the following values: BUSINESS, PERSON, FOREIGNER"
+              "etaUnitCode must be shorter than or equal to 10 characters"
+            They are only stored (nothing is sent to the Tax Authority, no
+            rule ties them together). Requests without them: as before.
+    You must: add the fields to the 4 forms, e.g. in a collapsed section
+            "بيانات الفاتورة الإلكترونية" (all optional). Dropdowns:
+            customerType BUSINESS شركة / PERSON فرد / FOREIGNER أجنبي;
+            etaCodeType GS1 / EGS.
+    Labels: etaBranchCode كود الفرع عند المصلحة · etaUnitCode كود الوحدة عند
+            المصلحة · etaCodeType نوع كود الصنف · etaItemCode كود الصنف عند
+            المصلحة · customerType نوع العميل · nationalId الرقم القومي ·
+            governorate المحافظة · city المدينة · street الشارع ·
+            buildingNumber رقم المبنى.
+    Suggested messages: nationalId -> "الرقم القومي لازم يكون 14 رقم";
+            etaCodeType / customerType -> "اختار قيمة من القائمة";
+            too long -> "النص أطول من المسموح".
+
+0.15 Every screen - a JSON body over 1mb (Task 7)
+    BEFORE: a JSON body bigger than 100kb -> 500 { "code": "INTERNAL_ERROR" }.
+    AFTER:  bodies up to 1mb are accepted (the company logo of PATCH
+            /settings can be 500KB); a bigger one ->
+            413 { "statusCode": 413, "message": "request entity too large",
+                  "error": "Payload Too Large", "code": "BAD_REQUEST", "field": null }
+    You must: nothing for normal forms. Show the message below if you ever
+            get 413.
+    Suggested message: "البيانات المبعوتة كبيرة جدًا".
+
+
 =====================================================================
 PART 1 - NEW ENUM VALUES AND NEW KEYS (send / receive the TEXT value)
 =====================================================================
@@ -331,7 +380,7 @@ GET /roles and the owner can add more roles: PART 3)
 The 62 permission keys with their group and Arabic label:
 doc/week5/00-overview.txt "The 62 permissions".
 
-New keys in old responses (additive; all null until Task 7 opens them in the DTOs)
+New keys in old responses (additive; null until set; accepted in the DTOs since Task 7, PART 0 entry 0.14)
   Every branch object (GET /branch, GET /branch/:id, POST / PATCH responses):
     etaBranchCode, governorate, city, street, buildingNumber
   Every unit object (GET /item-unit ...):            etaUnitCode
@@ -601,3 +650,55 @@ Not branch-scoped: the screen shows every branch.
    StockCount جرد · JournalEntry قيد يومية · Voucher سند · CompanySetting
    إعدادات الشركة
    A LOGIN_FAILED line with userId null = "اسم مستخدم غير موجود: <username>".
+
+
+=====================================================================
+PART 7 - COMPANY SETTINGS (إعدادات الشركة) (Task 7)
+=====================================================================
+(Full API: doc/week5/settings.txt. The ETA fields of the old screens: PART 0
+entry 0.14.)
+
+ONE settings row for the whole company. No create, no delete.
+
+1) Reading it: GET /settings - ANY logged-in user (no permission). Use it
+   for the print header of invoices / vouchers (companyName, logo, address,
+   phone, taxNumber, commercialRecord, invoiceFooter) and to suggest the tax:
+   data = { id: "company", companyName, companyNameEn, logo, phone, email,
+   address, taxNumber, commercialRecord, defaultTaxPercent ("14" - a
+   string), invoiceFooter, etaActivityCode, updatedAt, updatedBy }.
+   Load it once after login and after saving the settings screen.
+
+2) The settings screen: PATCH /settings - needs "settings.manage" (default:
+   مدير النظام only; others get 403: hide the menu item). Send ONLY the
+   fields that change. null clears a text field; companyName and
+   defaultTaxPercent can't be null (400).
+     companyName       اسم الشركة                 text 1-150 (trimmed)
+     companyNameEn     الاسم بالإنجليزي            text ≤ 150
+     address           العنوان                    text ≤ 250
+     phone             التليفون                   text ≤ 50
+     email             الإيميل                    an email
+     taxNumber         الرقم الضريبي               text ≤ 50
+     commercialRecord  السجل التجاري               text ≤ 50
+     etaActivityCode   كود النشاط (المصلحة)        text ≤ 20
+     invoiceFooter     تذييل الفاتورة              text ≤ 500
+     defaultTaxPercent الضريبة الافتراضية %        0-100, 2 decimals
+     logo              الشعار                     a data URL (below)
+   Answer 200 { message: "Company settings updated successfully", data:
+   the row }.
+
+3) The logo: read the chosen file in the browser (FileReader.readAsDataURL)
+   and send the result as "logo": "data:image/png;base64,..." or
+   "data:image/jpeg;base64,...". PNG / JPEG only, at most 500KB (the
+   picture itself). Else 400 { "message": "logo must be a PNG or JPEG data
+   URL up to 500KB", "code": "BAD_REQUEST", "field": "logo" }. Check the
+   size before sending (file.size <= 512000). "logo": null removes it.
+   Show it with <img src={settings.logo}>.
+   Suggested message: "اللوجو لازم يكون صورة PNG أو JPEG حجمها أقل من 500 كيلوبايت".
+
+4) defaultTaxPercent is ONLY a suggestion: put it in the tax box of a NEW
+   invoice / quotation form; the user may change it. The server never uses
+   it: an invoice sent without taxPercent still has tax 0.
+
+5) Every save writes one audit line (UPDATE CompanySetting, the changed
+   fields; a changed logo appears as { changed: true }, PART 6).
+

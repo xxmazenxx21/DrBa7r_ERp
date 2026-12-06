@@ -1,11 +1,17 @@
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { PrismaExceptionFilter } from './filters/prisma-exception.filter';
 import { HttpExceptionFilter } from './filters/http-exception.filter';
 import { AppValidationPipe } from './pipes/app-validation.pipe';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bodyParser: true,
+  });
+  // JSON bodies up to 1mb (Express' default is 100kb): the company logo is a
+  // data URL of up to 500KB (Week 5 Task 7).
+  app.useBodyParser('json', { limit: '1mb' });
 
   // whitelist + forbidNonWhitelisted + transform; errors get code VALIDATION_FAILED
   app.useGlobalPipes(new AppValidationPipe());

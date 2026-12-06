@@ -55,6 +55,12 @@ export class CustomerService {
           address: dto.address,
           creditLimit: dto.creditLimit,
           openingBalance: dto.openingBalance,
+          customerType: dto.customerType,
+          nationalId: dto.nationalId,
+          governorate: dto.governorate,
+          city: dto.city,
+          street: dto.street,
+          buildingNumber: dto.buildingNumber,
         },
       });
       await this.journal.recordPartyOpening(tx, 'CUSTOMER', created, userId);
@@ -162,6 +168,12 @@ export class CustomerService {
           address: dto.address,
           creditLimit: dto.creditLimit,
           openingBalance: dto.openingBalance,
+          customerType: dto.customerType,
+          nationalId: dto.nationalId,
+          governorate: dto.governorate,
+          city: dto.city,
+          street: dto.street,
+          buildingNumber: dto.buildingNumber,
         },
       });
       if (openingChanged) {
