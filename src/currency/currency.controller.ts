@@ -7,6 +7,8 @@ import {
   Param,
   Delete,
 } from '@nestjs/common';
+import type { AuthUser } from '../guards/auth.guard';
+import { CurrentUser } from '../decorators/current-user.decorator';
 import { CurrencyService } from './currency.service';
 import { CreateCurrencyDto } from './dto/create-currency.dto';
 import { UpdateCurrencyDto } from './dto/update-currency.dto';
@@ -19,8 +21,11 @@ export class CurrencyController {
 
   @Post()
   @Permissions(P.CURRENCIES_MANAGE)
-  create(@Body() createCurrencyDto: CreateCurrencyDto) {
-    return this.currencyService.create(createCurrencyDto);
+  create(
+    @Body() createCurrencyDto: CreateCurrencyDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.currencyService.create(createCurrencyDto, user);
   }
 
   @Get()
@@ -40,13 +45,14 @@ export class CurrencyController {
   update(
     @Param('id') id: string,
     @Body() updateCurrencyDto: UpdateCurrencyDto,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.currencyService.update(id, updateCurrencyDto);
+    return this.currencyService.update(id, updateCurrencyDto, user);
   }
 
   @Delete(':id')
   @Permissions(P.CURRENCIES_MANAGE)
-  remove(@Param('id') id: string) {
-    return this.currencyService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.currencyService.remove(id, user);
   }
 }

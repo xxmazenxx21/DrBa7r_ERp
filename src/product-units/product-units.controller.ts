@@ -7,6 +7,8 @@ import {
   Patch,
   Post,
 } from '@nestjs/common';
+import type { AuthUser } from '../guards/auth.guard';
+import { CurrentUser } from '../decorators/current-user.decorator';
 import { ProductUnitsService } from './product-units.service';
 import { CreateProductUnitDto } from './dto/create-product-unit.dto';
 import { UpdateProductUnitDto } from './dto/update-product-unit.dto';
@@ -25,8 +27,9 @@ export class ProductUnitsController {
   create(
     @Param('productId') productId: string,
     @Body() dto: CreateProductUnitDto,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.productUnitsService.create(productId, dto);
+    return this.productUnitsService.create(productId, dto, user);
   }
 
   @Get('products/:productId/units')
@@ -37,13 +40,17 @@ export class ProductUnitsController {
 
   @Patch('product-units/:id')
   @Permissions(P.PRODUCTS_MANAGE)
-  update(@Param('id') id: string, @Body() dto: UpdateProductUnitDto) {
-    return this.productUnitsService.update(id, dto);
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateProductUnitDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.productUnitsService.update(id, dto, user);
   }
 
   @Delete('product-units/:id')
   @Permissions(P.PRODUCTS_MANAGE)
-  remove(@Param('id') id: string) {
-    return this.productUnitsService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.productUnitsService.remove(id, user);
   }
 }

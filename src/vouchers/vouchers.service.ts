@@ -31,6 +31,9 @@ import { SystemAccount } from '../utils/accounting/system-accounts';
 import { CreateVoucherDto } from './dto/create-voucher.dto';
 import { UpdateVoucherDto } from './dto/update-voucher.dto';
 import { VoucherQueryDto } from './dto/voucher-query.dto';
+import { AuditService } from '../audit/audit.service';
+import { auditChanges } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
 
 type Tx = Prisma.TransactionClient;
 type PartyField = 'customerId' | 'supplierId' | 'accountId';
@@ -119,6 +122,7 @@ export class VouchersService {
     private readonly numbering: NumberingService,
     private readonly journal: JournalService,
     private readonly accounts: AccountsService,
+    private readonly audit: AuditService,
   ) {}
 
   // ------------------------------------------------------------ helpers
@@ -259,15 +263,24 @@ export class VouchersService {
         KIND[type].docType,
         input.voucherDate,
       );
-      return tx.voucher.create({
+      const created = await tx.voucher.create({
         data: {
           ...this.columns(input),
           code,
           voucherType: type,
           createdBy: userId,
         },
-        select: { id: true },
+        select: { id: true, code: true, branchId: true },
       });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'Voucher',
+        entityId: created.id,
+        entityCode: created.code,
+        branchId: created.branchId,
+      });
+      return created;
     });
     return ok(
       `${KIND[type].name} created successfully`,
@@ -366,6 +379,7 @@ export class VouchersService {
     };
     await this.assertVoucher(this.prisma, input);
     await this.prisma.$transaction(async (tx) => {
+      const before = await tx.voucher.findUniqueOrThrow({ where: { id } });
       // Re-check DRAFT INSIDE the transaction (claims the row).
       const claimed = await tx.voucher.updateMany({
         where: {
@@ -380,6 +394,16 @@ export class VouchersService {
       if (claimed.count === 0) {
         throw await this.refuse(type, id, user, 'DRAFT', 'edited');
       }
+      const after = await tx.voucher.findUniqueOrThrow({ where: { id } });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'Voucher',
+        entityId: id,
+        entityCode: after.code,
+        branchId: after.branchId,
+        changes: auditChanges(before, after),
+      });
     });
     return ok(
       `${KIND[type].name} updated successfully`,
@@ -390,20 +414,30 @@ export class VouchersService {
   /** DELETE /:id: soft delete, DRAFT only (a POSTED voucher is cancelled). */
   async remove(type: VoucherType, id: string, user: AuthUser) {
     const userId = user.sub;
-    await this.getActive(type, id, user);
-    const deleted = await this.prisma.voucher.updateMany({
-      where: {
-        id,
-        voucherType: type,
-        deletedAt: null,
-        status: DocumentStatus.DRAFT,
-        ...branchWhere(user),
-      },
-      data: { deletedAt: new Date(), modifiedBy: userId },
+    const current = await this.getActive(type, id, user);
+    await this.prisma.$transaction(async (tx) => {
+      const deleted = await tx.voucher.updateMany({
+        where: {
+          id,
+          voucherType: type,
+          deletedAt: null,
+          status: DocumentStatus.DRAFT,
+          ...branchWhere(user),
+        },
+        data: { deletedAt: new Date(), modifiedBy: userId },
+      });
+      if (deleted.count === 0) {
+        throw await this.refuse(type, id, user, 'DRAFT', 'deleted');
+      }
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'Voucher',
+        entityId: id,
+        entityCode: current.code,
+        branchId: current.branchId,
+      });
     });
-    if (deleted.count === 0) {
-      throw await this.refuse(type, id, user, 'DRAFT', 'deleted');
-    }
     return ok(`${KIND[type].name} deleted successfully`, null);
   }
 
@@ -451,6 +485,14 @@ export class VouchersService {
         where: { id },
         data: { journalEntryId: entry?.id ?? null },
       });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.POST,
+        entityType: 'Voucher',
+        entityId: id,
+        entityCode: voucher.code,
+        branchId: voucher.branchId,
+      });
     });
     return ok(
       `${KIND[type].name} posted successfully`,
@@ -486,6 +528,18 @@ export class VouchersService {
         throw await this.refuse(type, id, user, 'POSTED', 'cancelled');
       }
       await this.journal.reverseDocument(tx, KIND[type].docType, id, userId);
+      const voucher = await tx.voucher.findUniqueOrThrow({
+        where: { id },
+        select: { code: true, branchId: true },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CANCEL,
+        entityType: 'Voucher',
+        entityId: id,
+        entityCode: voucher.code,
+        branchId: voucher.branchId,
+      });
     });
     return ok(
       `${KIND[type].name} cancelled successfully`,

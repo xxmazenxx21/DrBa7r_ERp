@@ -22,6 +22,9 @@ import {
   assertBranchInScope,
   branchWhere,
 } from '../utils/permissions/branch-scope';
+import { AuditService } from '../audit/audit.service';
+import { auditChanges, auditChangesWithLines } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -73,6 +76,7 @@ export class JournalEntriesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly journal: JournalService,
+    private readonly audit: AuditService,
   ) {}
 
   private getDetail(id: string) {
@@ -197,8 +201,8 @@ export class JournalEntriesService {
     assertBranchInScope(user, branchId);
     if (branchId) await assertExists(this.prisma.branch, 'branchId', branchId);
     await this.assertManualLines(this.prisma, dto.lines);
-    const { id } = await this.prisma.$transaction((tx) =>
-      this.journal.createDraft(
+    const { id } = await this.prisma.$transaction(async (tx) => {
+      const created = await this.journal.createDraft(
         tx,
         {
           entryDate: toDate(dto.entryDate),
@@ -207,8 +211,17 @@ export class JournalEntriesService {
         },
         this.toLineInputs(dto.lines),
         userId,
-      ),
-    );
+      );
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'JournalEntry',
+        entityId: created.id,
+        entityCode: created.code,
+        branchId: created.branchId,
+      });
+      return created;
+    });
     return ok('Journal entry created successfully', await this.getDetail(id));
   }
 
@@ -221,8 +234,12 @@ export class JournalEntriesService {
       await assertExists(this.prisma.branch, 'branchId', dto.branchId);
     }
     if (dto.lines) await this.assertManualLines(this.prisma, dto.lines);
-    await this.prisma.$transaction((tx) =>
-      this.journal.updateDraft(
+    await this.prisma.$transaction(async (tx) => {
+      const before = await tx.journalEntry.findUniqueOrThrow({
+        where: { id },
+        include: { _count: { select: { lines: true } } },
+      });
+      await this.journal.updateDraft(
         tx,
         id,
         {
@@ -233,23 +250,51 @@ export class JournalEntriesService {
         dto.lines && this.toLineInputs(dto.lines),
         userId,
         branchWhere(user),
-      ),
-    );
+      );
+      const after = await tx.journalEntry.findUniqueOrThrow({
+        where: { id },
+        include: { _count: { select: { lines: true } } },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'JournalEntry',
+        entityId: id,
+        entityCode: after.code,
+        branchId: after.branchId,
+        changes: dto.lines
+          ? auditChangesWithLines(
+              before,
+              after,
+              before._count.lines,
+              after._count.lines,
+            )
+          : auditChanges(before, after),
+      });
+    });
     return ok('Journal entry updated successfully', await this.getDetail(id));
   }
 
   /** DELETE /journal-entries/:id: soft delete, MANUAL DRAFT only. */
   async remove(id: string, user: AuthUser) {
-    await this.getManual(id, user);
-    await this.prisma.$transaction((tx) =>
-      this.journal.deleteDraft(tx, id, user.sub, branchWhere(user)),
-    );
+    const entry = await this.getManual(id, user);
+    await this.prisma.$transaction(async (tx) => {
+      await this.journal.deleteDraft(tx, id, user.sub, branchWhere(user));
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'JournalEntry',
+        entityId: id,
+        entityCode: entry.code,
+        branchId: entry.branchId,
+      });
+    });
     return ok('Journal entry deleted successfully', null);
   }
 
   /** POST /journal-entries/:id/post: MANUAL DRAFT -> POSTED, lines checked again. */
   async post(id: string, user: AuthUser) {
-    await this.getManual(id, user);
+    const entry = await this.getManual(id, user);
     await this.prisma.$transaction(async (tx) => {
       const lines = await this.journal.postDraft(
         tx,
@@ -258,6 +303,14 @@ export class JournalEntriesService {
         branchWhere(user),
       );
       await this.assertManualLines(tx, lines);
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.POST,
+        entityType: 'JournalEntry',
+        entityId: id,
+        entityCode: entry.code,
+        branchId: entry.branchId,
+      });
     });
     return ok('Journal entry posted successfully', await this.getDetail(id));
   }
@@ -269,10 +322,18 @@ export class JournalEntriesService {
    * is the original, with "reversedBy" = the reversing entry.
    */
   async cancel(id: string, user: AuthUser) {
-    await this.getManual(id, user);
-    await this.prisma.$transaction((tx) =>
-      this.journal.reverse(tx, id, user.sub, branchWhere(user)),
-    );
+    const entry = await this.getManual(id, user);
+    await this.prisma.$transaction(async (tx) => {
+      await this.journal.reverse(tx, id, user.sub, branchWhere(user));
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CANCEL,
+        entityType: 'JournalEntry',
+        entityId: id,
+        entityCode: entry.code,
+        branchId: entry.branchId,
+      });
+    });
     return ok('Journal entry cancelled successfully', await this.getDetail(id));
   }
 }

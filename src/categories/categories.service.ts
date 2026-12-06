@@ -8,17 +8,35 @@ import { UpdateCategoryDto } from './dto/update-category.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { generateUniqueCode } from '../utils/code-generator/code.generator';
 import { ok } from '../utils/response/response';
+import { AuditService } from '../audit/audit.service';
+import { auditChanges } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
+import type { AuthUser } from '../guards/auth.guard';
 
 @Injectable()
 export class CategoriesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
-  async create(createCategoryDto: CreateCategoryDto) {
-    const category = await this.prisma.categories.create({
-      data: {
-        name: createCategoryDto.name,
-        code: await generateUniqueCode(this.prisma.categories, 'category'),
-      },
+  async create(createCategoryDto: CreateCategoryDto, user: AuthUser) {
+    const category = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.categories.create({
+        data: {
+          name: createCategoryDto.name,
+          code: await generateUniqueCode(tx.categories, 'category'),
+        },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'Categories',
+        entityId: created.id,
+        entityCode: created.code,
+        branchId: null,
+      });
+      return created;
     });
     return ok('Category created successfully', category);
   }
@@ -41,17 +59,33 @@ export class CategoriesService {
     return ok('Category returned successfully', category);
   }
 
-  async update(id: string, updateCategoryDto: UpdateCategoryDto) {
-    await this.findOne(id);
-    const category = await this.prisma.categories.update({
-      where: { id },
-      data: { name: updateCategoryDto.name },
+  async update(
+    id: string,
+    updateCategoryDto: UpdateCategoryDto,
+    user: AuthUser,
+  ) {
+    const { data: before } = await this.findOne(id);
+    const category = await this.prisma.$transaction(async (tx) => {
+      const after = await tx.categories.update({
+        where: { id },
+        data: { name: updateCategoryDto.name },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'Categories',
+        entityId: id,
+        entityCode: after.code,
+        branchId: null,
+        changes: auditChanges(before, after),
+      });
+      return after;
     });
     return ok('Category updated successfully', category);
   }
 
-  async remove(id: string) {
-    await this.findOne(id);
+  async remove(id: string, user: AuthUser) {
+    const { data: before } = await this.findOne(id);
     const productsCount = await this.prisma.product.count({
       where: { categoryId: id, deletedAt: null },
     });
@@ -60,9 +94,19 @@ export class CategoriesService {
         `Category is used by ${productsCount} product(s) and cannot be deleted`,
       );
     }
-    await this.prisma.categories.update({
-      where: { id },
-      data: { deletedAt: new Date() },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.categories.update({
+        where: { id },
+        data: { deletedAt: new Date() },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'Categories',
+        entityId: id,
+        entityCode: before.code,
+        branchId: null,
+      });
     });
     return ok('Category deleted successfully', null);
   }

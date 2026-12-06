@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Get, Patch } from '@nestjs/common';
+import { Controller, Post, Body, Get, Patch, Ip } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
@@ -13,8 +13,8 @@ export class AuthController {
 
   @Post('/login')
   @Public()
-  login(@Body() loginDto: LoginDto) {
-    return this.authService.login(loginDto);
+  login(@Body() loginDto: LoginDto, @Ip() ip: string) {
+    return this.authService.login(loginDto, ip);
   }
 
   // The logged-in user (the same "user" object as login), e.g. after a page refresh.
@@ -30,8 +30,8 @@ export class AuthController {
   @AnyUser()
   changePassword(
     @Body() dto: ChangePasswordDto,
-    @CurrentUser('sub') userId: string,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.authService.changePassword(userId, dto);
+    return this.authService.changePassword(user, dto);
   }
 }

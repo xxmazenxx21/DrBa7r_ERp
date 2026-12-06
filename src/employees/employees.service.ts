@@ -5,10 +5,17 @@ import { PrismaService } from '../prisma/prisma.service';
 import { generateUniqueCode } from '../utils/code-generator/code.generator';
 import { ok } from '../utils/response/response';
 import { assertNotUsedByDeleted } from '../utils/unique/deleted-unique';
+import { AuditService } from '../audit/audit.service';
+import { auditChanges } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
+import type { AuthUser } from '../guards/auth.guard';
 
 @Injectable()
 export class EmployeesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   private async assertBranch(branchId: string) {
     const branch = await this.prisma.branch.findFirst({
@@ -19,22 +26,33 @@ export class EmployeesService {
     }
   }
 
-  async create(branchId: string, dto: CreateEmployeeDto) {
+  async create(branchId: string, dto: CreateEmployeeDto, user: AuthUser) {
     await this.assertBranch(branchId);
     // Active duplicate -> PrismaExceptionFilter 409 "nationalId already exists".
     await assertNotUsedByDeleted(this.prisma.employee, 'employee', {
       nationalId: dto.nationalId,
     });
 
-    const employee = await this.prisma.employee.create({
-      data: {
-        code: await generateUniqueCode(this.prisma.employee, 'EMP'),
-        fullName: dto.fullName,
-        nationalId: dto.nationalId,
-        jobTitle: dto.jobTitle,
-        hireDate: dto.hireDate ? new Date(dto.hireDate) : undefined,
-        branchId,
-      },
+    const employee = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.employee.create({
+        data: {
+          code: await generateUniqueCode(tx.employee, 'EMP'),
+          fullName: dto.fullName,
+          nationalId: dto.nationalId,
+          jobTitle: dto.jobTitle,
+          hireDate: dto.hireDate ? new Date(dto.hireDate) : undefined,
+          branchId,
+        },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'Employee',
+        entityId: created.id,
+        entityCode: created.code,
+        branchId: created.branchId,
+      });
+      return created;
     });
     return ok('Employee created successfully', employee);
   }
@@ -68,31 +86,53 @@ export class EmployeesService {
     return ok('Employee returned successfully', employee);
   }
 
-  async update(id: string, dto: UpdateEmployeeDto) {
-    await this.findOne(id);
+  async update(id: string, dto: UpdateEmployeeDto, user: AuthUser) {
+    const { data: before } = await this.findOne(id);
     // Active duplicate -> PrismaExceptionFilter 409 "nationalId already exists".
     await assertNotUsedByDeleted(this.prisma.employee, 'employee', {
       nationalId: dto.nationalId,
     });
 
-    const employee = await this.prisma.employee.update({
-      where: { id },
-      data: {
-        fullName: dto.fullName,
-        nationalId: dto.nationalId,
-        jobTitle: dto.jobTitle,
-        // null clears the date, undefined leaves it unchanged
-        hireDate: dto.hireDate ? new Date(dto.hireDate) : dto.hireDate,
-      },
+    const employee = await this.prisma.$transaction(async (tx) => {
+      const after = await tx.employee.update({
+        where: { id },
+        data: {
+          fullName: dto.fullName,
+          nationalId: dto.nationalId,
+          jobTitle: dto.jobTitle,
+          // null clears the date, undefined leaves it unchanged
+          hireDate: dto.hireDate ? new Date(dto.hireDate) : dto.hireDate,
+        },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'Employee',
+        entityId: id,
+        entityCode: after.code,
+        branchId: after.branchId,
+        changes: auditChanges(before, after),
+      });
+      return after;
     });
     return ok('Employee updated successfully', employee);
   }
 
-  async remove(id: string) {
-    await this.findOne(id);
-    await this.prisma.employee.update({
-      where: { id },
-      data: { deletedAt: new Date() },
+  async remove(id: string, user: AuthUser) {
+    const { data: before } = await this.findOne(id);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.employee.update({
+        where: { id },
+        data: { deletedAt: new Date() },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'Employee',
+        entityId: id,
+        entityCode: before.code,
+        branchId: before.branchId,
+      });
     });
     return ok('Employee deleted successfully', null);
   }

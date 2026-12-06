@@ -55,6 +55,7 @@ const ORDER = [
   'payment-vouchers',
   'stock-counts',
   'accounts',
+  'audit', // Week 5 Task 6
 ];
 
 function controllerFiles(dir) {

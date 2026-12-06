@@ -33,6 +33,9 @@ import {
 import { CreateStockTransferDto } from './dto/create-stock-transfer.dto';
 import { UpdateStockTransferDto } from './dto/update-stock-transfer.dto';
 import { StockTransferQueryDto } from './dto/stock-transfer-query.dto';
+import { AuditService } from '../audit/audit.service';
+import { auditChangesWithLines } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
 
 type Tx = Prisma.TransactionClient;
 const ZERO = new Prisma.Decimal(0);
@@ -101,6 +104,7 @@ export class StockTransfersService {
     private readonly productUnits: ProductUnitsService,
     private readonly stock: StockService,
     private readonly journal: JournalService,
+    private readonly audit: AuditService,
   ) {}
 
   // ------------------------------------------------------------ helpers
@@ -144,6 +148,15 @@ export class StockTransfersService {
     const current = await this.getActive(id, user);
     await this.assertFromInScope(user, current.fromWarehouseId);
     return invalidStatus(message(current.status));
+  }
+
+  /** The audit line's branch of a transfer = its SOURCE warehouse's branch. */
+  private async sourceBranch(tx: Tx, fromWarehouseId: string) {
+    const warehouse = await tx.inventory.findUnique({
+      where: { id: fromWarehouseId },
+      select: { branchId: true },
+    });
+    return warehouse?.branchId ?? null;
   }
 
   /** The transfer, if it exists AND the user may see it (else 404). */
@@ -271,15 +284,24 @@ export class StockTransfersService {
         'ST',
         built.header.transferDate,
       );
-      return tx.stockTransfer.create({
+      const created = await tx.stockTransfer.create({
         data: {
           ...built.header,
           code,
           createdBy: userId,
           lines: { create: built.lineRows },
         },
-        select: { id: true },
+        select: { id: true, code: true, fromWarehouseId: true },
       });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'StockTransfer',
+        entityId: created.id,
+        entityCode: created.code,
+        branchId: await this.sourceBranch(tx, created.fromWarehouseId),
+      });
+      return created;
     });
     return ok('Stock transfer created successfully', await this.getDetail(id));
   }
@@ -366,12 +388,30 @@ export class StockTransfersService {
       if (claimed.count === 0) {
         throw invalidStatus('Only a DRAFT transfer can be edited');
       }
-      await tx.stockTransfer.update({
+      const before = await tx.stockTransfer.findUniqueOrThrow({
+        where: { id },
+        include: { _count: { select: { lines: true } } },
+      });
+      const after = await tx.stockTransfer.update({
         where: { id },
         data: {
           ...built.header,
           lines: { deleteMany: {}, create: built.lineRows },
         },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'StockTransfer',
+        entityId: id,
+        entityCode: after.code,
+        branchId: await this.sourceBranch(tx, after.fromWarehouseId),
+        changes: auditChangesWithLines(
+          before,
+          after,
+          before._count.lines,
+          built.lineRows.length,
+        ),
       });
     });
     return ok('Stock transfer updated successfully', await this.getDetail(id));
@@ -381,20 +421,30 @@ export class StockTransfersService {
   async remove(id: string, user: AuthUser) {
     const current = await this.getActive(id, user);
     await this.assertFromInScope(user, current.fromWarehouseId);
-    const deleted = await this.prisma.stockTransfer.updateMany({
-      where: {
-        id,
-        deletedAt: null,
-        status: DocumentStatus.DRAFT,
-        ...warehouseWhere(user, 'fromWarehouse'),
-      },
-      data: { deletedAt: new Date() },
+    await this.prisma.$transaction(async (tx) => {
+      const deleted = await tx.stockTransfer.updateMany({
+        where: {
+          id,
+          deletedAt: null,
+          status: DocumentStatus.DRAFT,
+          ...warehouseWhere(user, 'fromWarehouse'),
+        },
+        data: { deletedAt: new Date() },
+      });
+      if (deleted.count === 0) {
+        throw invalidStatus(
+          'Only a DRAFT transfer can be deleted (cancel a POSTED transfer instead)',
+        );
+      }
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'StockTransfer',
+        entityId: id,
+        entityCode: current.code,
+        branchId: await this.sourceBranch(tx, current.fromWarehouseId),
+      });
     });
-    if (deleted.count === 0) {
-      throw invalidStatus(
-        'Only a DRAFT transfer can be deleted (cancel a POSTED transfer instead)',
-      );
-    }
     return ok('Stock transfer deleted successfully', null);
   }
 
@@ -505,6 +555,14 @@ export class StockTransfersService {
       }
       await tx.stockTransfer.update({ where: { id }, data: { totalCost } });
       await this.journal.recordDocument(tx, 'ST', id, userId);
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.POST,
+        entityType: 'StockTransfer',
+        entityId: id,
+        entityCode: transfer.code,
+        branchId: await this.sourceBranch(tx, transfer.fromWarehouseId),
+      });
     });
     return ok('Stock transfer posted successfully', await this.getDetail(id));
   }
@@ -600,6 +658,14 @@ export class StockTransfersService {
         );
       }
       await this.journal.reverseDocument(tx, 'ST', id, userId);
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CANCEL,
+        entityType: 'StockTransfer',
+        entityId: id,
+        entityCode: transfer.code,
+        branchId: await this.sourceBranch(tx, transfer.fromWarehouseId),
+      });
     });
     return ok(
       'Stock transfer cancelled successfully',

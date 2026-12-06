@@ -13,6 +13,40 @@ import { StockService } from '../stock/stock.service';
 import { JournalService } from '../journal/journal.service';
 import type { AuthUser } from '../guards/auth.guard';
 import { branchWhere, warehouseWhere } from '../utils/permissions/branch-scope';
+import { AuditService } from '../audit/audit.service';
+import type { AuditChanges } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
+import { Prisma } from '../../generated/prisma/client.js';
+
+/** What the audit line of a stock row needs: the product code and the warehouse's branch. */
+const auditInclude = {
+  product: { select: { code: true } },
+  inventory: { select: { branchId: true } },
+} as const;
+
+/**
+ * The UPDATE line of a manual stock edit: quantity and costPrice before /
+ * after (always both, even when one didn't change) + the reason.
+ */
+function stockEditChanges(
+  result: {
+    previous?: { quantity: Prisma.Decimal; costPrice: Prisma.Decimal };
+    balance: { quantity: Prisma.Decimal; costPrice: Prisma.Decimal };
+  },
+  reason?: string | null,
+): AuditChanges {
+  return {
+    quantity: {
+      from: result.previous?.quantity.toString() ?? null,
+      to: result.balance.quantity.toString(),
+    },
+    costPrice: {
+      from: result.previous?.costPrice.toString() ?? null,
+      to: result.balance.costPrice.toString(),
+    },
+    ...(reason ? { reason } : {}),
+  };
+}
 
 @Injectable()
 export class ProductInventoryService {
@@ -20,6 +54,7 @@ export class ProductInventoryService {
     private prisma: PrismaService,
     private stock: StockService,
     private journal: JournalService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -48,7 +83,11 @@ export class ProductInventoryService {
 
     const { productId, quantity, costPrice } = createProductInventoryDto;
     // Missing or soft-deleted product -> 400 DOES_NOT_EXIST, field productId.
-    await assertExists(this.prisma.product, 'productId', productId);
+    const product = await assertExists(
+      this.prisma.product,
+      'productId',
+      productId,
+    );
     // SERVICE items have no stock -> 400.
     await this.stock.assertNotService(this.prisma, productId);
 
@@ -77,6 +116,15 @@ export class ProductInventoryService {
         userId,
       });
       await this.journal.recordStockAdjustment(tx, result, 'OPENING', userId);
+      // a restored (soft-deleted) row is logged as CREATE too
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'ProductInventory',
+        entityId: result.balance.id,
+        entityCode: product.code,
+        branchId: inventory.branchId,
+      });
       return result;
     });
 
@@ -162,6 +210,7 @@ export class ProductInventoryService {
         deletedAt: null,
         ...warehouseWhere(user, 'inventory'),
       },
+      include: auditInclude,
     });
 
     if (!productInventory) {
@@ -183,6 +232,15 @@ export class ProductInventoryService {
         'ADJUSTMENT',
         userId,
       );
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'ProductInventory',
+        entityId: id,
+        entityCode: productInventory.product.code,
+        branchId: productInventory.inventory.branchId,
+        changes: stockEditChanges(result, updateProductInventoryDto.reason),
+      });
       return result;
     });
 
@@ -204,6 +262,7 @@ export class ProductInventoryService {
         deletedAt: null,
         ...warehouseWhere(user, 'inventory'),
       },
+      include: auditInclude,
     });
 
     if (!productInventory) {
@@ -227,6 +286,14 @@ export class ProductInventoryService {
       await tx.productInventory.update({
         where: { id },
         data: { deletedAt: new Date() },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'ProductInventory',
+        entityId: id,
+        entityCode: productInventory.product.code,
+        branchId: productInventory.inventory.branchId,
       });
     });
 

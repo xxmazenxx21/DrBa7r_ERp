@@ -8,6 +8,8 @@ import {
   Delete,
   Query,
 } from '@nestjs/common';
+import type { AuthUser } from '../guards/auth.guard';
+import { CurrentUser } from '../decorators/current-user.decorator';
 import { InventoryService } from './inventory.service';
 import { CreateInventoryDto } from './dto/create-inventory.dto';
 import { UpdateInventoryDto } from './dto/update-inventory.dto';
@@ -24,8 +26,9 @@ export class InventoryController {
   create(
     @Param('branchId') branchId: string,
     @Body() createInventoryDto: CreateInventoryDto,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.inventoryService.create(branchId, createInventoryDto);
+    return this.inventoryService.create(branchId, createInventoryDto, user);
   }
 
   @Get('branch/:branchId')
@@ -52,13 +55,14 @@ export class InventoryController {
   update(
     @Param('id') id: string,
     @Body() updateInventoryDto: UpdateInventoryDto,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.inventoryService.update(id, updateInventoryDto);
+    return this.inventoryService.update(id, updateInventoryDto, user);
   }
 
   @Delete(':id')
   @Permissions(P.WAREHOUSES_MANAGE)
-  remove(@Param('id') id: string) {
-    return this.inventoryService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.inventoryService.remove(id, user);
   }
 }

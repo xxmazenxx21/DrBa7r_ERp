@@ -21,8 +21,11 @@ export class ProductsController {
 
   @Post()
   @Permissions(P.PRODUCTS_MANAGE)
-  create(@Body() createProductDto: CreateProductDto) {
-    return this.productsService.create(createProductDto);
+  create(
+    @Body() createProductDto: CreateProductDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.productsService.create(createProductDto, user);
   }
 
   @Get()
@@ -39,13 +42,17 @@ export class ProductsController {
 
   @Patch(':id')
   @Permissions(P.PRODUCTS_MANAGE)
-  update(@Param('id') id: string, @Body() updateProductDto: UpdateProductDto) {
-    return this.productsService.update(id, updateProductDto);
+  update(
+    @Param('id') id: string,
+    @Body() updateProductDto: UpdateProductDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.productsService.update(id, updateProductDto, user);
   }
 
   @Delete(':id')
   @Permissions(P.PRODUCTS_MANAGE)
-  remove(@Param('id') id: string) {
-    return this.productsService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.productsService.remove(id, user);
   }
 }

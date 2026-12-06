@@ -17,6 +17,10 @@ import { accountBalances, money } from '../journal/balances';
 import { CreateAccountDto } from './dto/create-account.dto';
 import { UpdateAccountDto } from './dto/update-account.dto';
 import { AccountQueryDto } from './dto/account-query.dto';
+import { AuditService } from '../audit/audit.service';
+import { auditChanges } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
+import type { AuthUser } from '../guards/auth.guard';
 
 type Tx = Prisma.TransactionClient;
 
@@ -32,7 +36,10 @@ const IS_BRANCH_CASH =
 
 @Injectable()
 export class AccountsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   /**
    * Runs `work` in ONE transaction that first takes the chart lock, so changes
@@ -138,7 +145,7 @@ export class AccountsService {
     );
   }
 
-  async create(dto: CreateAccountDto) {
+  async create(dto: CreateAccountDto, user: AuthUser) {
     const account = await this.lockedTransaction(async (tx) => {
       // Read under the lock: nobody can delete the parent meanwhile.
       const parent = await assertExists(tx.account, 'parentId', dto.parentId);
@@ -169,12 +176,19 @@ export class AccountsService {
           data: { isGroup: true },
         });
       }
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'Account',
+        entityId: created.id,
+        entityCode: created.code,
+      });
       return created;
     });
     return ok('Account created successfully', account);
   }
 
-  async update(id: string, dto: UpdateAccountDto) {
+  async update(id: string, dto: UpdateAccountDto, user: AuthUser) {
     const account = await this.lockedTransaction(async (tx) => {
       const current = await this.getActive(id, tx);
       const changesCash =
@@ -199,15 +213,24 @@ export class AccountsService {
       ) {
         throw badRequest(IS_BRANCH_CASH, 'isCash');
       }
-      return tx.account.update({
+      const after = await tx.account.update({
         where: { id },
         data: { name: dto.name, isCash: dto.isCash },
       });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'Account',
+        entityId: id,
+        entityCode: after.code,
+        changes: auditChanges(current, after),
+      });
+      return after;
     });
     return ok('Account updated successfully', account);
   }
 
-  async remove(id: string) {
+  async remove(id: string, user: AuthUser) {
     await this.lockedTransaction(async (tx) => {
       const account = await this.getActive(id, tx);
       if (account.systemKey) {
@@ -253,6 +276,13 @@ export class AccountsService {
           });
         }
       }
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'Account',
+        entityId: id,
+        entityCode: account.code,
+      });
     });
     return ok('Account deleted successfully', null);
   }

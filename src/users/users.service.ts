@@ -17,6 +17,9 @@ import { doesNotExist } from '../utils/exists/assert-exists';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { P } from '../utils/permissions/permissions';
 import type { AuthUser } from '../guards/auth.guard';
+import { AuditService } from '../audit/audit.service';
+import { auditChanges } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
 
 /** The parts of a role the users rules need. */
 interface RoleRules {
@@ -124,7 +127,10 @@ async function assertNotLastSuperAdmin(
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   /** `actor` = the logged-in user (@CurrentUser()). */
   async create(createUserDto: CreateUserDto, actor: AuthUser) {
@@ -139,7 +145,7 @@ export class UsersService {
       assertMayGiveRole(actor, role);
       const branchId = await resolveUserBranch(this.prisma, createUserDto);
       assertBranchForRole(role, branchId ?? null);
-      return tx.user.create({
+      const created = await tx.user.create({
         data: {
           username: createUserDto.username,
           password,
@@ -151,6 +157,15 @@ export class UsersService {
         },
         select: safeUserSelect,
       });
+      await this.audit.log(tx, {
+        user: actor,
+        action: AuditAction.CREATE,
+        entityType: 'User',
+        entityId: created.id,
+        entityCode: created.username,
+        branchId: created.branchId,
+      });
+      return created;
     });
     return ok('user created successfully', user);
   }
@@ -205,6 +220,9 @@ export class UsersService {
       const stored = await tx.user.findFirst({
         where: { id, deletedAt: null },
         select: {
+          username: true,
+          email: true,
+          roleId: true,
           branchId: true,
           employeeId: true,
           role: { select: { isSuperAdmin: true, permissions: true } },
@@ -233,7 +251,7 @@ export class UsersService {
         );
       }
 
-      return tx.user.update({
+      const after = await tx.user.update({
         where: { id, deletedAt: null },
         data: {
           username: updateUserDto.username,
@@ -245,6 +263,21 @@ export class UsersService {
         },
         select: safeUserSelect,
       });
+      // the hash is never read back: a sent password is logged as '***' -> '***'
+      const changes = {
+        ...auditChanges(stored, after),
+        ...(password ? { password: { from: '***', to: '***' } } : {}),
+      };
+      await this.audit.log(tx, {
+        user: actor,
+        action: AuditAction.UPDATE,
+        entityType: 'User',
+        entityId: id,
+        entityCode: after.username,
+        branchId: after.branchId,
+        changes: Object.keys(changes).length ? changes : null,
+      });
+      return after;
     });
     return ok('User updated successfully', user);
   }
@@ -262,7 +295,11 @@ export class UsersService {
       await lockSuperAdmins(tx);
       const user = await tx.user.findFirst({
         where: { id, deletedAt: null },
-        select: { role: { select: { isSuperAdmin: true } } },
+        select: {
+          username: true,
+          branchId: true,
+          role: { select: { isSuperAdmin: true } },
+        },
       });
       if (!user) throw new NotFoundException(`User with id ${id} not found`);
       assertMayChangeUser(actor, user.role);
@@ -270,6 +307,14 @@ export class UsersService {
       await tx.user.update({
         where: { id },
         data: { deletedAt: new Date(), email: null, employeeId: null },
+      });
+      await this.audit.log(tx, {
+        user: actor,
+        action: AuditAction.DELETE,
+        entityType: 'User',
+        entityId: id,
+        entityCode: user.username,
+        branchId: user.branchId,
       });
     });
     return ok('User deleted successfully', null);

@@ -11,6 +11,11 @@ import { assertNotUsedByDeleted } from '../utils/unique/deleted-unique';
 import { P, PERMISSIONS } from '../utils/permissions/permissions';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
+import { AuditService } from '../audit/audit.service';
+import { auditChanges } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
+import type { AuthUser } from '../guards/auth.guard';
+import type { AuditChanges } from '../audit/audit-changes';
 
 const KNOWN_KEYS = new Set<string>(Object.values(P));
 
@@ -61,6 +66,27 @@ function normalizePermissions(keys: string[]): string[] {
 }
 
 /**
+ * The UPDATE line of a role: the changed name / description + the permissions
+ * as { added: [...], removed: [...] } (only when the list changed).
+ */
+function roleChanges(
+  before: { permissions: string[] },
+  after: { permissions: string[] },
+): AuditChanges | null {
+  const changes: AuditChanges = { ...(auditChanges(before, after) ?? {}) };
+  const added = after.permissions.filter(
+    (k) => !before.permissions.includes(k),
+  );
+  const removed = before.permissions.filter(
+    (k) => !after.permissions.includes(k),
+  );
+  if (added.length || removed.length) {
+    changes.permissions = { added, removed };
+  }
+  return Object.keys(changes).length ? changes : null;
+}
+
+/**
  * The roles screen (Week 5 Task 3). A role = a name + a set of permission keys
  * (AppRole). The system administrator's role (role-superadmin, isSuperAdmin)
  * passes every check and can't be changed or deleted; no other role can become
@@ -69,7 +95,10 @@ function normalizePermissions(keys: string[]): string[] {
  */
 @Injectable()
 export class RolesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   /** The active role or 404. */
   private async getActive(id: string) {
@@ -107,26 +136,36 @@ export class RolesService {
     return ok('Role returned successfully', toView(role));
   }
 
-  async create(dto: CreateRoleDto) {
+  async create(dto: CreateRoleDto, user: AuthUser) {
     const permissions = normalizePermissions(dto.permissions);
     // A deleted role's name -> 409 BELONGS_TO_DELETED; an active one -> the
     // DB unique index -> 409 ALREADY_EXISTS (PrismaExceptionFilter).
     await assertNotUsedByDeleted(this.prisma.appRole, 'role', {
       name: dto.name,
     });
-    const role = await this.prisma.appRole.create({
-      data: {
-        name: dto.name,
-        description: dto.description,
-        permissions,
-        // isSuperAdmin stays false: only role-superadmin has it
-      },
-      include: withUsersCount,
+    const role = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.appRole.create({
+        data: {
+          name: dto.name,
+          description: dto.description,
+          permissions,
+          // isSuperAdmin stays false: only role-superadmin has it
+        },
+        include: withUsersCount,
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'AppRole',
+        entityId: created.id,
+        entityCode: created.name,
+      });
+      return created;
     });
     return ok('Role created successfully', toView(role));
   }
 
-  async update(id: string, dto: UpdateRoleDto) {
+  async update(id: string, dto: UpdateRoleDto, user: AuthUser) {
     const current = await this.getActive(id);
     if (current.isSuperAdmin) throw superAdminLocked();
     const permissions =
@@ -136,10 +175,21 @@ export class RolesService {
     await assertNotUsedByDeleted(this.prisma.appRole, 'role', {
       name: dto.name,
     });
-    const role = await this.prisma.appRole.update({
-      where: { id, deletedAt: null }, // deleted meanwhile -> P2025 -> 404
-      data: { name: dto.name, description: dto.description, permissions },
-      include: withUsersCount,
+    const role = await this.prisma.$transaction(async (tx) => {
+      const after = await tx.appRole.update({
+        where: { id, deletedAt: null }, // deleted meanwhile -> P2025 -> 404
+        data: { name: dto.name, description: dto.description, permissions },
+        include: withUsersCount,
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'AppRole',
+        entityId: id,
+        entityCode: after.name,
+        changes: roleChanges(current, after),
+      });
+      return after;
     });
     return ok('Role updated successfully', toView(role));
   }
@@ -150,7 +200,7 @@ export class RolesService {
    * create / update that gives this role locks it FOR SHARE (UsersService), so
    * the two serialize and no user can end up on a deleted role.
    */
-  async remove(id: string) {
+  async remove(id: string, user: AuthUser) {
     await this.prisma.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM "AppRole" WHERE id = ${id} AND "deletedAt" IS NULL FOR UPDATE`;
@@ -175,6 +225,13 @@ export class RolesService {
       await tx.appRole.update({
         where: { id },
         data: { deletedAt: new Date() },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'AppRole',
+        entityId: id,
+        entityCode: role.name,
       });
     });
     return ok('Role deleted successfully', null);

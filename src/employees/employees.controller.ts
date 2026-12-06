@@ -8,6 +8,8 @@ import {
   Delete,
   Query,
 } from '@nestjs/common';
+import type { AuthUser } from '../guards/auth.guard';
+import { CurrentUser } from '../decorators/current-user.decorator';
 import { EmployeesService } from './employees.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
@@ -27,8 +29,9 @@ export class EmployeesController {
   create(
     @Param('branchId') branchId: string,
     @Body() createEmployeeDto: CreateEmployeeDto,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.employeesService.create(branchId, createEmployeeDto);
+    return this.employeesService.create(branchId, createEmployeeDto, user);
   }
 
   @Get('branch/:branchId')
@@ -55,13 +58,14 @@ export class EmployeesController {
   update(
     @Param('id') id: string,
     @Body() updateEmployeeDto: UpdateEmployeeDto,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.employeesService.update(id, updateEmployeeDto);
+    return this.employeesService.update(id, updateEmployeeDto, user);
   }
 
   @Delete(':id')
   @Permissions(P.EMPLOYEES_MANAGE)
-  remove(@Param('id') id: string) {
-    return this.employeesService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.employeesService.remove(id, user);
   }
 }

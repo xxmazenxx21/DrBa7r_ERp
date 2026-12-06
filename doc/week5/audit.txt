@@ -1,0 +1,214 @@
+Audit Log API Documentation (سجل العمليات) - Week 5 Task 6
+=========================================================
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+What this is
+------------
+Every WRITE in the system leaves ONE line in the audit log: who did what, on
+which record, when, and what changed. The lines are written by the server
+itself (the frontend never sends one), in the SAME database transaction as
+the operation: if the operation fails, there is no line. A line is never
+edited or deleted (Week 5 decisions 11, 12; rule 4).
+
+NOT logged: reads (GET), a refused request (401 / 403), a request that fails
+its checks (400 / 404 / 409: nothing was written), the admin seed and the
+retroactive journal entries (backfill-journal) that run when the container
+starts.
+
+Authentication & access
+-----------------------
+  GET /audit-logs : audit.view (default roles: مدير النظام, مدير, محاسب)
+  - no / invalid / expired token, or a deleted user -> 401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
+  - the role lacks audit.view -> 403 { "statusCode": 403, "message": "You do not have permission to do this", "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+  NOT branch-scoped: whoever has audit.view sees the lines of every branch.
+
+Response shape: every success is { "message": "...", "data": ... }
+Every error has { statusCode, message, error, code, field } (doc/week1/00-overview.txt)
+
+
+1. GET /audit-logs  (the audit screen)
+--------------------------------------
+Paginated like every Week 2+ list (doc/week2/00-overview.txt): newest first
+(createdAt desc, then id desc).
+
+Query parameters (all optional; every filter is an EXACT match):
+  page, pageSize    1.. / 1-100 (default 1 / 20)
+  action            CREATE | UPDATE | DELETE | POST | CANCEL | STATUS | LOGIN |
+                    LOGIN_FAILED | PASSWORD_CHANGE | IMPORT
+  userId            the user who did it
+  entityType        the kind of record (the table below), e.g. SalesInvoice
+  entityId          the record's id  (the "السجل" button of a document screen:
+                    ?entityType=SalesInvoice&entityId=<the invoice id>)
+  entityCode        the record's code, exact: SI-2026-000003, PRD-404342, admin ...
+  branchId          the branch of the record (documents, stock rows, users ...)
+  dateFrom, dateTo  YYYY-MM-DD in CAIRO time, on createdAt: from the start of
+                    dateFrom (00:00 Cairo) to the end of dateTo (23:59:59 Cairo)
+
+Errors:
+  - unknown action -> 400 VALIDATION_FAILED field "action" ("action must be one of the following values: CREATE, UPDATE, ...")
+  - a date not YYYY-MM-DD -> 400 VALIDATION_FAILED field "dateFrom" / "dateTo" ("dateFrom must be a date YYYY-MM-DD")
+  - an unknown query key -> 400 "property X should not exist"
+
+Answer 200:
+{
+  "message": "Audit logs returned successfully",
+  "data": {
+    "items": [ <line>, ... ],
+    "meta": { "page": 1, "pageSize": 20, "total": 3, "totalPages": 1 }
+  }
+}
+
+One line:
+  id          string
+  createdAt   ISO date-time (UTC) - show it in Cairo time
+  userId      string | null   (null only for LOGIN_FAILED with a username that does not exist)
+  username    the username AT THE TIME (kept even if the user is renamed / deleted);
+              for LOGIN_FAILED = what was typed (first 50 characters)
+  action      see the table below
+  entityType  the record's kind (the Prisma model name)
+  entityId    string | null
+  entityCode  string | null   (the code, or the username / name / currency code when there is no code)
+  branchId    string | null
+  changes     object | null   (see "changes" below)
+  ip          string | null   (the client address as the server sees it, e.g. "::ffff:172.20.0.1"
+              behind Docker)
+
+
+2. What is logged (action, entityType, entityCode, changes)
+-----------------------------------------------------------
+  Operation                                   action           changes
+  any POST that creates a row                 CREATE           null
+  any PATCH                                   UPDATE           { field: { from, to } } of the changed fields
+                                                               (+ "lines": { from: N, to: M } when the lines were sent)
+  any DELETE (soft)                           DELETE           null
+  /:id/post (documents, vouchers, manual      POST             null
+    entries, stock counts)
+  /:id/cancel                                 CANCEL           null
+  PATCH /purchase-quotations|sales-           STATUS           { "status": { "from": "DRAFT", "to": "SENT" } }
+    quotations/:id/status
+  convert-to-invoice                          STATUS + CREATE  TWO lines: the quotation ACCEPTED -> CONVERTED
+                                                               and the new invoice (CREATE)
+  PATCH /stock-counts/:id/lines               UPDATE           { "countedLines": N } (N = lines sent)
+  POST / PATCH / DELETE product-inventory     CREATE / UPDATE  entityType ProductInventory, entityCode = the
+                                              / DELETE         product's code, branchId = the warehouse's
+                                                               branch; UPDATE: quantity and costPrice
+                                                               before / after (always both) + "reason"
+  roles (POST / PATCH / DELETE /roles)        CREATE / UPDATE  UPDATE: the changed name / description +
+                                              / DELETE         "permissions": { "added": [...], "removed": [...] }
+  POST /auth/login, POST /users/login         LOGIN /          entityType User; failed: userId when the
+                                              LOGIN_FAILED     username exists (wrong password / deleted
+                                                               user), null when it doesn't
+  PATCH /auth/password                        PASSWORD_CHANGE  null
+  PATCH /settings (Task 7), import (Task 9)   UPDATE / IMPORT  written by those tasks
+
+  entityType values: Branch, Inventory, Categories, ItemUnit, Currency,
+  Product, ProductUnit, ProductInventory, Customer, Supplier, Employee, User,
+  AppRole, Account, PurchaseQuotation, SalesQuotation, PurchaseInvoice,
+  SalesInvoice, PurchaseReturn, SalesReturn, StockTransfer, StockCount,
+  JournalEntry (manual entries only), Voucher (receipt and payment).
+  (CompanySetting comes in Task 7.)
+
+  entityCode: the document number (SI-2026-000004, RV-2026-000001,
+  JE-2026-000010 ...), the master-data code (PRD-..., CUS-..., SUP-...,
+  EMP-..., branch-..., category-..., unit-..., account code 1102...), the
+  currency code (EGP), the username (User), the role name (AppRole), the
+  warehouse name (Inventory), the product code (ProductUnit / ProductInventory).
+
+  branchId: the document's branch; a stock transfer = its SOURCE warehouse's
+  branch; a stock count / a stock row = its warehouse's branch; a branch = its
+  own id; a warehouse / employee / user = its branch. null for the records
+  that have no branch (products, customers, suppliers, accounts, roles ...).
+
+  One line per operation for the record the request is about: no line per
+  document line, no line for the stock movements or the journal entry an
+  operation writes (they are part of that POST / CANCEL).
+
+changes of an UPDATE
+  Only the columns whose value changed, as { "from": old, "to": new }.
+  Numbers (Decimal) and dates are strings ("974.7", "2026-12-01T00:00:00.000Z").
+  Not compared: id, createdAt, updatedAt / modifiedDate, deletedAt, the
+  related records and the lines (the lines are counted: "lines").
+  password -> { "from": "***", "to": "***" } (never the hash).
+  logo (Task 7) -> { "changed": true } (never the picture).
+  Nothing changed (the form was sent back as it was) -> changes null (the
+  line is still written).
+
+
+3. Real examples (from a run of requests.http on an empty database)
+-------------------------------------------------------------------
+CREATE   (W4-14, the CREDIT invoice of 5 cartons)
+  { "id": "cmxbah3w000542qoir4tttrps", "createdAt": "2026-12-06T03:35:49.488Z",
+    "userId": "3ca93d75-ab6f-4bf8-b7a9-35f0ba553e01", "username": "admin",
+    "action": "CREATE", "entityType": "SalesInvoice",
+    "entityId": "cmxbah3vx00522qoifqm5wtaw", "entityCode": "SI-2026-000003",
+    "branchId": "cmxbah2hi00032qoiri6gd7b9", "changes": null, "ip": "::ffff:172.20.0.1" }
+
+UPDATE   (W4-16, the same invoice changed to 4 cartons: the lines were sent)
+  "action": "UPDATE", "entityType": "SalesInvoice", "entityCode": "SI-2026-000003",
+  "changes": { "lines": { "from": 1, "to": 1 },
+               "subTotal": { "from": "900", "to": "720" },
+               "discountValue": { "from": "45", "to": "36" },
+               "taxValue": { "from": "119.7", "to": "95.76" },
+               "netTotal": { "from": "974.7", "to": "779.76" },
+               "remainingAmount": { "from": "974.7", "to": "779.76" } }
+
+UPDATE   (W2-8, paying 500 on the purchase invoice)
+  "entityType": "PurchaseInvoice", "entityCode": "PI-2026-000001",
+  "changes": { "paidAmount": { "from": "0", "to": "500" },
+               "remainingAmount": { "from": "1539", "to": "1039" } }
+
+UPDATE   (a product's price 15 -> 16)
+  "entityType": "Product", "entityCode": "PRD-560413",
+  "changes": { "retailPrice": { "from": "15", "to": "16" } }
+
+UPDATE   (W2-15, the manual stock correction 220 -> 218)
+  "entityType": "ProductInventory", "entityCode": "PRD-404342",
+  "changes": { "quantity": { "from": "220", "to": "218" },
+               "costPrice": { "from": "10.6818", "to": "10.6818" }, "reason": "جرد" }
+
+UPDATE   (a role renamed, one permission swapped)
+  "entityType": "AppRole", "entityCode": "تجربة سجل 2",
+  "changes": { "name": { "from": "تجربة سجل", "to": "تجربة سجل 2" },
+               "permissions": { "added": ["customers.view"], "removed": ["sales-invoices.view"] } }
+
+UPDATE   (a user: email set + password changed by the admin)
+  "entityType": "User", "entityCode": "audit.test",
+  "changes": { "email": { "from": null, "to": "audit@test.local" },
+               "password": { "from": "***", "to": "***" } }
+
+UPDATE   (W3-19, typing the count of a stock count)
+  "entityType": "StockCount", "entityCode": "SC-2026-000001", "changes": { "countedLines": 1 }
+
+DELETE   (W3-10, the deleted DRAFT invoice)
+  "action": "DELETE", "entityType": "SalesInvoice", "entityCode": "SI-2026-000002", "changes": null
+
+POST     (W2-9)   "action": "POST", "entityType": "PurchaseInvoice", "entityCode": "PI-2026-000001", "changes": null
+CANCEL   (W2-14)  "action": "CANCEL", "entityType": "PurchaseReturn", "entityCode": "PR-2026-000001", "changes": null
+
+STATUS   (W2-6a)  "action": "STATUS", "entityType": "PurchaseQuotation", "entityCode": "PQ-2026-000001",
+                  "changes": { "status": { "from": "DRAFT", "to": "SENT" } }
+
+convert-to-invoice (W3-5): two lines in the same transaction
+  "action": "STATUS", "entityType": "SalesQuotation", "entityCode": "SQ-2026-000001",
+  "changes": { "status": { "from": "ACCEPTED", "to": "CONVERTED" } }
+  "action": "CREATE", "entityType": "SalesInvoice", "entityCode": "SI-2026-000001", "changes": null
+
+LOGIN            "action": "LOGIN", "entityType": "User", "entityCode": "admin", "username": "admin"
+LOGIN_FAILED     wrong password:      "userId": "<the user's id>", "username": "admin", "entityCode": "admin"
+                 unknown username:    "userId": null, "username": "nobody_here", "entityId": null, "entityCode": null
+PASSWORD_CHANGE  (Week 5 samples) "action": "PASSWORD_CHANGE", "entityType": "User", "entityCode": "karim.first", "changes": null
+
+The whole history of one invoice (SI-2026-000001, W3-3 ... W3-8), oldest first:
+  CREATE SalesQuotation SQ-2026-000001, STATUS (DRAFT -> SENT), STATUS
+  (SENT -> ACCEPTED), STATUS (ACCEPTED -> CONVERTED), CREATE SalesInvoice
+  SI-2026-000001, UPDATE SI-2026-000001, POST SI-2026-000001.
+
+A failed operation leaves no line: W3-9 posts SI-2026-000002 (240 brushes,
+158 in stock) -> 400 INSUFFICIENT_STOCK, so that invoice has CREATE (W3-8)
+and DELETE (W3-10) and NO POST line; W4-15 (CREDIT_LIMIT_EXCEEDED) leaves
+none either (SI-2026-000003 = CREATE, UPDATE, POST).
+The three big tests (W2-0 ... W4-24, 74 requests) write 55 lines: CREATE 27,
+POST 11, UPDATE 6, STATUS 6, LOGIN 3, DELETE 1, CANCEL 1.

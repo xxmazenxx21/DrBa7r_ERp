@@ -41,6 +41,9 @@ import {
 import { CreatePurchaseReturnDto } from './dto/create-purchase-return.dto';
 import { UpdatePurchaseReturnDto } from './dto/update-purchase-return.dto';
 import { PurchaseReturnQueryDto } from './dto/purchase-return-query.dto';
+import { AuditService } from '../audit/audit.service';
+import { auditChangesWithLines } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
 
 type Tx = Prisma.TransactionClient;
 const ZERO = new Prisma.Decimal(0);
@@ -131,6 +134,7 @@ export class PurchaseReturnsService {
     private readonly productUnits: ProductUnitsService,
     private readonly stock: StockService,
     private readonly journal: JournalService,
+    private readonly audit: AuditService,
   ) {}
 
   // ------------------------------------------------------------ helpers
@@ -484,15 +488,24 @@ export class PurchaseReturnsService {
     );
     const { id } = await this.prisma.$transaction(async (tx) => {
       const code = await this.numbering.next(tx, 'PR', built.header.returnDate);
-      return tx.purchaseReturn.create({
+      const created = await tx.purchaseReturn.create({
         data: {
           ...built.header,
           code,
           createdBy: userId,
           lines: { create: built.lineRows },
         },
-        select: { id: true },
+        select: { id: true, code: true, branchId: true },
       });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'PurchaseReturn',
+        entityId: created.id,
+        entityCode: created.code,
+        branchId: created.branchId,
+      });
+      return created;
     });
     return ok('Purchase return created successfully', await this.getDetail(id));
   }
@@ -607,12 +620,30 @@ export class PurchaseReturnsService {
       if (claimed.count === 0) {
         throw invalidStatus('Only a DRAFT return can be edited');
       }
-      await tx.purchaseReturn.update({
+      const before = await tx.purchaseReturn.findUniqueOrThrow({
+        where: { id },
+        include: { _count: { select: { lines: true } } },
+      });
+      const after = await tx.purchaseReturn.update({
         where: { id },
         data: {
           ...built.header,
           lines: { deleteMany: {}, create: built.lineRows },
         },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'PurchaseReturn',
+        entityId: id,
+        entityCode: after.code,
+        branchId: after.branchId,
+        changes: auditChangesWithLines(
+          before,
+          after,
+          before._count.lines,
+          built.lineRows.length,
+        ),
       });
     });
     return ok('Purchase return updated successfully', await this.getDetail(id));
@@ -620,21 +651,31 @@ export class PurchaseReturnsService {
 
   /** DELETE /purchase-returns/:id: soft delete, DRAFT only. */
   async remove(id: string, user: AuthUser) {
-    await this.getActive(id, user);
-    const deleted = await this.prisma.purchaseReturn.updateMany({
-      where: {
-        id,
-        deletedAt: null,
-        status: DocumentStatus.DRAFT,
-        ...branchWhere(user),
-      },
-      data: { deletedAt: new Date() },
+    const current = await this.getActive(id, user);
+    await this.prisma.$transaction(async (tx) => {
+      const deleted = await tx.purchaseReturn.updateMany({
+        where: {
+          id,
+          deletedAt: null,
+          status: DocumentStatus.DRAFT,
+          ...branchWhere(user),
+        },
+        data: { deletedAt: new Date() },
+      });
+      if (deleted.count === 0) {
+        throw invalidStatus(
+          'Only a DRAFT return can be deleted (cancel a POSTED return instead)',
+        );
+      }
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'PurchaseReturn',
+        entityId: id,
+        entityCode: current.code,
+        branchId: current.branchId,
+      });
     });
-    if (deleted.count === 0) {
-      throw invalidStatus(
-        'Only a DRAFT return can be deleted (cancel a POSTED return instead)',
-      );
-    }
     return ok('Purchase return deleted successfully', null);
   }
 
@@ -729,6 +770,14 @@ export class PurchaseReturnsService {
       }
       // Week 4: the entry, last step, same transaction (rule 3).
       await this.journal.recordDocument(tx, 'PR', id, userId);
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.POST,
+        entityType: 'PurchaseReturn',
+        entityId: id,
+        entityCode: ret.code,
+        branchId: ret.branchId,
+      });
     });
     return ok('Purchase return posted successfully', await this.getDetail(id));
   }
@@ -796,6 +845,14 @@ export class PurchaseReturnsService {
       }
       // Week 4: reverse the entry, last step, same transaction (rule 4).
       await this.journal.reverseDocument(tx, 'PR', id, userId);
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CANCEL,
+        entityType: 'PurchaseReturn',
+        entityId: id,
+        entityCode: ret.code,
+        branchId: ret.branchId,
+      });
     });
     return ok(
       'Purchase return cancelled successfully',

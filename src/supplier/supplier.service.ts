@@ -21,6 +21,10 @@ import {
 } from '../journal/balances';
 import { SystemAccount } from '../utils/accounting/system-accounts';
 import { StatementQueryDto } from '../utils/dto/statement-query.dto';
+import { AuditService } from '../audit/audit.service';
+import { auditChanges } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
+import type { AuthUser } from '../guards/auth.guard';
 
 type Tx = Prisma.TransactionClient;
 
@@ -29,6 +33,7 @@ export class SupplierService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly journal: JournalService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -37,7 +42,8 @@ export class SupplierService {
    *   + (we owe him)  OPENING_BALANCE (3102) debit / SUPPLIERS credit
    *   - (he owes us)  the other way round
    */
-  async create(dto: CreateSupplierDto, userId: string) {
+  async create(dto: CreateSupplierDto, user: AuthUser) {
+    const userId = user.sub;
     const supplier = await this.prisma.$transaction(async (tx) => {
       const created = await tx.supplier.create({
         data: {
@@ -51,6 +57,13 @@ export class SupplierService {
         },
       });
       await this.journal.recordPartyOpening(tx, 'SUPPLIER', created, userId);
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'Supplier',
+        entityId: created.id,
+        entityCode: created.code,
+      });
       return created;
     });
     return ok('supplier created successfully', supplier);
@@ -124,7 +137,8 @@ export class SupplierService {
    *    recorded (none when the new value is 0).
    * The same value (a form sent back unchanged) changes nothing.
    */
-  async update(id: string, dto: UpdateSupplierDto, userId: string) {
+  async update(id: string, dto: UpdateSupplierDto, user: AuthUser) {
+    const userId = user.sub;
     await this.getActive(id, 'supplier not found');
     const supplier = await this.prisma.$transaction(async (tx) => {
       // Two changes of the same supplier run one after the other (NO KEY:
@@ -150,6 +164,14 @@ export class SupplierService {
       if (openingChanged) {
         await this.journal.replacePartyOpening(tx, 'SUPPLIER', updated, userId);
       }
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'Supplier',
+        entityId: id,
+        entityCode: updated.code,
+        changes: auditChanges(current, updated),
+      });
       return updated;
     });
     return ok('supplier updated successfully', supplier);
@@ -183,8 +205,8 @@ export class SupplierService {
     }
   }
 
-  async remove(id: string) {
-    await this.getActive(id, 'supplier not found');
+  async remove(id: string, user: AuthUser) {
+    const supplier = await this.getActive(id, 'supplier not found');
     // Week 4 Task 8 (before: no check at all, then vouchers in Task 7): a
     // supplier used by a (not deleted) purchase invoice, purchase return or
     // voucher, in any status, can't be deleted; nor while its balance != 0.
@@ -202,9 +224,18 @@ export class SupplierService {
       }
     }
     assertZeroBalance('Supplier', await supplierBalance(this.prisma, id));
-    await this.prisma.supplier.update({
-      where: { id },
-      data: { deletedAt: new Date() },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.supplier.update({
+        where: { id },
+        data: { deletedAt: new Date() },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'Supplier',
+        entityId: id,
+        entityCode: supplier.code,
+      });
     });
     return ok('supplier deleted successfully', null);
   }

@@ -22,8 +22,8 @@ Base URL
 http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
 
 
-Where we are: Tasks 1, 2, 3, 4 and 5 done
------------------------------------------
+Where we are: Tasks 1, 2, 3, 4, 5 and 6 done
+--------------------------------------------
 Task 1 (setup) added the new TABLES and the permission LIST in code:
   - 3 new tables: AppRole (the roles), AuditLog (the audit log, empty until
     Task 6), CompanySetting (ONE row, id 'company'; its API comes in Task 7).
@@ -82,6 +82,15 @@ Task 5 (hidden cost) removes the cost keys for a user without cost.view:
     One place for every endpoint; no service removes a cost key by itself.
     See "Hidden cost fields" below. The admin's answers are unchanged.
   - Changes for the frontend: PART 0 entry 0.12 and PART 5.
+Task 6 (audit log) writes ONE line per write operation:
+  - New module src/audit: AuditService.log(tx, ...) (the only writer of
+    AuditLog, inside the operation's transaction), the pure
+    auditChanges(before, after) and GET /audit-logs (audit.view, paginated,
+    exact filters, Cairo dates, newest first) (doc/week5/audit.txt).
+  - Every write of every module calls it (CREATE / UPDATE / DELETE / POST /
+    CANCEL / STATUS), + LOGIN / LOGIN_FAILED / PASSWORD_CHANGE. See "Audit
+    log" below. No old answer changed.
+  - Changes for the frontend: PART 6 (no PART 0 entry).
 
 
 The Week 5 story
@@ -516,3 +525,39 @@ Not touched:
     reports.accounts and journal-entries.view.
   - The stored numbers and the journal entries: the cost is still computed
     and saved exactly as before, it is only not shown.
+
+
+Audit log (سجل العمليات, Task 6)
+-------------------------------
+Who: GET /audit-logs needs audit.view (مدير النظام, مدير, محاسب); not
+branch-scoped. Full API and real examples: doc/week5/audit.txt.
+
+How (src/audit/audit.service.ts):
+  - AuditService.log(db, input) is the ONLY code that writes AuditLog (rule
+    4). It takes the CALLER's tx (this.prisma only for login, which has no
+    transaction) and never opens its own, so the line commits or rolls back
+    with the operation: a failed post / a refused delete leaves no line.
+  - input = { user (the AuthUser; null only for LOGIN_FAILED of an unknown
+    username), username?, action, entityType (the Prisma model name),
+    entityId, entityCode (the code; username / role name / warehouse name /
+    currency code / product code when the record has no code), branchId,
+    changes, ip (default: the ip AuthGuard copied onto the user) }.
+  - src/audit/audit-changes.ts (pure, spec audit-changes.spec.ts):
+    auditChanges(before, after) = { field: { from, to } } of the changed
+    scalar columns (keys present in both; Decimal / Date as strings; id,
+    createdAt, updatedAt / modifiedDate, deletedAt, relations and arrays
+    ignored; password -> '***'; logo -> { changed: true }; nothing -> null);
+    auditChangesWithLines(...) adds lines: { from: N, to: M }.
+  - One line per operation, for the record the request is about. The lines
+    of a document, its stock movements and its journal entry are part of the
+    operation (no line of their own). convert-to-invoice = 2 lines (STATUS
+    on the quotation + CREATE on the invoice, written by insertInvoice).
+
+Every write runs in ONE transaction that ends with the log call: the Week 1
+services (that wrote with this.prisma.x.create / update) got a
+$transaction, the soft deletes / status changes of the documents too. Their
+checks and messages are the same and come first.
+
+Not logged: reads, 401 / 403, a request refused by its checks, the seed, the
+retroactive entries (backfill-journal).
+

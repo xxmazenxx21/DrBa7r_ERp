@@ -10,10 +10,17 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertNotUsedByDeleted } from '../utils/unique/deleted-unique';
+import { AuditService } from '../audit/audit.service';
+import { auditChanges } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
+import type { AuthUser } from '../guards/auth.guard';
 
 @Injectable()
 export class CurrencyService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   /**
    * Runs `work` in ONE transaction that first takes a lock, so changes that
@@ -62,7 +69,7 @@ export class CurrencyService {
     return currency;
   }
 
-  async create(dto: CreateCurrencyDto) {
+  async create(dto: CreateCurrencyDto, user: AuthUser) {
     // Active duplicate -> PrismaExceptionFilter 409 "code already exists".
     await assertNotUsedByDeleted(this.prisma.currency, 'currency', {
       code: dto.code,
@@ -73,12 +80,21 @@ export class CurrencyService {
       symbol: dto.symbol,
       isDefault: dto.isDefault ?? false,
     };
+    const insert = async (tx: Prisma.TransactionClient) => {
+      if (dto.isDefault) await this.unsetOtherDefaults(tx);
+      const created = await tx.currency.create({ data });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'Currency',
+        entityId: created.id,
+        entityCode: created.code,
+      });
+      return created;
+    };
     const currency = dto.isDefault
-      ? await this.lockedTransaction(async (tx) => {
-          await this.unsetOtherDefaults(tx);
-          return tx.currency.create({ data });
-        })
-      : await this.prisma.currency.create({ data });
+      ? await this.lockedTransaction(insert)
+      : await this.prisma.$transaction(insert);
     return ok('Currency created successfully', currency);
   }
 
@@ -96,7 +112,7 @@ export class CurrencyService {
     return ok('Currency returned successfully', currency);
   }
 
-  async update(id: string, dto: UpdateCurrencyDto) {
+  async update(id: string, dto: UpdateCurrencyDto, user: AuthUser) {
     await this.getActive(id); // 404 before anything else
     await assertNotUsedByDeleted(this.prisma.currency, 'currency', {
       code: dto.code,
@@ -117,7 +133,7 @@ export class CurrencyService {
         );
       }
       if (dto.isDefault) await this.unsetOtherDefaults(tx, id);
-      return tx.currency.update({
+      const after = await tx.currency.update({
         where: { id },
         data: {
           code: dto.code,
@@ -126,11 +142,20 @@ export class CurrencyService {
           isDefault: dto.isDefault,
         },
       });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'Currency',
+        entityId: id,
+        entityCode: after.code,
+        changes: auditChanges(current, after),
+      });
+      return after;
     });
     return ok('Currency updated successfully', currency);
   }
 
-  async remove(id: string) {
+  async remove(id: string, user: AuthUser) {
     await this.lockedTransaction(async (tx) => {
       // Checked under the lock, so it can't become the default meanwhile.
       const currency = await this.getActive(id, tx);
@@ -165,6 +190,13 @@ export class CurrencyService {
       await tx.currency.update({
         where: { id },
         data: { deletedAt: new Date() },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'Currency',
+        entityId: id,
+        entityCode: currency.code,
       });
     });
     return ok('Currency deleted successfully', null);

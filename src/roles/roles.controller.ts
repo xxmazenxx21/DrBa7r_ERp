@@ -7,6 +7,8 @@ import {
   Patch,
   Post,
 } from '@nestjs/common';
+import type { AuthUser } from '../guards/auth.guard';
+import { CurrentUser } from '../decorators/current-user.decorator';
 import { RolesService } from './roles.service';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
@@ -22,8 +24,8 @@ export class RolesController {
 
   @Post()
   @Permissions(P.ROLES_MANAGE)
-  create(@Body() dto: CreateRoleDto) {
-    return this.rolesService.create(dto);
+  create(@Body() dto: CreateRoleDto, @CurrentUser() user: AuthUser) {
+    return this.rolesService.create(dto, user);
   }
 
   // Also the role dropdown of the users screen, so users.manage is enough.
@@ -41,13 +43,17 @@ export class RolesController {
 
   @Patch(':id')
   @Permissions(P.ROLES_MANAGE)
-  update(@Param('id') id: string, @Body() dto: UpdateRoleDto) {
-    return this.rolesService.update(id, dto);
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateRoleDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.rolesService.update(id, dto, user);
   }
 
   @Delete(':id')
   @Permissions(P.ROLES_MANAGE)
-  remove(@Param('id') id: string) {
-    return this.rolesService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.rolesService.remove(id, user);
   }
 }

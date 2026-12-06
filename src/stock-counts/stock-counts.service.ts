@@ -32,6 +32,9 @@ import { CreateStockCountDto } from './dto/create-stock-count.dto';
 import { UpdateStockCountDto } from './dto/update-stock-count.dto';
 import { UpdateStockCountLinesDto } from './dto/update-stock-count-lines.dto';
 import { StockCountQueryDto } from './dto/stock-count-query.dto';
+import { AuditService } from '../audit/audit.service';
+import { auditChanges } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
 
 const warehouse = {
   select: {
@@ -80,6 +83,7 @@ export class StockCountsService {
     private readonly numbering: NumberingService,
     private readonly stock: StockService,
     private readonly journal: JournalService,
+    private readonly audit: AuditService,
   ) {}
 
   // ------------------------------------------------------------ helpers
@@ -101,6 +105,18 @@ export class StockCountsService {
       where: { id, deletedAt: null },
       include: detailInclude,
     });
+  }
+
+  /** The audit line's branch of a count = its warehouse's branch. */
+  private async warehouseBranch(
+    tx: Prisma.TransactionClient,
+    warehouseId: string,
+  ) {
+    const warehouse = await tx.inventory.findUnique({
+      where: { id: warehouseId },
+      select: { branchId: true },
+    });
+    return warehouse?.branchId ?? null;
   }
 
   /** Marks the count as edited, only while DRAFT (conditional write = row lock). */
@@ -163,7 +179,7 @@ export class StockCountsService {
     const countDate = toDate(dto.countDate);
     const { id } = await this.prisma.$transaction(async (tx) => {
       const code = await this.numbering.next(tx, 'SC', countDate);
-      return tx.stockCount.create({
+      const created = await tx.stockCount.create({
         data: {
           code,
           countDate,
@@ -177,8 +193,17 @@ export class StockCountsService {
             })),
           },
         },
-        select: { id: true },
+        select: { id: true, code: true, warehouseId: true },
       });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'StockCount',
+        entityId: created.id,
+        entityCode: created.code,
+        branchId: await this.warehouseBranch(tx, created.warehouseId),
+      });
+      return created;
     });
     return ok('Stock count created successfully', await this.getDetail(id));
   }
@@ -223,12 +248,22 @@ export class StockCountsService {
     }
     await this.prisma.$transaction(async (tx) => {
       await this.claimDraft(tx, id, user, 'edited');
-      await tx.stockCount.update({
+      const before = await tx.stockCount.findUniqueOrThrow({ where: { id } });
+      const after = await tx.stockCount.update({
         where: { id },
         data: {
           countDate: dto.countDate ? toDate(dto.countDate) : undefined,
           notes: dto.notes,
         },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'StockCount',
+        entityId: id,
+        entityCode: after.code,
+        branchId: await this.warehouseBranch(tx, after.warehouseId),
+        changes: auditChanges(before, after),
       });
     });
     return ok('Stock count updated successfully', await this.getDetail(id));
@@ -265,6 +300,15 @@ export class StockCountsService {
           data: { countedQuantity: line.countedQuantity },
         });
       }
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'StockCount',
+        entityId: id,
+        entityCode: current.code,
+        branchId: await this.warehouseBranch(tx, current.warehouseId),
+        changes: { countedLines: dto.lines.length },
+      });
     });
     return ok(
       'Stock count lines updated successfully',
@@ -274,21 +318,31 @@ export class StockCountsService {
 
   /** DELETE /stock-counts/:id: soft delete, DRAFT only. */
   async remove(id: string, user: AuthUser) {
-    await this.getActive(id, user);
-    const deleted = await this.prisma.stockCount.updateMany({
-      where: {
-        id,
-        deletedAt: null,
-        status: DocumentStatus.DRAFT,
-        ...warehouseWhere(user),
-      },
-      data: { deletedAt: new Date() },
+    const current = await this.getActive(id, user);
+    await this.prisma.$transaction(async (tx) => {
+      const deleted = await tx.stockCount.updateMany({
+        where: {
+          id,
+          deletedAt: null,
+          status: DocumentStatus.DRAFT,
+          ...warehouseWhere(user),
+        },
+        data: { deletedAt: new Date() },
+      });
+      if (deleted.count === 0) {
+        throw invalidStatus(
+          'Only a DRAFT stock count can be deleted (a POSTED count is final)',
+        );
+      }
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'StockCount',
+        entityId: id,
+        entityCode: current.code,
+        branchId: await this.warehouseBranch(tx, current.warehouseId),
+      });
     });
-    if (deleted.count === 0) {
-      throw invalidStatus(
-        'Only a DRAFT stock count can be deleted (a POSTED count is final)',
-      );
-    }
     return ok('Stock count deleted successfully', null);
   }
 
@@ -379,6 +433,14 @@ export class StockCountsService {
       }
       // LAST (Task 5): the entry of the differences (shortage / surplus).
       await this.journal.recordDocument(tx, 'SC', id, userId);
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.POST,
+        entityType: 'StockCount',
+        entityId: id,
+        entityCode: count.code,
+        branchId: await this.warehouseBranch(tx, count.warehouseId),
+      });
     });
     return ok('Stock count posted successfully', await this.getDetail(id));
   }

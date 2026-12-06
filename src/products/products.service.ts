@@ -14,10 +14,16 @@ import { assertExists } from '../utils/exists/assert-exists';
 import { assertNotUsedByDeleted } from '../utils/unique/deleted-unique';
 import type { AuthUser } from '../guards/auth.guard';
 import { warehouseWhere } from '../utils/permissions/branch-scope';
+import { AuditService } from '../audit/audit.service';
+import { auditChanges } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
 
 @Injectable()
 export class ProductsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   /** A soft-deleted (or missing) category / unit -> 400 DOES_NOT_EXIST. */
   private async assertRefs(categoryId?: string, primaryItemUnitId?: string) {
@@ -57,26 +63,36 @@ export class ProductsService {
     }
   }
 
-  async create(dto: CreateProductDto) {
+  async create(dto: CreateProductDto, user: AuthUser) {
     await this.assertRefs(dto.categoryId, dto.primaryItemUnitId);
     await assertNotUsedByDeleted(this.prisma.product, 'product', {
       barcode: dto.barcode,
     });
-    const product = await this.prisma.product.create({
-      data: {
-        code: await generateUniqueCode(this.prisma.product, 'PRD'),
-        barcode: dto.barcode,
-        name: dto.name,
-        categoryId: dto.categoryId,
-        primaryItemUnitId: dto.primaryItemUnitId,
-        itemType: dto.itemType,
-        costingMethod: dto.costingMethod,
-        retailPrice: dto.retailPrice,
-        wholesalePrice: dto.wholesalePrice,
-        bulkWholesalePrice: dto.bulkWholesalePrice,
-        reorderLimit: dto.reorderLimit,
-        hasExpiryDate: dto.hasExpiryDate,
-      },
+    const product = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.product.create({
+        data: {
+          code: await generateUniqueCode(tx.product, 'PRD'),
+          barcode: dto.barcode,
+          name: dto.name,
+          categoryId: dto.categoryId,
+          primaryItemUnitId: dto.primaryItemUnitId,
+          itemType: dto.itemType,
+          costingMethod: dto.costingMethod,
+          retailPrice: dto.retailPrice,
+          wholesalePrice: dto.wholesalePrice,
+          bulkWholesalePrice: dto.bulkWholesalePrice,
+          reorderLimit: dto.reorderLimit,
+          hasExpiryDate: dto.hasExpiryDate,
+        },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'Product',
+        entityId: created.id,
+        entityCode: created.code,
+      });
+      return created;
     });
     return ok('Product created successfully', product);
   }
@@ -122,7 +138,7 @@ export class ProductsService {
     return ok('Product fetched successfully', product);
   }
 
-  async update(id: string, dto: UpdateProductDto) {
+  async update(id: string, dto: UpdateProductDto, user: AuthUser) {
     const { data: current } = await this.findOne(id);
     if (
       dto.itemType === ItemType.SERVICE &&
@@ -153,21 +169,32 @@ export class ProductsService {
     await assertNotUsedByDeleted(this.prisma.product, 'product', {
       barcode: dto.barcode,
     });
-    const product = await this.prisma.product.update({
-      where: { id },
-      data: {
-        barcode: dto.barcode,
-        name: dto.name,
-        categoryId: dto.categoryId,
-        primaryItemUnitId: dto.primaryItemUnitId,
-        itemType: dto.itemType,
-        costingMethod: dto.costingMethod,
-        retailPrice: dto.retailPrice,
-        wholesalePrice: dto.wholesalePrice,
-        bulkWholesalePrice: dto.bulkWholesalePrice,
-        reorderLimit: dto.reorderLimit,
-        hasExpiryDate: dto.hasExpiryDate,
-      },
+    const product = await this.prisma.$transaction(async (tx) => {
+      const after = await tx.product.update({
+        where: { id },
+        data: {
+          barcode: dto.barcode,
+          name: dto.name,
+          categoryId: dto.categoryId,
+          primaryItemUnitId: dto.primaryItemUnitId,
+          itemType: dto.itemType,
+          costingMethod: dto.costingMethod,
+          retailPrice: dto.retailPrice,
+          wholesalePrice: dto.wholesalePrice,
+          bulkWholesalePrice: dto.bulkWholesalePrice,
+          reorderLimit: dto.reorderLimit,
+          hasExpiryDate: dto.hasExpiryDate,
+        },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'Product',
+        entityId: id,
+        entityCode: after.code,
+        changes: auditChanges(current, after),
+      });
+      return after;
     });
     return ok('Product updated successfully', product);
   }
@@ -187,12 +214,12 @@ export class ProductsService {
    * 3. Soft delete the product AND its active product units (their barcodes
    *    stay taken, like every soft-deleted row).
    */
-  async remove(id: string) {
+  async remove(id: string, user: AuthUser) {
     await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT 1 FROM "ProductInventory" WHERE "productId" = ${id} ORDER BY "id" FOR UPDATE`;
       const locked = await tx.$queryRaw<
-        { id: string }[]
-      >`SELECT "id" FROM "Product" WHERE "id" = ${id} AND "deletedAt" IS NULL FOR UPDATE`;
+        { id: string; code: string }[]
+      >`SELECT "id", "code" FROM "Product" WHERE "id" = ${id} AND "deletedAt" IS NULL FOR UPDATE`;
       if (locked.length === 0) {
         throw new NotFoundException(`Product with ID ${id} not found`);
       }
@@ -217,6 +244,13 @@ export class ProductsService {
         data: { deletedAt },
       });
       await tx.product.update({ where: { id }, data: { deletedAt } });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'Product',
+        entityId: id,
+        entityCode: locked[0].code,
+      });
     });
     return ok('Product deleted successfully', null);
   }

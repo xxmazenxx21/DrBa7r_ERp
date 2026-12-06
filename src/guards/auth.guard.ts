@@ -33,6 +33,7 @@ export interface AuthUser {
   permissions: PermissionKey[]; // the role's keys (unknown keys in the DB are dropped)
   allBranches: boolean; // isSuperAdmin || permissions has branches.all   (Task 4)
   canViewCost: boolean; // isSuperAdmin || permissions has cost.view      (Task 5)
+  ip?: string | null; // request.ip, copied by AuthGuard for the audit log only (Task 6)
 }
 
 /** A request after AuthGuard ran. */
@@ -84,7 +85,8 @@ export class AuthGuard implements CanActivate {
     if (!row) {
       throw new UnauthorizedException(); // deleted (or unknown) user: its token stops at once
     }
-    request.user = toAuthUser(row);
+    // the ip is only for the audit log (AuditService.log reads it from the user)
+    request.user = { ...toAuthUser(row), ip: request.ip ?? null };
     return true;
   }
 

@@ -8,6 +8,7 @@ import {
   Delete,
   Query,
 } from '@nestjs/common';
+import type { AuthUser } from '../guards/auth.guard';
 import { CustomerService } from './customer.service';
 import { CreateCustomerDto } from './dto/create-customer.dto';
 import { UpdateCustomerDto } from './dto/update-customer.dto';
@@ -24,9 +25,9 @@ export class CustomerController {
   @Permissions(P.CUSTOMERS_MANAGE)
   create(
     @Body() createCustomerDto: CreateCustomerDto,
-    @CurrentUser('sub') userId: string,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.customerService.create(createCustomerDto, userId);
+    return this.customerService.create(createCustomerDto, user);
   }
 
   @Get()
@@ -53,14 +54,14 @@ export class CustomerController {
   update(
     @Param('id') id: string,
     @Body() updateCustomerDto: UpdateCustomerDto,
-    @CurrentUser('sub') userId: string,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.customerService.update(id, updateCustomerDto, userId);
+    return this.customerService.update(id, updateCustomerDto, user);
   }
 
   @Delete(':id')
   @Permissions(P.CUSTOMERS_MANAGE)
-  remove(@Param('id') id: string) {
-    return this.customerService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.customerService.remove(id, user);
   }
 }

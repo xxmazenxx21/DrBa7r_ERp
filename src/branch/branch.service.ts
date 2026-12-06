@@ -5,21 +5,38 @@ import { PrismaService } from '../prisma/prisma.service';
 import { generateUniqueCode } from '../utils/code-generator/code.generator';
 import { ok } from '../utils/response/response';
 import { AccountsService } from '../accounts/accounts.service';
+import { AuditService } from '../audit/audit.service';
+import { auditChanges } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
+import { Prisma } from '../../generated/prisma/client.js';
+import type { AuthUser } from '../guards/auth.guard';
 
 @Injectable()
 export class BranchService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly accounts: AccountsService,
+    private readonly audit: AuditService,
   ) {}
 
-  async create(createBranchDto: CreateBranchDto) {
-    const branch = await this.prisma.branch.create({
-      data: {
-        name: createBranchDto.name,
-        address: createBranchDto.address,
-        code: await generateUniqueCode(this.prisma.branch, 'branch'),
-      },
+  async create(createBranchDto: CreateBranchDto, user: AuthUser) {
+    const branch = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.branch.create({
+        data: {
+          name: createBranchDto.name,
+          address: createBranchDto.address,
+          code: await generateUniqueCode(tx.branch, 'branch'),
+        },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'Branch',
+        entityId: created.id,
+        entityCode: created.code,
+        branchId: created.id,
+      });
+      return created;
     });
     return ok('Branch created successfully', branch);
   }
@@ -42,34 +59,66 @@ export class BranchService {
     return ok('Branch returned successfully', branch);
   }
 
-  async update(id: string, updateBranchDto: UpdateBranchDto) {
-    await this.findOne(id);
+  async update(id: string, updateBranchDto: UpdateBranchDto, user: AuthUser) {
     const { cashAccountId } = updateBranchDto;
     const data = {
       name: updateBranchDto.name,
       address: updateBranchDto.address,
       cashAccountId, // undefined = unchanged, null = back to acc-1101
     };
-    // A new cash box is checked under the chart lock, so the account can't be
-    // deleted / lose isCash / get a child while the branch starts using it.
+    const write = async (tx: Prisma.TransactionClient) => {
+      const before = await this.getActive(tx, id);
+      // A new cash box is checked under the chart lock, so the account can't be
+      // deleted / lose isCash / get a child while the branch starts using it.
+      if (cashAccountId != null) {
+        await this.accounts.assertCashAccount(tx, cashAccountId);
+      }
+      const after = await tx.branch.update({ where: { id }, data });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'Branch',
+        entityId: id,
+        entityCode: after.code,
+        branchId: id,
+        changes: auditChanges(before, after),
+      });
+      return after;
+    };
     const branch =
       cashAccountId === undefined
-        ? await this.prisma.branch.update({ where: { id }, data })
-        : await this.accounts.lockedTransaction(async (tx) => {
-            if (cashAccountId !== null) {
-              await this.accounts.assertCashAccount(tx, cashAccountId);
-            }
-            return tx.branch.update({ where: { id }, data });
-          });
+        ? await this.prisma.$transaction(write)
+        : await this.accounts.lockedTransaction(write);
     return ok('Branch updated successfully', branch);
   }
 
-  async remove(id: string) {
-    await this.findOne(id);
-    await this.prisma.branch.update({
-      where: { id },
-      data: { deletedAt: new Date() },
+  async remove(id: string, user: AuthUser) {
+    await this.prisma.$transaction(async (tx) => {
+      const branch = await this.getActive(tx, id);
+      await tx.branch.update({
+        where: { id },
+        data: { deletedAt: new Date() },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'Branch',
+        entityId: id,
+        entityCode: branch.code,
+        branchId: id,
+      });
     });
     return ok('Branch deleted successfully', null);
+  }
+
+  /** The active branch, read in the write's tx; missing / deleted -> the same 404 as GET. */
+  private async getActive(tx: Prisma.TransactionClient, id: string) {
+    const branch = await tx.branch.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!branch) {
+      throw new NotFoundException(`Branch with id ${id} not found`);
+    }
+    return branch;
   }
 }

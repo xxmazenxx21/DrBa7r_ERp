@@ -8,6 +8,7 @@ import {
   Delete,
   Query,
 } from '@nestjs/common';
+import type { AuthUser } from '../guards/auth.guard';
 import { SupplierService } from './supplier.service';
 import { CreateSupplierDto } from './dto/create-supplier.dto';
 import { UpdateSupplierDto } from './dto/update-supplier.dto';
@@ -24,9 +25,9 @@ export class SupplierController {
   @Permissions(P.SUPPLIERS_MANAGE)
   create(
     @Body() createSupplierDto: CreateSupplierDto,
-    @CurrentUser('sub') userId: string,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.supplierService.create(createSupplierDto, userId);
+    return this.supplierService.create(createSupplierDto, user);
   }
 
   @Get()
@@ -53,14 +54,14 @@ export class SupplierController {
   update(
     @Param('id') id: string,
     @Body() updateSupplierDto: UpdateSupplierDto,
-    @CurrentUser('sub') userId: string,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.supplierService.update(id, updateSupplierDto, userId);
+    return this.supplierService.update(id, updateSupplierDto, user);
   }
 
   @Delete(':id')
   @Permissions(P.SUPPLIERS_MANAGE)
-  remove(@Param('id') id: string) {
-    return this.supplierService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.supplierService.remove(id, user);
   }
 }

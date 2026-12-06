@@ -42,6 +42,9 @@ import { resolveCurrency } from '../utils/document/document-currency';
 import { CreateSalesInvoiceDto } from './dto/create-sales-invoice.dto';
 import { UpdateSalesInvoiceDto } from './dto/update-sales-invoice.dto';
 import { SalesInvoiceQueryDto } from './dto/sales-invoice-query.dto';
+import { AuditService } from '../audit/audit.service';
+import { auditChanges, auditChangesWithLines } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
 
 type Tx = Prisma.TransactionClient;
 const ZERO = new Prisma.Decimal(0);
@@ -186,6 +189,7 @@ export class SalesInvoicesService {
     private readonly productUnits: ProductUnitsService,
     private readonly stock: StockService,
     private readonly journal: JournalService,
+    private readonly audit: AuditService,
   ) {}
 
   // ------------------------------------------------------------ helpers
@@ -323,18 +327,27 @@ export class SalesInvoicesService {
   private async insertInvoice(
     tx: Tx,
     built: Awaited<ReturnType<SalesInvoicesService['build']>>,
-    userId: string,
+    user: AuthUser,
   ) {
     const code = await this.numbering.next(tx, 'SI', built.header.invoiceDate);
-    return tx.salesInvoice.create({
+    const created = await tx.salesInvoice.create({
       data: {
         ...built.header,
         code,
-        createdBy: userId,
+        createdBy: user.sub,
         lines: { create: built.lineRows },
       },
-      select: { id: true, code: true },
+      select: { id: true, code: true, branchId: true },
     });
+    await this.audit.log(tx, {
+      user,
+      action: AuditAction.CREATE,
+      entityType: 'SalesInvoice',
+      entityId: created.id,
+      entityCode: created.code,
+      branchId: created.branchId,
+    });
+    return { id: created.id, code: created.code };
   }
 
   // ------------------------------------------------------------ CRUD
@@ -359,7 +372,7 @@ export class SalesInvoicesService {
       lines: dto.lines,
     });
     const { id } = await this.prisma.$transaction((tx) =>
-      this.insertInvoice(tx, built, user.sub),
+      this.insertInvoice(tx, built, user),
     );
     return ok('Sales invoice created successfully', await this.getDetail(id));
   }
@@ -411,7 +424,7 @@ export class SalesInvoicesService {
         notes: l.notes,
       })),
     });
-    return this.insertInvoice(tx, built, user.sub);
+    return this.insertInvoice(tx, built, user);
   }
 
   /** GET /sales-invoices: filters + search, newest first, paginated. */
@@ -551,7 +564,11 @@ export class SalesInvoicesService {
       if (claimed.count === 0) {
         throw invalidStatus('Only a DRAFT invoice can be edited');
       }
-      await tx.salesInvoice.update({
+      const before = await tx.salesInvoice.findUniqueOrThrow({
+        where: { id },
+        include: { _count: { select: { lines: true } } },
+      });
+      const after = await tx.salesInvoice.update({
         where: { id },
         data: {
           invoiceDate,
@@ -572,6 +589,22 @@ export class SalesInvoicesService {
             }),
         },
       });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'SalesInvoice',
+        entityId: id,
+        entityCode: after.code,
+        branchId: after.branchId,
+        changes: resolved
+          ? auditChangesWithLines(
+              before,
+              after,
+              before._count.lines,
+              resolved.length,
+            )
+          : auditChanges(before, after),
+      });
     });
     return ok('Sales invoice updated successfully', await this.getDetail(id));
   }
@@ -586,7 +619,7 @@ export class SalesInvoicesService {
    */
   async remove(id: string, user: AuthUser) {
     const userId = user.sub;
-    await this.getActive(id, user);
+    const current = await this.getActive(id, user);
     await this.prisma.$transaction(async (tx) => {
       const deleted = await tx.salesInvoice.updateMany({
         where: {
@@ -609,6 +642,14 @@ export class SalesInvoicesService {
           convertedToInvoiceId: null,
           modifiedBy: userId,
         },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'SalesInvoice',
+        entityId: id,
+        entityCode: current.code,
+        branchId: current.branchId,
       });
     });
     return ok('Sales invoice deleted successfully', null);
@@ -703,6 +744,14 @@ export class SalesInvoicesService {
       await tx.salesInvoice.update({ where: { id }, data: { totalCost } });
       // Week 4: the entry, last step, same transaction (rule 3).
       await this.journal.recordDocument(tx, 'SI', id, userId);
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.POST,
+        entityType: 'SalesInvoice',
+        entityId: id,
+        entityCode: invoice.code,
+        branchId: invoice.branchId,
+      });
     });
     return ok('Sales invoice posted successfully', await this.getDetail(id));
   }
@@ -840,6 +889,14 @@ export class SalesInvoicesService {
       }
       // Week 4: reverse the entry, last step, same transaction (rule 4).
       await this.journal.reverseDocument(tx, 'SI', id, userId);
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CANCEL,
+        entityType: 'SalesInvoice',
+        entityId: id,
+        entityCode: invoice.code,
+        branchId: invoice.branchId,
+      });
     });
     return ok('Sales invoice cancelled successfully', await this.getDetail(id));
   }

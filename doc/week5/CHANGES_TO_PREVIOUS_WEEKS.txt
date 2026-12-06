@@ -20,7 +20,7 @@ One section per task. Each entry says:
 
 Every Week 5 task updates this file in the same commit.
 
-Last update: Week 5 Task 5 (commit "week5 task 5: hide cost fields").
+Last update: Week 5 Task 6 (commit "week5 task 6: audit log").
 
 
 =====================================================================
@@ -623,3 +623,77 @@ invoice answers lost totalCost / lineCost / stockUnitCost / grossProfit).
                     5)" removed (done); Week 5 progress: Task 5 done.
     Why           : keep CLAUDE.md in step with the code (project rule).
     Frontend      : no.
+
+
+=====================================================================
+Task 6 - audit log
+=====================================================================
+(New in Week 5, so not listed: src/audit (AuditService, auditChanges + spec,
+GET /audit-logs), doc/week5/audit.txt, FRONTEND PART 6.) Every old write
+endpoint now also writes ONE AuditLog line in its own transaction. No answer,
+status code, error, message or rule of an old endpoint changed: the whole
+requests.http from W2-0 (372 requests) gives the same status and the same
+body as before the task, the three big tests the same numbers.
+
+6.1 File / module : every service with a write of Weeks 1 - 4:
+                    branch, inventory, categories, item-unit, currency,
+                    products, product-units, product-inventory, customer,
+                    supplier, employees, users, auth, accounts,
+                    purchase-quotations, sales-quotations, purchase-invoices,
+                    sales-invoices, purchase-returns, sales-returns,
+                    stock-transfers, stock-counts, journal (manual entries),
+                    vouchers (+ the Week 5 roles service); their modules
+                    import AuditModule
+    Week          : Weeks 1 - 4 (code)
+    Change        : BEFORE: a write wrote the row(s) only; the Week 1
+                    services and some deletes / status changes wrote
+                    without a transaction (this.prisma.x.create / update /
+                    updateMany).
+                    AFTER: each write runs in ONE $transaction (or the
+                    existing one / lockedTransaction) and ends with
+                    AuditService.log(tx, ...) (CREATE / UPDATE / DELETE /
+                    POST / CANCEL / STATUS). The checks before the write and
+                    their order are unchanged (a 404 / 400 / 409 still comes
+                    first and writes nothing). Signatures: create / update /
+                    remove of the Week 1 services take the AuthUser
+                    (@CurrentUser()) instead of nothing / userId; the
+                    invoices' insertInvoice takes the AuthUser (it writes the
+                    CREATE line, also for convert-to-invoice).
+    Why           : Week 5 Task 6, decisions 11 and 12, rule 4.
+    Frontend      : no (same answers). The new screen is PART 6.
+
+6.2 File / module : src/auth/auth.service.ts, auth.controller.ts,
+                    src/users/users.controller.ts (POST /users/login)
+    Week          : Week 1 (login) / Week 5 Task 3 (password)
+    Change        : BEFORE: login / change password wrote nothing else.
+                    AFTER: LOGIN on success, LOGIN_FAILED on a wrong password
+                    or an unknown / deleted username (the same 401 "Invalid
+                    credentials" as before), PASSWORD_CHANGE; the controllers
+                    pass the client ip (@Ip()).
+    Why           : decision 11.
+    Frontend      : no.
+
+6.3 File / module : src/guards/auth.guard.ts (AuthUser)
+    Week          : Week 5 Task 2 (the guard)
+    Change        : + AuthUser.ip (optional) = request.ip, copied by AuthGuard
+                    so AuditService can store it. Not in any answer
+                    (GET /auth/me / login build their "user" object field by
+                    field).
+    Why           : the ip column of the audit log.
+    Frontend      : no.
+
+6.4 File / module : scripts/list-permissions.js, doc/week5/permissions.txt
+    Week          : Week 5 Task 2 (the table)
+    Change        : + the audit controller in the order list; the table has
+                    165 endpoints (+ GET /audit-logs, audit.view).
+    Why           : the table lists every endpoint.
+    Frontend      : read the new row.
+
+6.5 File / module : CLAUDE.md
+    Week          : all weeks
+    Change        : + the AuditService rule in Conventions (like the Stock
+                    and Journal rules), the audit module in Architecture, the
+                    spec in the npm test list; Week 5 progress: Task 6 done.
+    Why           : keep CLAUDE.md in step with the code (project rule).
+    Frontend      : no.
+

@@ -3,10 +3,17 @@ import { CreateInventoryDto } from './dto/create-inventory.dto';
 import { UpdateInventoryDto } from './dto/update-inventory.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ok } from '../utils/response/response';
+import { AuditService } from '../audit/audit.service';
+import { auditChanges } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
+import type { AuthUser } from '../guards/auth.guard';
 
 @Injectable()
 export class InventoryService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   private async assertBranch(branchId: string) {
     const branch = await this.prisma.branch.findFirst({
@@ -17,14 +24,29 @@ export class InventoryService {
     }
   }
 
-  async create(branchId: string, createInventoryDto: CreateInventoryDto) {
+  async create(
+    branchId: string,
+    createInventoryDto: CreateInventoryDto,
+    user: AuthUser,
+  ) {
     await this.assertBranch(branchId);
-    const inventory = await this.prisma.inventory.create({
-      data: {
-        branchId,
-        name: createInventoryDto.name,
-        address: createInventoryDto.address,
-      },
+    const inventory = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.inventory.create({
+        data: {
+          branchId,
+          name: createInventoryDto.name,
+          address: createInventoryDto.address,
+        },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'Inventory',
+        entityId: created.id,
+        entityCode: created.name,
+        branchId: created.branchId,
+      });
+      return created;
     });
     return ok('Inventory created successfully', inventory);
   }
@@ -58,23 +80,49 @@ export class InventoryService {
     return ok('Inventory returned successfully', inventory);
   }
 
-  async update(id: string, updateInventoryDto: UpdateInventoryDto) {
-    await this.findOne(id);
-    const inventory = await this.prisma.inventory.update({
-      where: { id },
-      data: {
-        name: updateInventoryDto.name,
-        address: updateInventoryDto.address,
-      },
+  async update(
+    id: string,
+    updateInventoryDto: UpdateInventoryDto,
+    user: AuthUser,
+  ) {
+    const { data: before } = await this.findOne(id);
+    const inventory = await this.prisma.$transaction(async (tx) => {
+      const after = await tx.inventory.update({
+        where: { id },
+        data: {
+          name: updateInventoryDto.name,
+          address: updateInventoryDto.address,
+        },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'Inventory',
+        entityId: id,
+        entityCode: after.name,
+        branchId: after.branchId,
+        changes: auditChanges(before, after),
+      });
+      return after;
     });
     return ok('Inventory updated successfully', inventory);
   }
 
-  async remove(id: string) {
-    await this.findOne(id);
-    await this.prisma.inventory.update({
-      where: { id },
-      data: { deletedAt: new Date() },
+  async remove(id: string, user: AuthUser) {
+    const { data: before } = await this.findOne(id);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.inventory.update({
+        where: { id },
+        data: { deletedAt: new Date() },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'Inventory',
+        entityId: id,
+        entityCode: before.name,
+        branchId: before.branchId,
+      });
     });
     return ok('Inventory deleted successfully', null);
   }

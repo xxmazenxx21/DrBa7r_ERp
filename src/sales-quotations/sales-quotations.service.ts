@@ -31,6 +31,9 @@ import {
   assertBranchInScope,
   branchWhere,
 } from '../utils/permissions/branch-scope';
+import { AuditService } from '../audit/audit.service';
+import { auditChanges, auditChangesWithLines } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
 
 const EDITABLE: QuotationStatus[] = [
   QuotationStatus.DRAFT,
@@ -80,6 +83,7 @@ export class SalesQuotationsService {
     private readonly numbering: NumberingService,
     private readonly productUnits: ProductUnitsService,
     private readonly salesInvoices: SalesInvoicesService,
+    private readonly audit: AuditService,
   ) {}
 
   /** The quotation, if it exists AND is in the user's branch scope (else 404). */
@@ -178,7 +182,7 @@ export class SalesQuotationsService {
 
     const { id } = await this.prisma.$transaction(async (tx) => {
       const code = await this.numbering.next(tx, 'SQ', quotationDate);
-      return tx.salesQuotation.create({
+      const created = await tx.salesQuotation.create({
         data: {
           code,
           quotationDate,
@@ -191,8 +195,17 @@ export class SalesQuotationsService {
           createdBy: userId,
           lines: { create: this.lineRows(dto.lines, resolved) },
         },
-        select: { id: true },
+        select: { id: true, code: true, branchId: true },
       });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'SalesQuotation',
+        entityId: created.id,
+        entityCode: created.code,
+        branchId: created.branchId,
+      });
+      return created;
     });
     return ok('Sales quotation created successfully', await this.getDetail(id));
   }
@@ -315,7 +328,11 @@ export class SalesQuotationsService {
       if (claimed.count === 0) {
         throw invalidStatus('Only DRAFT or SENT quotations can be edited');
       }
-      await tx.salesQuotation.update({
+      const before = await tx.salesQuotation.findUniqueOrThrow({
+        where: { id },
+        include: { _count: { select: { lines: true } } },
+      });
+      const after = await tx.salesQuotation.update({
         where: { id },
         data: {
           quotationDate,
@@ -334,6 +351,22 @@ export class SalesQuotationsService {
             }),
         },
       });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'SalesQuotation',
+        entityId: id,
+        entityCode: after.code,
+        branchId: after.branchId,
+        changes: resolved
+          ? auditChangesWithLines(
+              before,
+              after,
+              before._count.lines,
+              resolved.length,
+            )
+          : auditChanges(before, after),
+      });
     });
     return ok('Sales quotation updated successfully', await this.getDetail(id));
   }
@@ -343,19 +376,29 @@ export class SalesQuotationsService {
    * became an invoice) can't be deleted -> 409 INVALID_STATUS.
    */
   async remove(id: string, user: AuthUser) {
-    await this.getActive(id, user);
-    const deleted = await this.prisma.salesQuotation.updateMany({
-      where: {
-        id,
-        deletedAt: null,
-        ...branchWhere(user),
-        status: { not: QuotationStatus.CONVERTED },
-      },
-      data: { deletedAt: new Date() },
+    const current = await this.getActive(id, user);
+    await this.prisma.$transaction(async (tx) => {
+      const deleted = await tx.salesQuotation.updateMany({
+        where: {
+          id,
+          deletedAt: null,
+          ...branchWhere(user),
+          status: { not: QuotationStatus.CONVERTED },
+        },
+        data: { deletedAt: new Date() },
+      });
+      if (deleted.count === 0) {
+        throw invalidStatus("A CONVERTED quotation can't be deleted");
+      }
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'SalesQuotation',
+        entityId: id,
+        entityCode: current.code,
+        branchId: current.branchId,
+      });
     });
-    if (deleted.count === 0) {
-      throw invalidStatus("A CONVERTED quotation can't be deleted");
-    }
     return ok('Sales quotation deleted successfully', null);
   }
 
@@ -371,16 +414,31 @@ export class SalesQuotationsService {
     user: AuthUser,
   ) {
     const from = STATUS_FROM[dto.status];
-    const changed = await this.prisma.salesQuotation.updateMany({
-      where: { id, deletedAt: null, status: from, ...branchWhere(user) },
-      data: { status: dto.status },
+    await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.salesQuotation.updateMany({
+        where: { id, deletedAt: null, status: from, ...branchWhere(user) },
+        data: { status: dto.status },
+      });
+      if (changed.count === 0) {
+        const current = await this.getActive(id, user); // 404 if missing / not in scope
+        throw invalidStatus(
+          `Can't change status from ${current.status} to ${dto.status} (allowed: DRAFT -> SENT, SENT -> ACCEPTED or REJECTED)`,
+        );
+      }
+      const quotation = await tx.salesQuotation.findUniqueOrThrow({
+        where: { id },
+        select: { code: true, branchId: true },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.STATUS,
+        entityType: 'SalesQuotation',
+        entityId: id,
+        entityCode: quotation.code,
+        branchId: quotation.branchId,
+        changes: { status: { from, to: dto.status } },
+      });
     });
-    if (changed.count === 0) {
-      const current = await this.getActive(id, user); // 404 if missing / not in scope
-      throw invalidStatus(
-        `Can't change status from ${current.status} to ${dto.status} (allowed: DRAFT -> SENT, SENT -> ACCEPTED or REJECTED)`,
-      );
-    }
     return ok(
       'Sales quotation status updated successfully',
       await this.getDetail(id),
@@ -423,6 +481,20 @@ export class SalesQuotationsService {
       const quotation = await tx.salesQuotation.findUniqueOrThrow({
         where: { id },
         include: { lines: { orderBy: { id: 'asc' } } },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.STATUS,
+        entityType: 'SalesQuotation',
+        entityId: id,
+        entityCode: quotation.code,
+        branchId: quotation.branchId,
+        changes: {
+          status: {
+            from: QuotationStatus.ACCEPTED,
+            to: QuotationStatus.CONVERTED,
+          },
+        },
       });
       const created = await this.salesInvoices.createFromQuotation(
         tx,

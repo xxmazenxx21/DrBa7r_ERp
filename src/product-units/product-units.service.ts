@@ -12,12 +12,19 @@ import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists, doesNotExist } from '../utils/exists/assert-exists';
 import { assertNotUsedByDeleted } from '../utils/unique/deleted-unique';
+import { AuditService } from '../audit/audit.service';
+import { auditChanges } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
+import type { AuthUser } from '../guards/auth.guard';
 
 const ONE = new Prisma.Decimal(1);
 
 @Injectable()
 export class ProductUnitsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   /** The active product of the URL, or 404 (same message as GET /products/:id). */
   private async getProduct(productId: string) {
@@ -67,7 +74,7 @@ export class ProductUnitsService {
    * Adds a unit to a product. If the same unit was added before and deleted,
    * the old row is RESTORED with the new values (same id, message "restored").
    */
-  async create(productId: string, dto: CreateProductUnitDto) {
+  async create(productId: string, dto: CreateProductUnitDto, user: AuthUser) {
     const product = await this.getProduct(productId);
     await this.assertUnitAllowed(product, dto.itemUnitId);
 
@@ -101,19 +108,30 @@ export class ProductUnitsService {
       barcode: dto.barcode ?? null,
       retailPrice: dto.retailPrice ?? null,
     };
-    if (existing) {
-      const restored = await this.prisma.productUnit.update({
-        where: { id: existing.id },
-        data: { ...data, deletedAt: null },
-        include: { itemUnit: true },
+    // A restored row is logged as CREATE too (the unit is added again, same id).
+    const unit = await this.prisma.$transaction(async (tx) => {
+      const saved = existing
+        ? await tx.productUnit.update({
+            where: { id: existing.id },
+            data: { ...data, deletedAt: null },
+            include: { itemUnit: true },
+          })
+        : await tx.productUnit.create({
+            data: { ...data, productId, itemUnitId: dto.itemUnitId },
+            include: { itemUnit: true },
+          });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'ProductUnit',
+        entityId: saved.id,
+        entityCode: product.code,
       });
-      return ok('Product unit restored successfully', restored);
-    }
-    const unit = await this.prisma.productUnit.create({
-      data: { ...data, productId, itemUnitId: dto.itemUnitId },
-      include: { itemUnit: true },
+      return saved;
     });
-    return ok('Product unit created successfully', unit);
+    return existing
+      ? ok('Product unit restored successfully', unit)
+      : ok('Product unit created successfully', unit);
   }
 
   /**
@@ -155,7 +173,7 @@ export class ProductUnitsService {
   }
 
   /** PATCH /product-units/:id */
-  async update(id: string, dto: UpdateProductUnitDto) {
+  async update(id: string, dto: UpdateProductUnitDto, user: AuthUser) {
     const current = await this.getActive(id);
 
     if (dto.itemUnitId !== undefined && dto.itemUnitId !== current.itemUnitId) {
@@ -190,25 +208,45 @@ export class ProductUnitsService {
       barcode: dto.barcode,
     });
 
-    const unit = await this.prisma.productUnit.update({
-      where: { id },
-      data: {
-        itemUnitId: dto.itemUnitId,
-        factor: dto.factor,
-        barcode: dto.barcode,
-        retailPrice: dto.retailPrice,
-      },
-      include: { itemUnit: true },
+    const unit = await this.prisma.$transaction(async (tx) => {
+      const after = await tx.productUnit.update({
+        where: { id },
+        data: {
+          itemUnitId: dto.itemUnitId,
+          factor: dto.factor,
+          barcode: dto.barcode,
+          retailPrice: dto.retailPrice,
+        },
+        include: { itemUnit: true },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'ProductUnit',
+        entityId: id,
+        entityCode: current.product.code,
+        changes: auditChanges(current, after),
+      });
+      return after;
     });
     return ok('Product unit updated successfully', unit);
   }
 
   /** DELETE /product-units/:id (soft delete) */
-  async remove(id: string) {
-    await this.getActive(id);
-    await this.prisma.productUnit.update({
-      where: { id },
-      data: { deletedAt: new Date() },
+  async remove(id: string, user: AuthUser) {
+    const current = await this.getActive(id);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.productUnit.update({
+        where: { id },
+        data: { deletedAt: new Date() },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'ProductUnit',
+        entityId: id,
+        entityCode: current.product.code,
+      });
     });
     return ok('Product unit deleted successfully', null);
   }

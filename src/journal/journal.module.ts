@@ -5,9 +5,10 @@ import { JournalService } from './journal.service';
 import { JournalEntriesService } from './journal-entries.service';
 import { JournalEntriesController } from './journal-entries.controller';
 import { JournalBackfillService } from './journal-backfill.service';
+import { AuditModule } from '../audit/audit.module';
 
 @Module({
-  imports: [PrismaModule, NumberingModule],
+  imports: [AuditModule, PrismaModule, NumberingModule],
   controllers: [JournalEntriesController],
   providers: [JournalService, JournalEntriesService, JournalBackfillService],
   // Documents call JournalService in their own post / cancel transaction:

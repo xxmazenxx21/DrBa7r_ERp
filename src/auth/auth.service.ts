@@ -12,23 +12,45 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { ok } from '../utils/response/response';
 import type { AuthUser, JwtPayload } from '../guards/auth.guard';
 import { authUserSelect, authUserView, toAuthUser } from './auth-user';
+import { AuditService } from '../audit/audit.service';
+import { AuditAction } from '../../generated/prisma/enums.js';
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
+    private readonly audit: AuditService,
   ) {}
 
-  /** Used by both POST /auth/login and POST /users/login. */
-  async login(loginDto: LoginDto) {
+  /**
+   * Used by both POST /auth/login and POST /users/login.
+   * Audit (no tx, this.prisma): LOGIN on success; LOGIN_FAILED on a wrong
+   * password (userId set) or an unknown / deleted username (userId null for
+   * an unknown one), username = the typed one (first 50 characters).
+   */
+  async login(loginDto: LoginDto, ip: string | null = null) {
     const user = await this.prisma.user.findUnique({
       where: { username: loginDto.username },
       select: { ...authUserSelect, password: true, deletedAt: true },
     });
 
+    const loginFailed = async () => {
+      await this.audit.log(this.prisma, {
+        user: user ? toAuthUser(user) : null,
+        username: loginDto.username,
+        action: AuditAction.LOGIN_FAILED,
+        entityType: 'User',
+        entityId: user?.id ?? null,
+        entityCode: user?.username ?? null,
+        branchId: user?.branchId ?? null,
+        ip,
+      });
+      return new UnauthorizedException('Invalid credentials');
+    };
+
     if (!user || user.deletedAt) {
-      throw new UnauthorizedException('Invalid credentials');
+      throw await loginFailed();
     }
 
     const isPasswordValid = await comparePassword(
@@ -36,12 +58,21 @@ export class AuthService {
       user.password,
     );
     if (!isPasswordValid) {
-      throw new UnauthorizedException('Invalid credentials');
+      throw await loginFailed();
     }
 
     await this.prisma.user.update({
       where: { id: user.id },
       data: { lastLoginDate: new Date() },
+    });
+    await this.audit.log(this.prisma, {
+      user: toAuthUser(user),
+      action: AuditAction.LOGIN,
+      entityType: 'User',
+      entityId: user.id,
+      entityCode: user.username,
+      branchId: user.branchId,
+      ip,
     });
 
     // Only who the user is: the role and its permissions are read from the DB
@@ -64,7 +95,8 @@ export class AuthService {
    * Wrong currentPassword -> 400 field currentPassword; the same password
    * again -> 400 field newPassword. Stored hashed; the current token stays valid.
    */
-  async changePassword(userId: string, dto: ChangePasswordDto) {
+  async changePassword(actor: AuthUser, dto: ChangePasswordDto) {
+    const userId = actor.sub;
     const user = await this.prisma.user.findFirst({
       where: { id: userId, deletedAt: null },
       select: { password: true },
@@ -90,9 +122,17 @@ export class AuthService {
         ),
       );
     }
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { password: await hashPassword(dto.newPassword) },
+    const password = await hashPassword(dto.newPassword);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: userId }, data: { password } });
+      await this.audit.log(tx, {
+        user: actor,
+        action: AuditAction.PASSWORD_CHANGE,
+        entityType: 'User',
+        entityId: userId,
+        entityCode: actor.username,
+        branchId: actor.branchId,
+      });
     });
     return ok('Password changed successfully', null);
   }

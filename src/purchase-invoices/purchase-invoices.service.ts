@@ -41,6 +41,9 @@ import { resolveCurrency } from '../utils/document/document-currency';
 import { CreatePurchaseInvoiceDto } from './dto/create-purchase-invoice.dto';
 import { UpdatePurchaseInvoiceDto } from './dto/update-purchase-invoice.dto';
 import { PurchaseInvoiceQueryDto } from './dto/purchase-invoice-query.dto';
+import { AuditService } from '../audit/audit.service';
+import { auditChanges, auditChangesWithLines } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
 
 type Tx = Prisma.TransactionClient;
 const ONE = new Prisma.Decimal(1);
@@ -168,6 +171,7 @@ export class PurchaseInvoicesService {
     private readonly productUnits: ProductUnitsService,
     private readonly stock: StockService,
     private readonly journal: JournalService,
+    private readonly audit: AuditService,
   ) {}
 
   // ------------------------------------------------------------ helpers
@@ -330,18 +334,27 @@ export class PurchaseInvoicesService {
   private async insertInvoice(
     tx: Tx,
     built: Awaited<ReturnType<PurchaseInvoicesService['build']>>,
-    userId: string,
+    user: AuthUser,
   ) {
     const code = await this.numbering.next(tx, 'PI', built.header.invoiceDate);
-    return tx.purchaseInvoice.create({
+    const created = await tx.purchaseInvoice.create({
       data: {
         ...built.header,
         code,
-        createdBy: userId,
+        createdBy: user.sub,
         lines: { create: built.lineRows },
       },
-      select: { id: true, code: true },
+      select: { id: true, code: true, branchId: true },
     });
+    await this.audit.log(tx, {
+      user,
+      action: AuditAction.CREATE,
+      entityType: 'PurchaseInvoice',
+      entityId: created.id,
+      entityCode: created.code,
+      branchId: created.branchId,
+    });
+    return { id: created.id, code: created.code };
   }
 
   // ------------------------------------------------------------ CRUD
@@ -370,7 +383,7 @@ export class PurchaseInvoicesService {
       true,
     );
     const { id } = await this.prisma.$transaction((tx) =>
-      this.insertInvoice(tx, built, user.sub),
+      this.insertInvoice(tx, built, user),
     );
     return ok(
       'Purchase invoice created successfully',
@@ -425,7 +438,7 @@ export class PurchaseInvoicesService {
       },
       false,
     );
-    return this.insertInvoice(tx, built, user.sub);
+    return this.insertInvoice(tx, built, user);
   }
 
   /** GET /purchase-invoices: filters + search, newest first, paginated. */
@@ -574,7 +587,11 @@ export class PurchaseInvoicesService {
       if (claimed.count === 0) {
         throw invalidStatus('Only a DRAFT invoice can be edited');
       }
-      await tx.purchaseInvoice.update({
+      const before = await tx.purchaseInvoice.findUniqueOrThrow({
+        where: { id },
+        include: { _count: { select: { lines: true } } },
+      });
+      const after = await tx.purchaseInvoice.update({
         where: { id },
         data: {
           supplierInvoiceNumber: dto.supplierInvoiceNumber,
@@ -596,6 +613,22 @@ export class PurchaseInvoicesService {
             }),
         },
       });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'PurchaseInvoice',
+        entityId: id,
+        entityCode: after.code,
+        branchId: after.branchId,
+        changes: resolved
+          ? auditChangesWithLines(
+              before,
+              after,
+              before._count.lines,
+              resolved.length,
+            )
+          : auditChanges(before, after),
+      });
     });
     return ok(
       'Purchase invoice updated successfully',
@@ -613,7 +646,7 @@ export class PurchaseInvoicesService {
    */
   async remove(id: string, user: AuthUser) {
     const userId = user.sub;
-    await this.getActive(id, user);
+    const current = await this.getActive(id, user);
     await this.prisma.$transaction(async (tx) => {
       const deleted = await tx.purchaseInvoice.updateMany({
         where: {
@@ -636,6 +669,14 @@ export class PurchaseInvoicesService {
           convertedToInvoiceId: null,
           modifiedBy: userId,
         },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'PurchaseInvoice',
+        entityId: id,
+        entityCode: current.code,
+        branchId: current.branchId,
       });
     });
     return ok('Purchase invoice deleted successfully', null);
@@ -779,6 +820,14 @@ export class PurchaseInvoicesService {
       }
       // Week 4: the entry, last step, same transaction (rule 3).
       await this.journal.recordDocument(tx, 'PI', id, userId);
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.POST,
+        entityType: 'PurchaseInvoice',
+        entityId: id,
+        entityCode: invoice.code,
+        branchId: invoice.branchId,
+      });
     });
     return ok('Purchase invoice posted successfully', await this.getDetail(id));
   }
@@ -866,6 +915,14 @@ export class PurchaseInvoicesService {
       }
       // Week 4: reverse the entry, last step, same transaction (rule 4).
       await this.journal.reverseDocument(tx, 'PI', id, userId);
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CANCEL,
+        entityType: 'PurchaseInvoice',
+        entityId: id,
+        entityCode: invoice.code,
+        branchId: invoice.branchId,
+      });
     });
     return ok(
       'Purchase invoice cancelled successfully',

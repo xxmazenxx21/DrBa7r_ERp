@@ -1,4 +1,5 @@
 import {
+  Ip,
   Controller,
   Get,
   Post,
@@ -34,8 +35,8 @@ export class UsersController {
   // Same as POST /auth/login.
   @Post('/login')
   @Public()
-  login(@Body() loginUserDto: LoginUserDto) {
-    return this.authService.login(loginUserDto);
+  login(@Body() loginUserDto: LoginUserDto, @Ip() ip: string) {
+    return this.authService.login(loginUserDto, ip);
   }
 
   @Get()

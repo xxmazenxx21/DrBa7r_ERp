@@ -38,6 +38,9 @@ import {
 import { CreateSalesReturnDto } from './dto/create-sales-return.dto';
 import { UpdateSalesReturnDto } from './dto/update-sales-return.dto';
 import { SalesReturnQueryDto } from './dto/sales-return-query.dto';
+import { AuditService } from '../audit/audit.service';
+import { auditChangesWithLines } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
 
 type Tx = Prisma.TransactionClient;
 const ZERO = new Prisma.Decimal(0);
@@ -135,6 +138,7 @@ export class SalesReturnsService {
     private readonly numbering: NumberingService,
     private readonly stock: StockService,
     private readonly journal: JournalService,
+    private readonly audit: AuditService,
   ) {}
 
   // ------------------------------------------------------------ helpers
@@ -385,15 +389,24 @@ export class SalesReturnsService {
     );
     const { id } = await this.prisma.$transaction(async (tx) => {
       const code = await this.numbering.next(tx, 'SR', built.header.returnDate);
-      return tx.salesReturn.create({
+      const created = await tx.salesReturn.create({
         data: {
           ...built.header,
           code,
           createdBy: userId,
           lines: { create: built.lineRows },
         },
-        select: { id: true },
+        select: { id: true, code: true, branchId: true },
       });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'SalesReturn',
+        entityId: created.id,
+        entityCode: created.code,
+        branchId: created.branchId,
+      });
+      return created;
     });
     return ok('Sales return created successfully', await this.getDetail(id));
   }
@@ -485,12 +498,30 @@ export class SalesReturnsService {
       if (claimed.count === 0) {
         throw invalidStatus('Only a DRAFT return can be edited');
       }
-      await tx.salesReturn.update({
+      const before = await tx.salesReturn.findUniqueOrThrow({
+        where: { id },
+        include: { _count: { select: { lines: true } } },
+      });
+      const after = await tx.salesReturn.update({
         where: { id },
         data: {
           ...built.header,
           lines: { deleteMany: {}, create: built.lineRows },
         },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'SalesReturn',
+        entityId: id,
+        entityCode: after.code,
+        branchId: after.branchId,
+        changes: auditChangesWithLines(
+          before,
+          after,
+          before._count.lines,
+          built.lineRows.length,
+        ),
       });
     });
     return ok('Sales return updated successfully', await this.getDetail(id));
@@ -498,21 +529,31 @@ export class SalesReturnsService {
 
   /** DELETE /sales-returns/:id: soft delete, DRAFT only. */
   async remove(id: string, user: AuthUser) {
-    await this.getActive(id, user);
-    const deleted = await this.prisma.salesReturn.updateMany({
-      where: {
-        id,
-        deletedAt: null,
-        status: DocumentStatus.DRAFT,
-        ...branchWhere(user),
-      },
-      data: { deletedAt: new Date() },
+    const current = await this.getActive(id, user);
+    await this.prisma.$transaction(async (tx) => {
+      const deleted = await tx.salesReturn.updateMany({
+        where: {
+          id,
+          deletedAt: null,
+          status: DocumentStatus.DRAFT,
+          ...branchWhere(user),
+        },
+        data: { deletedAt: new Date() },
+      });
+      if (deleted.count === 0) {
+        throw invalidStatus(
+          'Only a DRAFT return can be deleted (cancel a POSTED return instead)',
+        );
+      }
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'SalesReturn',
+        entityId: id,
+        entityCode: current.code,
+        branchId: current.branchId,
+      });
     });
-    if (deleted.count === 0) {
-      throw invalidStatus(
-        'Only a DRAFT return can be deleted (cancel a POSTED return instead)',
-      );
-    }
     return ok('Sales return deleted successfully', null);
   }
 
@@ -618,6 +659,14 @@ export class SalesReturnsService {
       });
       // Week 4: the entry, last step, same transaction (rule 3).
       await this.journal.recordDocument(tx, 'SR', id, userId);
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.POST,
+        entityType: 'SalesReturn',
+        entityId: id,
+        entityCode: ret.code,
+        branchId: ret.branchId,
+      });
     });
     return ok('Sales return posted successfully', await this.getDetail(id));
   }
@@ -686,6 +735,14 @@ export class SalesReturnsService {
       }
       // Week 4: reverse the entry, last step, same transaction (rule 4).
       await this.journal.reverseDocument(tx, 'SR', id, userId);
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CANCEL,
+        entityType: 'SalesReturn',
+        entityId: id,
+        entityCode: ret.code,
+        branchId: ret.branchId,
+      });
     });
     return ok('Sales return cancelled successfully', await this.getDetail(id));
   }

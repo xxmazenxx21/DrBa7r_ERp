@@ -21,6 +21,10 @@ import {
 } from '../journal/balances';
 import { SystemAccount } from '../utils/accounting/system-accounts';
 import { StatementQueryDto } from '../utils/dto/statement-query.dto';
+import { AuditService } from '../audit/audit.service';
+import { auditChanges } from '../audit/audit-changes';
+import { AuditAction } from '../../generated/prisma/enums.js';
+import type { AuthUser } from '../guards/auth.guard';
 
 type Tx = Prisma.TransactionClient;
 
@@ -29,6 +33,7 @@ export class CustomerService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly journal: JournalService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -37,7 +42,8 @@ export class CustomerService {
    *   + (he owes us)  CUSTOMERS debit / OPENING_BALANCE (3102) credit
    *   - (we owe him)  the other way round
    */
-  async create(dto: CreateCustomerDto, userId: string) {
+  async create(dto: CreateCustomerDto, user: AuthUser) {
+    const userId = user.sub;
     const customer = await this.prisma.$transaction(async (tx) => {
       const created = await tx.customer.create({
         data: {
@@ -52,6 +58,13 @@ export class CustomerService {
         },
       });
       await this.journal.recordPartyOpening(tx, 'CUSTOMER', created, userId);
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'Customer',
+        entityId: created.id,
+        entityCode: created.code,
+      });
       return created;
     });
     return ok('customer created successfully', customer);
@@ -126,7 +139,8 @@ export class CustomerService {
    *    recorded (none when the new value is 0).
    * The same value (a form sent back unchanged) changes nothing.
    */
-  async update(id: string, dto: UpdateCustomerDto, userId: string) {
+  async update(id: string, dto: UpdateCustomerDto, user: AuthUser) {
+    const userId = user.sub;
     await this.getActive(id, 'customer not found');
     const customer = await this.prisma.$transaction(async (tx) => {
       // Two changes of the same customer run one after the other (NO KEY:
@@ -153,6 +167,14 @@ export class CustomerService {
       if (openingChanged) {
         await this.journal.replacePartyOpening(tx, 'CUSTOMER', updated, userId);
       }
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'Customer',
+        entityId: id,
+        entityCode: updated.code,
+        changes: auditChanges(current, updated),
+      });
       return updated;
     });
     return ok('customer updated successfully', customer);
@@ -186,8 +208,8 @@ export class CustomerService {
     }
   }
 
-  async remove(id: string) {
-    await this.getActive(id, 'customer not found');
+  async remove(id: string, user: AuthUser) {
+    const customer = await this.getActive(id, 'customer not found');
     // Like a currency used by invoices: a customer with any (not deleted)
     // sales invoice can't be deleted.
     const invoices = await this.prisma.salesInvoice.count({
@@ -210,9 +232,18 @@ export class CustomerService {
     // Week 4 Task 8: nor while it still owes us / we owe it (its opening
     // balance counts too).
     assertZeroBalance('Customer', await customerBalance(this.prisma, id));
-    await this.prisma.customer.update({
-      where: { id },
-      data: { deletedAt: new Date() },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.customer.update({
+        where: { id },
+        data: { deletedAt: new Date() },
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.DELETE,
+        entityType: 'Customer',
+        entityId: id,
+        entityCode: customer.code,
+      });
     });
     return ok('customer deleted successfully', null);
   }

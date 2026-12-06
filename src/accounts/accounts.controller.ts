@@ -8,6 +8,8 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import type { AuthUser } from '../guards/auth.guard';
+import { CurrentUser } from '../decorators/current-user.decorator';
 import { AccountsService } from './accounts.service';
 import { CreateAccountDto } from './dto/create-account.dto';
 import { UpdateAccountDto } from './dto/update-account.dto';
@@ -30,8 +32,8 @@ export class AccountsController {
 
   @Post()
   @Permissions(P.ACCOUNTS_MANAGE)
-  create(@Body() dto: CreateAccountDto) {
-    return this.accountsService.create(dto);
+  create(@Body() dto: CreateAccountDto, @CurrentUser() user: AuthUser) {
+    return this.accountsService.create(dto, user);
   }
 
   // Static routes stay BEFORE @Get(':id').
@@ -83,13 +85,17 @@ export class AccountsController {
 
   @Patch(':id')
   @Permissions(P.ACCOUNTS_MANAGE)
-  update(@Param('id') id: string, @Body() dto: UpdateAccountDto) {
-    return this.accountsService.update(id, dto);
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateAccountDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.accountsService.update(id, dto, user);
   }
 
   @Delete(':id')
   @Permissions(P.ACCOUNTS_MANAGE)
-  remove(@Param('id') id: string) {
-    return this.accountsService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.accountsService.remove(id, user);
   }
 }

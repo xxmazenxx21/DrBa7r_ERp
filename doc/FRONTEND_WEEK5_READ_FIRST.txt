@@ -4,8 +4,13 @@ FRONTEND - READ THIS FIRST (Week 5 backend changes: permissions, audit log, sett
 >>> This file is updated with every Week 5 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 5 fix after Task 3 (only a super admin manages super admins).
-What changes for you: on the users screen, a user who is not the system
+Last update: Week 5 Task 6 (audit log / سجل العمليات).
+What changes for you: a NEW screen, the audit log (GET /audit-logs, needs
+audit.view: PART 6), and a "السجل" button on every document screen. Nothing
+changes in the screens you already built: every answer and every error is
+exactly as before (the server writes the lines by itself), so no PART 0
+entry.
+Earlier: the fix after Task 3 (only a super admin manages super admins). What changes for you: on the users screen, a user who is not the system
 administrator can no longer give the role مدير النظام or edit / delete a user
 who has it (403 with field roleId / id): PART 0 entry 0.13. The admin: no
 change.
@@ -43,6 +48,7 @@ Changes to screens you already built (Week 1 / 2 / 3 / 4): PART 0 - check it
 first. New enum values and new keys: PART 1. Who may call what (permissions,
 hiding buttons): PART 2. The roles screen and change password: PART 3.
 Branch scope (who sees which branch): PART 4. Hidden cost fields: PART 5.
+The audit log screen: PART 6.
 The whole Week 5 plan (decisions, rules, modules by task, the 62 permissions,
 the default roles): doc/week5/00-overview.txt.
 
@@ -524,3 +530,74 @@ What to do in the frontend when canViewCost is false
   - Nothing changes in what you SEND: the same request bodies as before.
   - No new error: the server never answers 403 for the cost; it just leaves
     the keys out.
+
+
+=====================================================================
+PART 6 - THE AUDIT LOG SCREEN (سجل العمليات) (Task 6)
+=====================================================================
+(Full API: doc/week5/audit.txt.)
+
+What it is: every write in the system (create, edit, delete, post, cancel,
+status change, login, failed login, password change, later settings and
+import) leaves ONE line: who, what, on which record, when, what changed. The
+server writes it; you only READ it. Lines are never edited or deleted.
+
+Who sees it: user.permissions includes "audit.view" (default roles: مدير
+النظام, مدير, محاسب). Hide the menu item otherwise (the server answers 403).
+Not branch-scoped: the screen shows every branch.
+
+1) The screen: GET /audit-logs?page=&pageSize=&action=&userId=&entityType=
+   &entityId=&entityCode=&branchId=&dateFrom=&dateTo=
+   - paginated like the other lists: data.items + data.meta, newest first
+   - filters: a dropdown for action (labels below), a users dropdown
+     (GET /users) for userId, a dropdown for entityType (labels below), a
+     text box for entityCode (EXACT: "SI-2026-000003"), the branches dropdown
+     for branchId, two date pickers (YYYY-MM-DD, Cairo days, both included)
+   - columns: createdAt (show in Cairo time), username, action, entityType,
+     entityCode, branch name (from branchId), ip; a "التفاصيل" expander that
+     shows "changes" (below)
+
+2) The "السجل" button on every document / record screen
+   GET /audit-logs?entityType=<type>&entityId=<the record's id>
+   e.g. a sales invoice: ?entityType=SalesInvoice&entityId=cmx...  -> its
+   CREATE, UPDATE..., POST, CANCEL lines. A quotation converted to an invoice
+   has STATUS ACCEPTED -> CONVERTED; the invoice's own history starts with
+   CREATE (open the invoice's button for it).
+   entityType of each screen: Branch, Inventory (المخازن), Categories,
+   ItemUnit, Currency, Product, ProductUnit, ProductInventory (رصيد الصنف في
+   المخزن), Customer, Supplier, Employee, User, AppRole (الأدوار), Account
+   (دليل الحسابات), PurchaseQuotation, SalesQuotation, PurchaseInvoice,
+   SalesInvoice, PurchaseReturn, SalesReturn, StockTransfer, StockCount,
+   JournalEntry (القيد اليدوي), Voucher (سند القبض والصرف), CompanySetting
+   (Task 7).
+
+3) Showing "changes"
+   null                                      -> nothing to show
+   { "netTotal": { "from": "974.7", "to": "779.76" }, ... }
+                                             -> one row per key: الحقل | قبل | بعد
+                                                (numbers and dates come as strings)
+   "lines": { "from": 1, "to": 1 }           -> "عدد البنود: 1 -> 1" (the lines were replaced)
+   "password": { "from": "***", "to": "***" } -> "تم تغيير كلمة المرور"
+   "logo": { "changed": true }               -> "تم تغيير اللوجو" (Task 7)
+   "permissions": { "added": [...], "removed": [...] }
+                                             -> the Arabic labels of the keys (GET /permissions)
+   "status": { "from": "ACCEPTED", "to": "CONVERTED" }  -> the status labels
+   "countedLines": 3                         -> "تم إدخال عدد 3 بنود"
+   "reason": "جرد"                           -> "السبب: جرد" (manual stock edit)
+   "rows": 3                                 -> "عدد الصفوف: 3" (IMPORT, Task 9)
+   Field labels: use the labels of the same field on its screen.
+
+4) Arabic labels (suggested)
+   action: CREATE إنشاء · UPDATE تعديل · DELETE حذف · POST ترحيل · CANCEL
+   إلغاء · STATUS تغيير الحالة · LOGIN تسجيل دخول · LOGIN_FAILED محاولة دخول
+   فاشلة · PASSWORD_CHANGE تغيير كلمة المرور · IMPORT استيراد
+   entityType: Branch فرع · Inventory مخزن · Categories مجموعة أصناف ·
+   ItemUnit وحدة · Currency عملة · Product صنف · ProductUnit وحدة صنف ·
+   ProductInventory رصيد صنف في مخزن · Customer عميل · Supplier مورد ·
+   Employee موظف · User مستخدم · AppRole دور · Account حساب ·
+   PurchaseQuotation عرض سعر شراء · SalesQuotation عرض سعر بيع ·
+   PurchaseInvoice فاتورة شراء · SalesInvoice فاتورة بيع · PurchaseReturn
+   مرتجع شراء · SalesReturn مرتجع بيع · StockTransfer تحويل مخزني ·
+   StockCount جرد · JournalEntry قيد يومية · Voucher سند · CompanySetting
+   إعدادات الشركة
+   A LOGIN_FAILED line with userId null = "اسم مستخدم غير موجود: <username>".
