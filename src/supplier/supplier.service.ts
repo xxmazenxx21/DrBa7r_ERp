@@ -43,20 +43,8 @@ export class SupplierService {
    *   - (he owes us)  the other way round
    */
   async create(dto: CreateSupplierDto, user: AuthUser) {
-    const userId = user.sub;
     const supplier = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.supplier.create({
-        data: {
-          code: await generateUniqueCode(tx.supplier, 'SUP'),
-          name: dto.name,
-          taxNumber: dto.taxNumber,
-          contactPerson: dto.contactPerson,
-          phone: dto.phone,
-          email: dto.email,
-          openingBalance: dto.openingBalance,
-        },
-      });
-      await this.journal.recordPartyOpening(tx, 'SUPPLIER', created, userId);
+      const created = await this.createWith(tx, dto, user);
       await this.audit.log(tx, {
         user,
         action: AuditAction.CREATE,
@@ -67,6 +55,31 @@ export class SupplierService {
       return created;
     });
     return ok('supplier created successfully', supplier);
+  }
+
+  /**
+   * The whole logic of POST /supplier (code, row, the opening-balance entry) in
+   * the CALLER's transaction, without the audit line (create() adds CREATE;
+   * the Excel import, Week 5 Task 9, one IMPORT line for the whole file).
+   */
+  async createWith(
+    tx: Prisma.TransactionClient,
+    dto: CreateSupplierDto,
+    user: AuthUser,
+  ) {
+    const created = await tx.supplier.create({
+      data: {
+        code: await generateUniqueCode(tx.supplier, 'SUP'),
+        name: dto.name,
+        taxNumber: dto.taxNumber,
+        contactPerson: dto.contactPerson,
+        phone: dto.phone,
+        email: dto.email,
+        openingBalance: dto.openingBalance,
+      },
+    });
+    await this.journal.recordPartyOpening(tx, 'SUPPLIER', created, user.sub);
+    return created;
   }
 
   /**

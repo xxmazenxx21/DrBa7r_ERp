@@ -8,6 +8,7 @@ import { ItemType } from '../utils/enum/enum';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { PrismaService } from '../prisma/prisma.service';
+import { Prisma } from '../../generated/prisma/client.js';
 import { generateUniqueCode } from '../utils/code-generator/code.generator';
 import { ok } from '../utils/response/response';
 import { assertExists } from '../utils/exists/assert-exists';
@@ -27,15 +28,15 @@ export class ProductsService {
   ) {}
 
   /** A soft-deleted (or missing) category / unit -> 400 DOES_NOT_EXIST. */
-  private async assertRefs(categoryId?: string, primaryItemUnitId?: string) {
+  private async assertRefs(
+    categoryId?: string,
+    primaryItemUnitId?: string,
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
+  ) {
     if (categoryId !== undefined)
-      await assertExists(this.prisma.categories, 'categoryId', categoryId);
+      await assertExists(db.categories, 'categoryId', categoryId);
     if (primaryItemUnitId !== undefined)
-      await assertExists(
-        this.prisma.itemUnit,
-        'primaryItemUnitId',
-        primaryItemUnitId,
-      );
+      await assertExists(db.itemUnit, 'primaryItemUnitId', primaryItemUnitId);
   }
 
   /**
@@ -65,33 +66,8 @@ export class ProductsService {
   }
 
   async create(dto: CreateProductDto, user: AuthUser) {
-    await this.assertRefs(dto.categoryId, dto.primaryItemUnitId);
-    await assertNotUsedByDeleted(this.prisma.product, 'product', {
-      barcode: dto.barcode,
-    });
     const product = await this.prisma.$transaction(async (tx) => {
-      // Week 5 Task 8: not used by a product unit either (deleted ones count)
-      if (dto.barcode != null) {
-        await assertBarcodeFree(tx, dto.barcode, {}, 'Product');
-      }
-      const created = await tx.product.create({
-        data: {
-          code: await generateUniqueCode(tx.product, 'PRD'),
-          barcode: dto.barcode,
-          name: dto.name,
-          categoryId: dto.categoryId,
-          primaryItemUnitId: dto.primaryItemUnitId,
-          itemType: dto.itemType,
-          costingMethod: dto.costingMethod,
-          retailPrice: dto.retailPrice,
-          wholesalePrice: dto.wholesalePrice,
-          bulkWholesalePrice: dto.bulkWholesalePrice,
-          reorderLimit: dto.reorderLimit,
-          hasExpiryDate: dto.hasExpiryDate,
-          etaCodeType: dto.etaCodeType,
-          etaItemCode: dto.etaItemCode,
-        },
-      });
+      const created = await this.createWith(tx, dto);
       await this.audit.log(tx, {
         user,
         action: AuditAction.CREATE,
@@ -102,6 +78,42 @@ export class ProductsService {
       return created;
     });
     return ok('Product created successfully', product);
+  }
+
+  /**
+   * The whole logic of POST /products (checks, code, barcode rules, the row),
+   * in the CALLER's transaction and without the audit line: create() adds
+   * its CREATE line, the Excel import (Week 5 Task 9) one IMPORT line for the
+   * whole file. Every read goes through `tx`, so rows created earlier in the
+   * same import are seen.
+   */
+  async createWith(tx: Prisma.TransactionClient, dto: CreateProductDto) {
+    await this.assertRefs(dto.categoryId, dto.primaryItemUnitId, tx);
+    await assertNotUsedByDeleted(tx.product, 'product', {
+      barcode: dto.barcode,
+    });
+    // Week 5 Task 8: not used by a product unit either (deleted ones count)
+    if (dto.barcode != null) {
+      await assertBarcodeFree(tx, dto.barcode, {}, 'Product');
+    }
+    return tx.product.create({
+      data: {
+        code: await generateUniqueCode(tx.product, 'PRD'),
+        barcode: dto.barcode,
+        name: dto.name,
+        categoryId: dto.categoryId,
+        primaryItemUnitId: dto.primaryItemUnitId,
+        itemType: dto.itemType,
+        costingMethod: dto.costingMethod,
+        retailPrice: dto.retailPrice,
+        wholesalePrice: dto.wholesalePrice,
+        bulkWholesalePrice: dto.bulkWholesalePrice,
+        reorderLimit: dto.reorderLimit,
+        hasExpiryDate: dto.hasExpiryDate,
+        etaCodeType: dto.etaCodeType,
+        etaItemCode: dto.etaItemCode,
+      },
+    });
   }
 
   async findAll() {

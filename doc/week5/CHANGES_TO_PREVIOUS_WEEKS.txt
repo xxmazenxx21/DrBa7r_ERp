@@ -20,7 +20,7 @@ One section per task. Each entry says:
 
 Every Week 5 task updates this file in the same commit.
 
-Last update: Week 5 Task 8 (commit "week5 task 8: barcode across products and units, branch delete").
+Last update: Week 5 Task 9 (commit "week5 task 9: import from Excel").
 
 
 =====================================================================
@@ -824,6 +824,68 @@ requests) gives the same status and body as before the task.
                     "Deleting a branch that still has ..." and "A
                     product-unit barcode can equal another product's
                     barcode" removed (done); Week 5 progress: Task 8 done.
+    Why           : keep CLAUDE.md in step with the code (project rule).
+    Frontend      : no.
+
+
+=====================================================================
+Task 9 - import from Excel
+=====================================================================
+(New in Week 5, so not listed: src/import, doc/week5/import.txt, FRONTEND
+PART 9, scripts/make-import-fixtures.ts + test/fixtures/week5/*.xlsx.) No old
+answer, status or message changed: the whole requests.http from W2-0 (372
+requests) gives the same status and body as before the task.
+
+9.1 File / module : src/products/products.service.ts,
+                    src/product-units/product-units.service.ts,
+                    src/customer/customer.service.ts,
+                    src/supplier/supplier.service.ts,
+                    src/product-inventory/product-inventory.service.ts
+    Week          : Weeks 1 - 2 (code)
+    Change        : BEFORE: create() held the whole logic (some checks with
+                    this.prisma before the transaction).
+                    AFTER: the logic moved, unchanged and in the same order,
+                    to createWith(tx, dto[, user]) (products / customers /
+                    suppliers), createWith(tx, productId, dto) (product
+                    units) and openWith(tx, inventoryId, dto, user) (the
+                    opening stock), which read and write through the
+                    CALLER's tx. create() = ONE $transaction: createWith /
+                    openWith + its CREATE audit line. The import calls the
+                    same functions in ONE transaction for the whole file.
+                    ProductsService.assertRefs, ProductUnitsService.getProduct
+                    / assertUnitAllowed take an optional db (assertUnitAllowed
+                    is public for the import's preview).
+    Why           : Week 5 Task 9, rule 6 (no rule written twice).
+    Frontend      : no (same answers).
+
+9.2 File / module : src/products/products.module.ts, customer.module.ts,
+                    supplier.module.ts, product-inventory.module.ts
+    Week          : Week 1
+    Change        : + exports of their service (for the ImportModule).
+    Why           : Week 5 Task 9.
+    Frontend      : no.
+
+9.3 File / module : package.json / package-lock.json, tsconfig.build.json
+    Week          : Week 1 (the project)
+    Change        : + exceljs (dependency), + @types/multer (dev);
+                    tsconfig.build.json excludes "scripts" (the fixture
+                    script is run with ts-node, not built into dist).
+    Why           : Week 5 Task 9 (read / write .xlsx, the upload type).
+    Frontend      : no. (After the pull: npm install, or docker compose up
+                    -d --build.)
+
+9.4 File / module : scripts/list-permissions.js, doc/week5/permissions.txt
+    Week          : Week 5 Task 2 (the table)
+    Change        : + the import controller; 170 endpoints (+ GET
+                    /import/templates/:type, POST /import/:type, import.run).
+    Why           : the table lists every endpoint.
+    Frontend      : read the new rows.
+
+9.5 File / module : CLAUDE.md
+    Week          : all weeks
+    Change        : the import module, the rule "an import uses the
+                    services' createWith / openWith, never its own copy of a
+                    rule", the fixture script; Week 5 progress: Task 9 done.
     Why           : keep CLAUDE.md in step with the code (project rule).
     Frontend      : no.
 

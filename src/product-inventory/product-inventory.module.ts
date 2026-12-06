@@ -10,5 +10,6 @@ import { AuditModule } from '../audit/audit.module';
   imports: [AuditModule, PrismaModule, StockModule, JournalModule],
   controllers: [ProductInventoryController],
   providers: [ProductInventoryService],
+  exports: [ProductInventoryService], // the Excel import (Week 5 Task 9)
 })
 export class ProductInventoryModule {}

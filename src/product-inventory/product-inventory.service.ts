@@ -69,9 +69,48 @@ export class ProductInventoryService {
     createProductInventoryDto: CreateProductInventoryDto,
     user: AuthUser,
   ) {
+    const { result, restored } = await this.prisma.$transaction(async (tx) => {
+      const opened = await this.openWith(
+        tx,
+        inventoryId,
+        createProductInventoryDto,
+        user,
+      );
+      // a restored (soft-deleted) row is logged as CREATE too
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'ProductInventory',
+        entityId: opened.result.balance.id,
+        entityCode: opened.product.code,
+        branchId: opened.inventory.branchId,
+      });
+      return opened;
+    });
+    return ok(
+      restored
+        ? 'Product inventory restored successfully' // was soft-deleted
+        : 'Product inventory created successfully',
+      result.balance,
+    );
+  }
+
+  /**
+   * The whole logic of POST /product-inventory/inventory/:inventoryId (the
+   * warehouse in the user's branch scope, the product, SERVICE refused, one
+   * active row per product + warehouse, the OPENING adjustment and its
+   * 1104 / 3102 entry) in the CALLER's transaction, without the audit line
+   * (create() adds CREATE; the Excel import, Week 5 Task 9, one IMPORT line).
+   */
+  async openWith(
+    tx: Prisma.TransactionClient,
+    inventoryId: string,
+    dto: CreateProductInventoryDto,
+    user: AuthUser,
+  ) {
     const userId = user.sub;
     // a warehouse of another branch is 404, like a missing one (Week 5 Task 4)
-    const inventory = await this.prisma.inventory.findFirst({
+    const inventory = await tx.inventory.findFirst({
       where: {
         id: inventoryId,
         deletedAt: null,
@@ -81,18 +120,14 @@ export class ProductInventoryService {
 
     if (!inventory) throw new NotFoundException('Inventory not found');
 
-    const { productId, quantity, costPrice } = createProductInventoryDto;
+    const { productId, quantity, costPrice } = dto;
     // Missing or soft-deleted product -> 400 DOES_NOT_EXIST, field productId.
-    const product = await assertExists(
-      this.prisma.product,
-      'productId',
-      productId,
-    );
+    const product = await assertExists(tx.product, 'productId', productId);
     // SERVICE items have no stock -> 400.
-    await this.stock.assertNotService(this.prisma, productId);
+    await this.stock.assertNotService(tx, productId);
 
     // One row per product + warehouse (@@unique), deleted rows included.
-    const existing = await this.prisma.productInventory.findUnique({
+    const existing = await tx.productInventory.findUnique({
       where: { productId_inventoryId: { productId, inventoryId } },
     });
     if (existing && existing.deletedAt === null) {
@@ -106,34 +141,16 @@ export class ProductInventoryService {
       );
     }
 
-    const { balance } = await this.prisma.$transaction(async (tx) => {
-      const result = await this.stock.adjust(tx, {
-        productId,
-        warehouseId: inventoryId,
-        newQuantity: quantity,
-        newCost: costPrice,
-        type: 'OPENING',
-        userId,
-      });
-      await this.journal.recordStockAdjustment(tx, result, 'OPENING', userId);
-      // a restored (soft-deleted) row is logged as CREATE too
-      await this.audit.log(tx, {
-        user,
-        action: AuditAction.CREATE,
-        entityType: 'ProductInventory',
-        entityId: result.balance.id,
-        entityCode: product.code,
-        branchId: inventory.branchId,
-      });
-      return result;
+    const result = await this.stock.adjust(tx, {
+      productId,
+      warehouseId: inventoryId,
+      newQuantity: quantity,
+      newCost: costPrice,
+      type: 'OPENING',
+      userId,
     });
-
-    return ok(
-      existing
-        ? 'Product inventory restored successfully' // was soft-deleted
-        : 'Product inventory created successfully',
-      balance,
-    );
+    await this.journal.recordStockAdjustment(tx, result, 'OPENING', userId);
+    return { result, restored: !!existing, product, inventory };
   }
 
   async findAllByInventoryId(inventoryId: string, user: AuthUser) {

@@ -57,6 +57,7 @@ const ORDER = [
   'accounts',
   'audit', // Week 5 Task 6
   'settings', // Week 5 Task 7
+  'import', // Week 5 Task 9
 ];
 
 function controllerFiles(dir) {

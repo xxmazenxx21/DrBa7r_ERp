@@ -28,8 +28,11 @@ export class ProductUnitsService {
   ) {}
 
   /** The active product of the URL, or 404 (same message as GET /products/:id). */
-  private async getProduct(productId: string) {
-    const product = await this.prisma.product.findFirst({
+  private async getProduct(
+    productId: string,
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
+  ) {
+    const product = await db.product.findFirst({
       where: { id: productId, deletedAt: null },
       include: { primaryItemUnit: true },
     });
@@ -52,12 +55,14 @@ export class ProductUnitsService {
   /**
    * itemUnitId must be an active ItemUnit and must NOT be the product's
    * primary unit (that one is always factor 1 and is not stored here).
+   * Public for the Excel import's preview (Week 5 Task 9).
    */
-  private async assertUnitAllowed(
+  async assertUnitAllowed(
     product: { primaryItemUnitId: string },
     itemUnitId: string,
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
   ) {
-    await assertExists(this.prisma.itemUnit, 'itemUnitId', itemUnitId);
+    await assertExists(db.itemUnit, 'itemUnitId', itemUnitId);
     if (itemUnitId === product.primaryItemUnitId) {
       throw new BadRequestException(
         errorBody(
@@ -76,11 +81,39 @@ export class ProductUnitsService {
    * the old row is RESTORED with the new values (same id, message "restored").
    */
   async create(productId: string, dto: CreateProductUnitDto, user: AuthUser) {
-    const product = await this.getProduct(productId);
-    await this.assertUnitAllowed(product, dto.itemUnitId);
+    // A restored row is logged as CREATE too (the unit is added again, same id).
+    const { unit, restored } = await this.prisma.$transaction(async (tx) => {
+      const saved = await this.createWith(tx, productId, dto);
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CREATE,
+        entityType: 'ProductUnit',
+        entityId: saved.unit.id,
+        entityCode: saved.product.code,
+      });
+      return saved;
+    });
+    return restored
+      ? ok('Product unit restored successfully', unit)
+      : ok('Product unit created successfully', unit);
+  }
+
+  /**
+   * The whole logic of POST /products/:productId/units (checks, restore of a
+   * deleted row, barcode rules, the write) in the CALLER's transaction,
+   * without the audit line (create() adds CREATE; the Excel import, Week 5
+   * Task 9, one IMPORT line). Every read goes through `tx`.
+   */
+  async createWith(
+    tx: Prisma.TransactionClient,
+    productId: string,
+    dto: CreateProductUnitDto,
+  ) {
+    const product = await this.getProduct(productId, tx);
+    await this.assertUnitAllowed(product, dto.itemUnitId, tx);
 
     // One row per product + unit (@@unique), deleted rows included.
-    const existing = await this.prisma.productUnit.findUnique({
+    const existing = await tx.productUnit.findUnique({
       where: {
         productId_itemUnitId: { productId, itemUnitId: dto.itemUnitId },
       },
@@ -98,50 +131,37 @@ export class ProductUnitsService {
     // A barcode of ANOTHER deleted row -> 409; the restored row's own is fine.
     // Active duplicate -> PrismaExceptionFilter 409 "barcode already exists".
     await assertNotUsedByDeleted(
-      this.prisma.productUnit,
+      tx.productUnit,
       'product unit',
       { barcode: dto.barcode },
       existing?.id,
     );
+    // Week 5 Task 8: not used by a product either (a restore excludes its own row)
+    if (dto.barcode != null) {
+      await assertBarcodeFree(
+        tx,
+        dto.barcode,
+        { productUnitId: existing?.id },
+        'ProductUnit',
+      );
+    }
 
     const data = {
       factor: dto.factor,
       barcode: dto.barcode ?? null,
       retailPrice: dto.retailPrice ?? null,
     };
-    // A restored row is logged as CREATE too (the unit is added again, same id).
-    const unit = await this.prisma.$transaction(async (tx) => {
-      // Week 5 Task 8: not used by a product either (a restore excludes its own row)
-      if (dto.barcode != null) {
-        await assertBarcodeFree(
-          tx,
-          dto.barcode,
-          { productUnitId: existing?.id },
-          'ProductUnit',
-        );
-      }
-      const saved = existing
-        ? await tx.productUnit.update({
-            where: { id: existing.id },
-            data: { ...data, deletedAt: null },
-            include: { itemUnit: true },
-          })
-        : await tx.productUnit.create({
-            data: { ...data, productId, itemUnitId: dto.itemUnitId },
-            include: { itemUnit: true },
-          });
-      await this.audit.log(tx, {
-        user,
-        action: AuditAction.CREATE,
-        entityType: 'ProductUnit',
-        entityId: saved.id,
-        entityCode: product.code,
-      });
-      return saved;
-    });
-    return existing
-      ? ok('Product unit restored successfully', unit)
-      : ok('Product unit created successfully', unit);
+    const unit = existing
+      ? await tx.productUnit.update({
+          where: { id: existing.id },
+          data: { ...data, deletedAt: null },
+          include: { itemUnit: true },
+        })
+      : await tx.productUnit.create({
+          data: { ...data, productId, itemUnitId: dto.itemUnitId },
+          include: { itemUnit: true },
+        });
+    return { unit, restored: !!existing, product };
   }
 
   /**

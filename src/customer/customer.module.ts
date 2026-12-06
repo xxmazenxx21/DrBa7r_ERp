@@ -9,5 +9,6 @@ import { AuditModule } from '../audit/audit.module';
   imports: [AuditModule, PrismaModule, JournalModule],
   controllers: [CustomerController],
   providers: [CustomerService],
+  exports: [CustomerService], // the Excel import (Week 5 Task 9)
 })
 export class CustomerModule {}

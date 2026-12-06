@@ -4,8 +4,12 @@ FRONTEND - READ THIS FIRST (Week 5 backend changes: permissions, audit log, sett
 >>> This file is updated with every Week 5 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 5 Task 8 (barcode across products and units, branch delete).
-What changes for you: the scanner endpoint GET /products/barcode/:barcode
+Last update: Week 5 Task 9 (import from Excel).
+What changes for you: a NEW screen, the import (download a template, preview
+with dryRun, import: PART 9). Nothing changes in the screens you already
+built (the services were split internally; every answer is as before), so
+no PART 0 entry.
+Earlier: Task 8. What changes for you: the scanner endpoint GET /products/barcode/:barcode
 (PART 8); a barcode can no longer be both a product's and a unit's: a new 409
 on the product and product-unit forms (PART 0 entry 0.16); deleting a branch
 that still has warehouses / employees / users -> 400 (PART 0 entry 0.17).
@@ -56,7 +60,7 @@ Changes to screens you already built (Week 1 / 2 / 3 / 4): PART 0 - check it
 first. New enum values and new keys: PART 1. Who may call what (permissions,
 hiding buttons): PART 2. The roles screen and change password: PART 3.
 Branch scope (who sees which branch): PART 4. Hidden cost fields: PART 5.
-The audit log screen: PART 6. Company settings: PART 7. The barcode scanner: PART 8.
+The audit log screen: PART 6. Company settings: PART 7. The barcode scanner: PART 8. The import from Excel: PART 9.
 The whole Week 5 plan (decisions, rules, modules by task, the 62 permissions,
 the default roles): doc/week5/00-overview.txt.
 
@@ -772,4 +776,55 @@ On a sales / purchase invoice or quotation (the scan box above the lines):
   The server checks the line as always (getUnitFactor): you only send
   productId, itemUnitId, quantity and unitPrice.
 Labels: الباركود · الوحدة · المعامل (factor) · سعر الوحدة.
+
+
+=====================================================================
+PART 9 - IMPORT FROM EXCEL (الاستيراد من Excel) (Task 9)
+=====================================================================
+(Full API, every column and its rule: doc/week5/import.txt.)
+
+Who: user.permissions includes "import.run" (default: مدير النظام only);
+hide the menu item otherwise (403).
+
+The screen, step by step:
+  1) Pick the type: الأصناف (products) · العملاء (customers) · الموردين
+     (suppliers) · الأرصدة الافتتاحية (opening-stock). For opening-stock also
+     pick the warehouse (GET /inventory).
+  2) "تحميل القالب": GET /import/templates/<type> with the token; the answer
+     is the FILE (not JSON): save the blob as <type>.xlsx (fetch ->
+     response.blob() -> a download link). The user fills the sheet
+     "البيانات"; the sheet "تعليمات" explains every column.
+  3) "معاينة": POST /import/<type>?dryRun=true, multipart/form-data:
+       const form = new FormData();
+       form.append('file', file);                       // the chosen .xlsx
+       form.append('warehouseId', warehouseId);         // opening-stock only
+     (don't set Content-Type yourself: the browser adds the boundary).
+     200 data = { ok, total, valid, errors: [{ row, column, code, message }] }
+     - show "total صف · valid سليم · (total - valid) فيهم أخطاء"
+     - ok false: a table of the errors: الصف (row) | العمود (column) |
+       المشكلة (message, or your Arabic text by code below); the user fixes
+       the file and previews again
+     - ok true: enable "استيراد"
+  4) "استيراد": the same request WITHOUT dryRun -> 201 data = { type,
+     created }: "تم استيراد <created> صف". Everything is saved at once; any
+     error -> 400 and NOTHING is saved (then preview again).
+  The file's own errors (400 with field "file", or "warehouseId") come
+  before any row is checked: show the message near the upload box.
+
+Suggested Arabic texts:
+  row error codes:
+    VALIDATION_FAILED -> "قيمة غلط أو ناقصة"
+    DOES_NOT_EXIST    -> "مش موجود (اكتب الاسم زي ما هو في البرنامج)"
+    ALREADY_EXISTS    -> "الباركود مستخدم قبل كده"
+    BAD_REQUEST       -> show the message (a value not in the list, stock
+                         already in the warehouse, a service product ...)
+  file errors (field "file"):
+    "file is required"                         -> "اختار ملف"
+    "The file must be an Excel .xlsx file"     -> "الملف لازم يكون Excel بامتداد .xlsx"
+    "The file must be at most 5MB"             -> "حجم الملف لازم يكون أقل من 5 ميجا"
+    "The file has N rows: at most 5000 ..."    -> "أقصى عدد 5000 صف في المرة"
+    "The file has no data rows"                -> "الملف مفيهوش بيانات"
+    "Unknown column" / "Missing column(s)"     -> "عناوين الأعمدة لازم تكون زي القالب"
+    "The file has N error(s): check it ..."    -> "الملف فيه أخطاء: اعمل معاينة الأول"
+  warehouseId: "اختار المخزن".
 

@@ -1,0 +1,302 @@
+Import from Excel API Documentation (الاستيراد من Excel) - Week 5 Task 9
+======================================================================
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+What this is
+------------
+A new client brings 2,000 products and 300 customers in Excel. He downloads
+the template of a type, fills it, uploads it with ?dryRun=true (the preview)
+to see every error by row and column, fixes the file, and uploads it again:
+then the whole file is saved at once (Week 5 decision 17).
+4 types: products, customers, suppliers, opening-stock.
+
+Every row becomes the DTO of its screen (CreateProductDto, CreateCustomerDto
+...) and goes through the SAME service function as the screen (rule 6):
+  products      -> ProductsService.createWith (+ ProductUnitsService.createWith
+                   when the row has an extra unit)
+  customers     -> CustomerService.createWith (with its opening-balance entry,
+                   like POST /customer)
+  suppliers     -> SupplierService.createWith (with its opening-balance entry)
+  opening-stock -> ProductInventoryService.openWith (= POST
+                   /product-inventory/inventory/:id: an OPENING movement + the
+                   1104 / 3102 entry)
+So a product made by an import is exactly a product made by the screen (code
+PRD-..., the barcode rules of Task 8, ...).
+
+Authentication & access
+-----------------------
+  GET /import/templates/:type, POST /import/:type : import.run (default roles: مدير النظام only)
+  - no / invalid / expired token, or a deleted user -> 401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
+  - the role lacks import.run -> 403 { "statusCode": 403, "message": "You do not have permission to do this", "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+  - branch scope: opening-stock's warehouseId must be in the user's branch
+    (a role without branches.all), else 403 FORBIDDEN field warehouseId
+    "You can only work on your own branch". Products / customers /
+    suppliers are not branch-scoped (like their screens).
+
+---------------------------------------------------------
+IMPORT APIs
+---------------------------------------------------------
+
+1) Download a template
+   Method: GET
+   URL: /import/templates/:type        type = products | customers | suppliers | opening-stock
+   Response 200: the .xlsx file itself (NOT JSON):
+     Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+     Content-Disposition: attachment; filename="products.xlsx"
+   Two sheets: "البيانات" (the header row only: fill the rows under it) and
+   "تعليمات" (every column: required or not, its rule, an example; then an
+   example row). Text columns (barcode, phone, national id ...) are
+   formatted as text, so Excel keeps their digits and leading zeros.
+   Error 404 - unknown type:
+   { "statusCode": 404, "message": "Import type widgets not found", "error": "Not Found", "code": "NOT_FOUND", "field": null }
+
+2) Preview (dry run) - nothing is saved
+   Method: POST
+   URL: /import/:type?dryRun=true
+   Body: multipart/form-data
+     file        : the .xlsx file (required)
+     warehouseId : opening-stock only (required there; ignored by the other types)
+   Every check runs, with READS only. The answer lists ALL the errors (not
+   only the first), sorted by row, then by the column's place in the
+   template. If the preview says ok: true and the data doesn't change in
+   between, the import succeeds.
+
+   Response 200 (W5-18 of the Week 5 story, test/fixtures/week5/products-bad.xlsx):
+   {
+     "message": "Import file checked successfully",
+     "data": {
+       "ok": false,
+       "total": 3,                 <-- data rows (empty rows are skipped)
+       "valid": 2,                 <-- rows without any error
+       "errors": [
+         { "row": 3, "column": "المجموعة", "code": "DOES_NOT_EXIST", "message": "category \"معجون\" does not exist" }
+       ]
+     }
+   }
+   row = the Excel row number (the headers are row 1, the first data row is
+   2); column = the Arabic header.
+   A file without errors -> "ok": true, "valid" = "total", "errors": [].
+
+   More examples of row errors (from a test file):
+     { "row": 2, "column": "الباركود", "code": "ALREADY_EXISTS", "message": "barcode is already used by PRD-730131 معجون نعناع (قطعة)" }
+     { "row": 3, "column": "النوع", "code": "BAD_REQUEST", "message": "النوع must be \"مخزني\" or \"خدمي\"" }
+     { "row": 3, "column": "سعر القطاعي", "code": "VALIDATION_FAILED", "message": "retailPrice must not be less than 0" }
+     { "row": 4, "column": "الباركود", "code": "ALREADY_EXISTS", "message": "barcode is already used in row 3" }
+     { "row": 4, "column": "الوحدة الأساسية", "code": "DOES_NOT_EXIST", "message": "unit \"كيلو\" does not exist" }
+     { "row": 5, "column": "وحدة إضافية", "code": "BAD_REQUEST", "message": "itemUnitId is the product's primary unit (factor 1); it can't be added as another unit" }
+     { "row": 6, "column": "باركود الوحدة الإضافية", "code": "ALREADY_EXISTS", "message": "barcode is the same as the product barcode of this row" }
+     { "row": 9, "column": "المجموعة", "code": "VALIDATION_FAILED", "message": "categoryId should not be empty, categoryId must be a string" }
+     { "row": 2, "column": "الرقم القومي", "code": "VALIDATION_FAILED", "message": "nationalId must be 14 digits" }
+     { "row": 2, "column": "كود الصنف أو الباركود", "code": "BAD_REQUEST", "message": "already has stock in this warehouse: use a stock count or an adjustment" }
+     { "row": 3, "column": "كود الصنف أو الباركود", "code": "DOES_NOT_EXIST", "message": "product \"PRD-000000\" does not exist" }
+
+3) Import - everything or nothing
+   Method: POST
+   URL: /import/:type          (same body as the preview, without dryRun)
+   ONE transaction for the whole file (timeout 120 s): every check again,
+   then every row through its service function, then ONE audit line.
+   Any error (even one the preview didn't see, e.g. the data changed in
+   between) -> the whole file is rolled back. (5,000 products took about
+   22 seconds in the test.)
+
+   Response 201 (W5-19 / W5-20):
+   { "message": "Import completed successfully", "data": { "type": "products", "created": 3 } }
+   { "message": "Import completed successfully", "data": { "type": "opening-stock", "created": 3 } }
+   created = the rows saved (products: the products; their extra units are
+   part of the same row).
+
+   Error 400 - the file has row errors (nothing is saved):
+   { "statusCode": 400, "message": "The file has 1 error(s): check it with dryRun=true first",
+     "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "file" }
+   (A row that fails only while saving says which one, e.g. "The file has 1
+   error(s): row 4, الباركود: barcode already exists".)
+
+Errors of the request / the file (preview and import; nothing is checked further)
+   - unknown type -> 404 (above)
+   - no file -> 400 { "message": "file is required", "code": "VALIDATION_FAILED", "field": "file" }
+   - not an .xlsx (another extension, another type, or not a real Excel
+     file, e.g. a .csv) -> 400 { "message": "The file must be an Excel .xlsx file", "code": "BAD_REQUEST", "field": "file" }
+   - bigger than 5MB -> 400 { "message": "The file must be at most 5MB", "code": "BAD_REQUEST", "field": "file" }
+   - more than 5,000 data rows -> 400 { "message": "The file has 5001 rows: at most 5000 rows per import", "code": "BAD_REQUEST", "field": "file" }
+   - no data row -> 400 { "message": "The file has no data rows", ... "field": "file" }
+   - a header that is not a column of the type -> 400 { "message": "Unknown column \"السعر\"", ... }
+     a required column missing -> 400 { "message": "Missing column(s): \"الاسم\"", ... }
+     the same column twice -> 400 { "message": "The column \"الاسم\" appears twice", ... }
+   - opening-stock without warehouseId -> 400 { "message": "warehouseId is required for opening-stock", "code": "VALIDATION_FAILED", "field": "warehouseId" }
+     a missing / deleted warehouse -> 400 DOES_NOT_EXIST field warehouseId "warehouseId does not exist"
+   - ?dryRun=yes -> 400 VALIDATION_FAILED field dryRun "dryRun must be a boolean value" (only true / false)
+   All of them: { statusCode, message, error, code, field }.
+
+The file
+--------
+  - .xlsx only, up to 5MB, up to 5,000 data rows (empty rows are skipped
+    and not counted).
+  - The data is read from the sheet "البيانات" (else the first sheet).
+    Row 1 = the headers, exactly the Arabic titles below (a trailing "*" is
+    accepted); the order of the columns doesn't matter; an optional column
+    may be left out.
+  - Numbers may be typed as numbers or as text ("35"). A text column
+    (barcode, phone ...) typed as a number is read as its digits.
+
+The columns (* = required)
+--------------------------
+products:
+    الاسم *
+        نص
+        مثال: معجون نعناع
+    الباركود
+        نص؛ ميتكررش مع أي صنف أو وحدة صنف (ولا في الملف)
+        مثال: 6221000000031
+    المجموعة *
+        اسم مجموعة موجودة (من شاشة المجموعات)
+        مثال: أدوات العناية
+    الوحدة الأساسية *
+        اسم وحدة موجودة (من شاشة الوحدات)
+        مثال: قطعة
+    النوع
+        مخزني أو خدمي (الافتراضي مخزني)
+        مثال: مخزني
+    سعر القطاعي *
+        رقم ≥ 0، لحد 4 أرقام عشرية
+        مثال: 35
+    سعر الجملة *
+        رقم ≥ 0، لحد 4 أرقام عشرية
+        مثال: 32
+    سعر جملة الجملة *
+        رقم ≥ 0، لحد 4 أرقام عشرية
+        مثال: 30
+    حد الطلب
+        رقم ≥ 0 (الافتراضي 0)
+        مثال: 10
+    له صلاحية
+        نعم أو لا (الافتراضي لا)
+        مثال: لا
+    وحدة إضافية
+        اسم وحدة موجودة غير الوحدة الأساسية (مثلًا كرتونة)
+        مثال: كرتونة
+    معامل الوحدة الإضافية
+        كام وحدة أساسية في الوحدة الإضافية (رقم > 0)؛ إجباري لو فيه وحدة إضافية
+        مثال: 12
+    باركود الوحدة الإضافية
+        نص؛ ميتكررش مع أي صنف أو وحدة صنف (ولا في الملف)
+        مثال: 6221000000038
+    نوع كود المصلحة
+        GS1 أو EGS
+        مثال: EGS
+    كود الصنف عند المصلحة
+        نص لحد 100 حرف
+        مثال: EG-123-456
+
+customers:
+    الاسم *
+        نص
+        مثال: صيدلية النور
+    التليفون
+        نص
+        مثال: 01001234567
+    العنوان
+        نص
+        مثال: المعادي - شارع 9
+    الرقم الضريبي
+        نص
+        مثال: 300123456
+    السجل التجاري
+        نص
+        مثال: 12345
+    الحد الائتماني
+        رقم ≥ 0، لحد رقمين عشريين (0 = مفيش حد)
+        مثال: 5000
+    الرصيد الافتتاحي
+        رقم، ممكن سالب (+ العميل عليه لنا، − لينا عليه)، لحد رقمين عشريين
+        مثال: 1500
+    نوع العميل
+        شركة أو فرد أو أجنبي
+        مثال: شركة
+    الرقم القومي
+        14 رقم
+        مثال: 29901011234567
+
+suppliers:
+    الاسم *
+        نص
+        مثال: شركة الأمل للتوريدات
+    الرقم الضريبي
+        نص
+        مثال: 200987654
+    الشخص المسؤول
+        نص
+        مثال: أحمد علي
+    التليفون
+        نص
+        مثال: 01112223334
+    الإيميل
+        إيميل صحيح
+        مثال: sales@alamal.com
+    الرصيد الافتتاحي
+        رقم، ممكن سالب (+ لينا عليه للمورد، − المورد عليه لنا)، لحد رقمين عشريين
+        مثال: 2000
+
+opening-stock (+ warehouseId in the form):
+    كود الصنف أو الباركود *
+        كود الصنف (PRD-...) أو باركود الصنف نفسه؛ الصنف مرة واحدة في الملف ومالوش رصيد في المخزن ده
+        مثال: 6221000000031
+    الكمية *
+        رقم ≥ 0 بالوحدة الأساسية، لحد 4 أرقام عشرية
+        مثال: 40
+    تكلفة القطعة *
+        تكلفة الوحدة الأساسية، رقم ≥ 0، لحد 4 أرقام عشرية
+        مثال: 25
+
+The rules
+---------
+  - Each row -> the screen's DTO (plainToInstance + class-validator, the
+    same decorators as the screen); every invalid property -> one error on
+    its column (VALIDATION_FAILED, the class-validator message).
+  - References by NAME: the category and the units by name, trimmed,
+    case-insensitive, active only. None -> DOES_NOT_EXIST; several with that
+    name -> BAD_REQUEST "more than one category has this name".
+    opening-stock: the product by its code first (PRD-...), then by the
+    product's own barcode (not a unit's), active only.
+  - Inside the file: a barcode repeated in two rows (a product's or an extra
+    unit's) -> ALREADY_EXISTS on the second; the extra unit's barcode equal
+    to the product's of the same row -> ALREADY_EXISTS. The same product
+    twice in an opening-stock file -> BAD_REQUEST "the product is already in
+    row N".
+  - Against the DB: a barcode used by any product or product unit (deleted
+    ones count, Task 8) -> ALREADY_EXISTS; a product that already has an
+    active stock row in that warehouse -> BAD_REQUEST "already has stock in
+    this warehouse: use a stock count or an adjustment"; a SERVICE product
+    -> StockService's error (BAD_REQUEST); the extra unit = the primary unit
+    -> the product-units screen's error (BAD_REQUEST).
+  - Lists: النوع مخزني / خدمي, له صلاحية نعم / لا, نوع العميل شركة / فرد /
+    أجنبي; anything else -> BAD_REQUEST. نوع كود المصلحة GS1 / EGS is
+    checked by the DTO (VALIDATION_FAILED).
+
+Row error codes
+---------------
+  VALIDATION_FAILED  the DTO refused the value (empty but required, not a
+                     number, more than 4 decimals ...); message = class-validator's
+  DOES_NOT_EXIST     a category, unit or product that doesn't exist
+  ALREADY_EXISTS     a barcode already used (in the DB or in an earlier row)
+  BAD_REQUEST        any other rule (a name used twice, a product with
+                     stock, a SERVICE product, a value not in the list)
+
+Audit
+-----
+ONE line per successful import (none per row, none for a preview or a
+refused file): action IMPORT, entityType Product / Customer / Supplier /
+ProductInventory, changes { "rows": 3 }; opening-stock also entityId /
+entityCode = the warehouse id / name and branchId = the warehouse's branch.
+
+The Week 5 story (test/fixtures/week5, made by scripts/make-import-fixtures.ts)
+-------------------------------------------------------------------------------
+  W5-18 products-bad.xlsx ?dryRun=true -> 200 ok false, total 3, valid 2,
+        one error { row 3, "المجموعة", DOES_NOT_EXIST }; the same file without
+        dryRun -> 400 and no product is created.
+  W5-19 products.xlsx -> 201 created 3 (معجون نعناع, فرشة أطفال, خيط أسنان).
+  W5-20 opening-stock.xlsx to مخزن المعادي -> 201 created 3: 3 OPENING
+        movements and 3 entries 1104 / 3102 (1,000 + 480 + 450 = 1,930).
+        The audit log has 2 IMPORT lines.

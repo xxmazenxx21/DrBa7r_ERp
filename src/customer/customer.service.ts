@@ -43,27 +43,8 @@ export class CustomerService {
    *   - (we owe him)  the other way round
    */
   async create(dto: CreateCustomerDto, user: AuthUser) {
-    const userId = user.sub;
     const customer = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.customer.create({
-        data: {
-          code: await generateUniqueCode(tx.customer, 'CUS'),
-          name: dto.name,
-          taxNumber: dto.taxNumber,
-          commercialRecord: dto.commercialRecord,
-          phone: dto.phone,
-          address: dto.address,
-          creditLimit: dto.creditLimit,
-          openingBalance: dto.openingBalance,
-          customerType: dto.customerType,
-          nationalId: dto.nationalId,
-          governorate: dto.governorate,
-          city: dto.city,
-          street: dto.street,
-          buildingNumber: dto.buildingNumber,
-        },
-      });
-      await this.journal.recordPartyOpening(tx, 'CUSTOMER', created, userId);
+      const created = await this.createWith(tx, dto, user);
       await this.audit.log(tx, {
         user,
         action: AuditAction.CREATE,
@@ -74,6 +55,38 @@ export class CustomerService {
       return created;
     });
     return ok('customer created successfully', customer);
+  }
+
+  /**
+   * The whole logic of POST /customer (code, row, the opening-balance entry) in
+   * the CALLER's transaction, without the audit line (create() adds CREATE;
+   * the Excel import, Week 5 Task 9, one IMPORT line for the whole file).
+   */
+  async createWith(
+    tx: Prisma.TransactionClient,
+    dto: CreateCustomerDto,
+    user: AuthUser,
+  ) {
+    const created = await tx.customer.create({
+      data: {
+        code: await generateUniqueCode(tx.customer, 'CUS'),
+        name: dto.name,
+        taxNumber: dto.taxNumber,
+        commercialRecord: dto.commercialRecord,
+        phone: dto.phone,
+        address: dto.address,
+        creditLimit: dto.creditLimit,
+        openingBalance: dto.openingBalance,
+        customerType: dto.customerType,
+        nationalId: dto.nationalId,
+        governorate: dto.governorate,
+        city: dto.city,
+        street: dto.street,
+        buildingNumber: dto.buildingNumber,
+      },
+    });
+    await this.journal.recordPartyOpening(tx, 'CUSTOMER', created, user.sub);
+    return created;
   }
 
   /**

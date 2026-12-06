@@ -22,7 +22,7 @@ Base URL
 http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
 
 
-Where we are: Tasks 1 - 8 done
+Where we are: Tasks 1 - 9 done
 ------------------------------
 Task 1 (setup) added the new TABLES and the permission LIST in code:
   - 3 new tables: AppRole (the roles), AuditLog (the audit log, written since
@@ -110,6 +110,17 @@ Task 8 (barcode and small things):
   - DELETE /branch/:id refused while active warehouses, employees or users
     use the branch (doc/week1/branch.txt).
   - Changes for the frontend: PART 0 entries 0.16 / 0.17 and PART 8.
+Task 9 (import from Excel):
+  - New module src/import: GET /import/templates/:type (the .xlsx template)
+    and POST /import/:type (?dryRun=true = the preview, every error by row
+    and column; without it ONE transaction for the whole file, any error ->
+    400 and nothing saved), types products / customers / suppliers /
+    opening-stock, import.run; one IMPORT audit line (doc/week5/import.txt).
+  - Every row goes through the screen's DTO and the SAME service function:
+    ProductsService / ProductUnitsService / CustomerService /
+    SupplierService .createWith, ProductInventoryService.openWith (the old
+    create() methods now call them; no answer changed).
+  - Changes for the frontend: PART 9 (no PART 0 entry).
 
 
 The Week 5 story
