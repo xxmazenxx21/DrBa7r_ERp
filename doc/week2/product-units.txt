@@ -72,7 +72,9 @@ PRODUCT UNITS APIs
    Validation Rules:
    - itemUnitId: required string (an ACTIVE item unit, not the primary one)
    - factor: required number > 0, max 4 decimal places
-   - barcode: optional string (unique)
+   - barcode: optional string (unique). Since Week 5 Task 8 it must also not
+     be the barcode of ANY product (doc/week1/products.txt), deleted products
+     included
    - retailPrice: optional number >= 0, max 4 decimal places
 
    Request Example:
@@ -105,6 +107,12 @@ PRODUCT UNITS APIs
      { "statusCode": 409, "message": "barcode already exists", "error": "Conflict", "code": "ALREADY_EXISTS", "field": "barcode" }
    - 409 barcode of a DELETED product unit (of another product / unit)
      { "statusCode": 409, "message": "barcode belongs to a deleted product unit", "error": "Conflict", "code": "BELONGS_TO_DELETED", "field": "barcode" }
+   - 409 barcode is a PRODUCT's own barcode (any product, a deleted one too;
+     Week 5 Task 8). The unit in brackets = that product's primary unit:
+     { "statusCode": 409, "message": "barcode is already used by PRD-915885 فرشة (قطعة)", "error": "Conflict", "code": "ALREADY_EXISTS", "field": "barcode" }
+     A restored unit (POST of a deleted unit) may keep its own old barcode.
+   The scanner finds a unit by its barcode with GET /products/barcode/:barcode
+   (doc/week1/products.txt section 6).
    - 400 validation, e.g. factor 0
      { "statusCode": 400, "message": ["factor must be a positive number"], "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "factor" }
 

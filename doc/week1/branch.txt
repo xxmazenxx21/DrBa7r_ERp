@@ -134,6 +134,11 @@ BRANCH APIs
    Method: DELETE
    URL: /branch/:id
    Description: Soft delete (sets deletedAt). The branch disappears from lists.
+                Since Week 5 Task 8 (decision 16) it is REFUSED while the
+                branch still has active (not deleted) warehouses, employees
+                or users: move them to another branch or delete them first.
+                The check and the delete run in one transaction with the
+                branch row locked.
 
    Response Example:
    {
@@ -142,3 +147,7 @@ BRANCH APIs
    }
 
    Error Response (404): same as Get Branch By ID.
+   Error Response (400) - still used (only the non-zero counts are listed):
+   { "statusCode": 400, "message": "Branch has 2 warehouse(s), 1 employee(s), 1 user(s): move or delete them first",
+     "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+   { "statusCode": 400, "message": "Branch has 2 warehouse(s): move or delete them first", ... }

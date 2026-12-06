@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { generateUniqueCode } from '../utils/code-generator/code.generator';
 import { ok } from '../utils/response/response';
 import { assertExists } from '../utils/exists/assert-exists';
+import { assertBarcodeFree } from '../utils/unique/barcode';
 import { assertNotUsedByDeleted } from '../utils/unique/deleted-unique';
 import type { AuthUser } from '../guards/auth.guard';
 import { warehouseWhere } from '../utils/permissions/branch-scope';
@@ -69,6 +70,10 @@ export class ProductsService {
       barcode: dto.barcode,
     });
     const product = await this.prisma.$transaction(async (tx) => {
+      // Week 5 Task 8: not used by a product unit either (deleted ones count)
+      if (dto.barcode != null) {
+        await assertBarcodeFree(tx, dto.barcode, {}, 'Product');
+      }
       const created = await tx.product.create({
         data: {
           code: await generateUniqueCode(tx.product, 'PRD'),
@@ -106,6 +111,62 @@ export class ProductsService {
       orderBy: { createdAt: 'desc' },
     });
     return ok('Products fetched successfully', products);
+  }
+
+  /**
+   * GET /products/barcode/:barcode (Week 5 Task 8, the scanner): the product
+   * whose barcode it is (unit null, factor "1" = the primary unit), else the
+   * active product unit of an active product (unit + its factor). A barcode
+   * is in ONE table only (assertBarcodeFree). Deleted rows -> 404.
+   */
+  async findByBarcode(barcode: string) {
+    const productSelect = {
+      id: true,
+      code: true,
+      name: true,
+      barcode: true,
+      itemType: true,
+      retailPrice: true,
+      wholesalePrice: true,
+      bulkWholesalePrice: true,
+      primaryItemUnit: { select: { id: true, name: true } },
+    } as const;
+    const product = await this.prisma.product.findFirst({
+      where: { barcode, deletedAt: null },
+      select: productSelect,
+    });
+    if (product) {
+      return ok('Product returned successfully', {
+        product,
+        unit: null,
+        factor: '1',
+      });
+    }
+    const unit = await this.prisma.productUnit.findFirst({
+      where: { barcode, deletedAt: null, product: { deletedAt: null } },
+      select: {
+        id: true,
+        itemUnitId: true,
+        factor: true,
+        barcode: true,
+        retailPrice: true,
+        itemUnit: { select: { name: true } },
+        product: { select: productSelect },
+      },
+    });
+    if (!unit) throw new NotFoundException('Barcode not found');
+    return ok('Product returned successfully', {
+      product: unit.product,
+      unit: {
+        productUnitId: unit.id,
+        itemUnitId: unit.itemUnitId,
+        name: unit.itemUnit.name,
+        factor: unit.factor,
+        barcode: unit.barcode,
+        retailPrice: unit.retailPrice,
+      },
+      factor: unit.factor.toString(),
+    });
   }
 
   /**
@@ -172,6 +233,9 @@ export class ProductsService {
       barcode: dto.barcode,
     });
     const product = await this.prisma.$transaction(async (tx) => {
+      if (dto.barcode != null) {
+        await assertBarcodeFree(tx, dto.barcode, { productId: id }, 'Product');
+      }
       const after = await tx.product.update({
         where: { id },
         data: {

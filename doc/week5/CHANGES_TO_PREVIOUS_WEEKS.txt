@@ -20,7 +20,7 @@ One section per task. Each entry says:
 
 Every Week 5 task updates this file in the same commit.
 
-Last update: Week 5 Task 7 (commit "week5 task 7: company settings + ETA fields").
+Last update: Week 5 Task 8 (commit "week5 task 8: barcode across products and units, branch delete").
 
 
 =====================================================================
@@ -758,6 +758,72 @@ before the task (the ETA keys were already returned as null since Task 1).
                     / customer / products, the 1mb body limit + the 413
                     mapping, logo.spec.ts in the npm test list; Week 5
                     progress: Task 7 done.
+    Why           : keep CLAUDE.md in step with the code (project rule).
+    Frontend      : no.
+
+
+=====================================================================
+Task 8 - barcode across products and units, branch delete
+=====================================================================
+(New in Week 5, so not listed: src/utils/unique/barcode.ts, FRONTEND PART 8.)
+Before the code: SQL on the data of the whole requests.http for a barcode
+used both in "Product" and "ProductUnit" (deleted rows included): 0 rows
+(only one barcode existed at all). The whole requests.http from W2-0 (372
+requests) gives the same status and body as before the task.
+
+8.1 File / module : src/products/products.service.ts,
+                    src/product-units/product-units.service.ts
+    Week          : Week 1 (products) / Week 2 (product units)
+    Change        : BEFORE: a barcode was unique inside its own table only.
+                    AFTER: + assertBarcodeFree inside the write's tx (POST /
+                    PATCH products, POST incl. restore / PATCH product units):
+                    a barcode of the OTHER table (deleted rows count) -> 409
+                    ALREADY_EXISTS field barcode "barcode is already used by
+                    <code> <name> (<unit>)". The same-table checks and their
+                    messages are unchanged.
+    Why           : Week 5 Task 8, decision 15 (the scanner finds ONE thing).
+    Frontend      : yes, see PART 0 entry 0.16.
+
+8.2 File / module : src/products/products.controller.ts, products.service.ts
+    Week          : Week 1
+    Change        : + GET /products/barcode/:barcode (products.view, declared
+                    before /:id). Old routes unchanged.
+    Why           : Week 5 Task 8 (the scanner).
+    Frontend      : new endpoint, PART 8.
+
+8.3 File / module : src/branch/branch.service.ts (remove)
+    Week          : Week 1
+    Change        : BEFORE: DELETE /branch/:id soft-deleted any branch.
+                    AFTER: one tx, the branch locked FOR NO KEY UPDATE, then
+                    active warehouses / employees / users counted: any -> 400
+                    BAD_REQUEST field id "Branch has 2 warehouse(s), 1
+                    employee(s), 1 user(s): move or delete them first".
+    Why           : Week 5 Task 8, decision 16.
+    Frontend      : yes, see PART 0 entry 0.17.
+
+8.4 File / module : doc/week1/products.txt, doc/week2/product-units.txt,
+                    doc/week1/branch.txt
+    Week          : Weeks 1 - 2 (docs)
+    Change        : the cross-table barcode rule and its 409, products
+                    section 6 (the barcode endpoint), the branch delete rule.
+                    (The task names doc/week1/product-units.txt; the file is
+                    doc/week2/product-units.txt.)
+    Why           : docs describe the real behavior.
+    Frontend      : read them.
+
+8.5 File / module : scripts/list-permissions.js output, doc/week5/permissions.txt
+    Week          : Week 5 Task 2 (the table)
+    Change        : 168 endpoints (+ GET /products/barcode/:barcode).
+    Why           : the table lists every endpoint.
+    Frontend      : read the new row.
+
+8.6 File / module : CLAUDE.md
+    Week          : all weeks
+    Change        : the barcode rule (Known issues), the products barcode
+                    route, the branch delete rule; the Postponed lines
+                    "Deleting a branch that still has ..." and "A
+                    product-unit barcode can equal another product's
+                    barcode" removed (done); Week 5 progress: Task 8 done.
     Why           : keep CLAUDE.md in step with the code (project rule).
     Frontend      : no.
 

@@ -4,8 +4,12 @@ FRONTEND - READ THIS FIRST (Week 5 backend changes: permissions, audit log, sett
 >>> This file is updated with every Week 5 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 5 Task 7 (company settings + ETA fields).
-What changes for you: a NEW screen, the company settings (GET /settings for
+Last update: Week 5 Task 8 (barcode across products and units, branch delete).
+What changes for you: the scanner endpoint GET /products/barcode/:barcode
+(PART 8); a barcode can no longer be both a product's and a unit's: a new 409
+on the product and product-unit forms (PART 0 entry 0.16); deleting a branch
+that still has warehouses / employees / users -> 400 (PART 0 entry 0.17).
+Earlier: Task 7. What changes for you: a NEW screen, the company settings (GET /settings for
 everyone, PATCH /settings with settings.manage: PART 7), the optional ETA
 fields on 4 old screens (branch, unit, customer, product: PART 0 entry 0.14)
 and a JSON body over 1mb now answers 413 instead of 500 (PART 0 entry 0.15).
@@ -52,7 +56,7 @@ Changes to screens you already built (Week 1 / 2 / 3 / 4): PART 0 - check it
 first. New enum values and new keys: PART 1. Who may call what (permissions,
 hiding buttons): PART 2. The roles screen and change password: PART 3.
 Branch scope (who sees which branch): PART 4. Hidden cost fields: PART 5.
-The audit log screen: PART 6. Company settings: PART 7.
+The audit log screen: PART 6. Company settings: PART 7. The barcode scanner: PART 8.
 The whole Week 5 plan (decisions, rules, modules by task, the 62 permissions,
 the default roles): doc/week5/00-overview.txt.
 
@@ -339,6 +343,39 @@ onwards.
     You must: nothing for normal forms. Show the message below if you ever
             get 413.
     Suggested message: "البيانات المبعوتة كبيرة جدًا".
+
+
+0.16 Product form / product units - a barcode can't be a product's AND a unit's (Task 8)
+    Requests: POST /products, PATCH /products/:id,
+              POST /products/:productId/units, PATCH /product-units/:id
+    BEFORE: a unit's barcode could equal another product's barcode (and the
+            other way round): the scanner found two things.
+    AFTER:  a barcode already used in the OTHER table (deleted rows too) ->
+            409 { "statusCode": 409, "message": "barcode is already used by PRD-915885 فرشة (كرتونة)",
+                  "error": "Conflict", "code": "ALREADY_EXISTS", "field": "barcode" }
+            (the product's code + name, and in brackets the unit: the unit
+            row's unit, or the product's primary unit when it is a product's
+            own barcode). Nothing is saved. The old 409s inside the same
+            table are unchanged ("barcode already exists", "barcode belongs
+            to a deleted product" / "... product unit").
+    You must: show it under the barcode field. Same code / field as the old
+            "already exists", so an existing handler on code
+            ALREADY_EXISTS + field barcode keeps working; show the server's
+            message (it says where the barcode is).
+    Suggested message: "الباركود ده مستخدم قبل كده في صنف أو وحدة تانية" (+ the
+            product from the message).
+
+0.17 Branches screen - delete refused while the branch is used (Task 8)
+    Request: DELETE /branch/:id
+    BEFORE: any branch was deleted (soft), even with active warehouses,
+            employees or users on it.
+    AFTER:  refused while it still has active warehouses, employees or users
+            (only the non-zero counts are listed):
+            400 { "statusCode": 400, "message": "Branch has 2 warehouse(s), 1 employee(s), 1 user(s): move or delete them first",
+                  "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+            Nothing is deleted. An empty branch: 200 as before.
+    You must: show the message (e.g. as a toast on the delete button).
+    Suggested message: "الفرع ده لسه عليه مخازن أو موظفين أو مستخدمين: انقلهم أو امسحهم الأول".
 
 
 =====================================================================
@@ -701,4 +738,38 @@ ONE settings row for the whole company. No create, no delete.
 
 5) Every save writes one audit line (UPDATE CompanySetting, the changed
    fields; a changed logo appears as { changed: true }, PART 6).
+
+
+=====================================================================
+PART 8 - THE BARCODE SCANNER (Task 8)
+=====================================================================
+(Full API: doc/week1/products.txt section 6. The new 409: PART 0 entry 0.16.)
+
+One barcode = one thing: either a product's own barcode (= its primary unit,
+factor 1) or the barcode of one of its units (carton = 12 ...), never both.
+
+GET /products/barcode/:barcode   (products.view, like the products list)
+  200 data = {
+    product: { id, code, name, barcode, itemType, retailPrice,
+               wholesalePrice, bulkWholesalePrice, primaryItemUnit: { id, name } },
+    unit:    null | { productUnitId, itemUnitId, name, factor, barcode, retailPrice },
+    factor:  "1" | "12" ...        (a string)
+  }
+  404 { "message": "Barcode not found", "code": "NOT_FOUND" } -> show
+      "الباركود ده مش متسجل" and keep the cursor in the scan box.
+
+On a sales / purchase invoice or quotation (the scan box above the lines):
+  1) scan -> GET /products/barcode/<code> (encode it with encodeURIComponent)
+  2) unit null   -> a line with productId = product.id, itemUnitId =
+                    product.primaryItemUnit.id, quantity 1, unitPrice =
+                    product.retailPrice (or the wholesale price the user picked)
+     unit given  -> itemUnitId = unit.itemUnitId, quantity 1, unitPrice =
+                    unit.retailPrice when it is not null, else
+                    product.retailPrice × factor (a suggestion; the user may
+                    change it)
+  3) the same product + unit already on the invoice -> add 1 to its quantity
+     instead of a new line.
+  The server checks the line as always (getUnitFactor): you only send
+  productId, itemUnitId, quantity and unitPrice.
+Labels: الباركود · الوحدة · المعامل (factor) · سعر الوحدة.
 

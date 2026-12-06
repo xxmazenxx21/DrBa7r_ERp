@@ -22,7 +22,7 @@ Base URL
 http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
 
 
-Where we are: Tasks 1 - 7 done
+Where we are: Tasks 1 - 8 done
 ------------------------------
 Task 1 (setup) added the new TABLES and the permission LIST in code:
   - 3 new tables: AppRole (the roles), AuditLog (the audit log, written since
@@ -100,6 +100,16 @@ Task 7 (company settings + ETA fields):
     item-unit, customer and products (null clears, no business rule).
   - JSON bodies up to 1mb; bigger -> 413 (was 500 above 100kb).
   - Changes for the frontend: PART 0 entries 0.14 / 0.15 and PART 7.
+Task 8 (barcode and small things):
+  - A barcode is never repeated across Product and ProductUnit together
+    (deleted rows count): src/utils/unique/barcode.ts assertBarcodeFree,
+    under the advisory lock 'barcode', in the tx of every product / unit
+    write; 409 "barcode is already used by <code> <name> (<unit>)".
+  - GET /products/barcode/:barcode for the scanner (doc/week1/products.txt
+    section 6).
+  - DELETE /branch/:id refused while active warehouses, employees or users
+    use the branch (doc/week1/branch.txt).
+  - Changes for the frontend: PART 0 entries 0.16 / 0.17 and PART 8.
 
 
 The Week 5 story

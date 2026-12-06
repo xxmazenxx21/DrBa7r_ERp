@@ -11,6 +11,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists, doesNotExist } from '../utils/exists/assert-exists';
+import { assertBarcodeFree } from '../utils/unique/barcode';
 import { assertNotUsedByDeleted } from '../utils/unique/deleted-unique';
 import { AuditService } from '../audit/audit.service';
 import { auditChanges } from '../audit/audit-changes';
@@ -110,6 +111,15 @@ export class ProductUnitsService {
     };
     // A restored row is logged as CREATE too (the unit is added again, same id).
     const unit = await this.prisma.$transaction(async (tx) => {
+      // Week 5 Task 8: not used by a product either (a restore excludes its own row)
+      if (dto.barcode != null) {
+        await assertBarcodeFree(
+          tx,
+          dto.barcode,
+          { productUnitId: existing?.id },
+          'ProductUnit',
+        );
+      }
       const saved = existing
         ? await tx.productUnit.update({
             where: { id: existing.id },
@@ -209,6 +219,14 @@ export class ProductUnitsService {
     });
 
     const unit = await this.prisma.$transaction(async (tx) => {
+      if (dto.barcode != null) {
+        await assertBarcodeFree(
+          tx,
+          dto.barcode,
+          { productUnitId: id },
+          'ProductUnit',
+        );
+      }
       const after = await tx.productUnit.update({
         where: { id },
         data: {

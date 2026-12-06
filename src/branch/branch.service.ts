@@ -1,9 +1,14 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { CreateBranchDto } from './dto/create-branch.dto';
 import { UpdateBranchDto } from './dto/update-branch.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { generateUniqueCode } from '../utils/code-generator/code.generator';
 import { ok } from '../utils/response/response';
+import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { AccountsService } from '../accounts/accounts.service';
 import { AuditService } from '../audit/audit.service';
 import { auditChanges } from '../audit/audit-changes';
@@ -102,9 +107,42 @@ export class BranchService {
     return ok('Branch updated successfully', branch);
   }
 
+  /**
+   * DELETE /branch/:id (soft). Week 5 Task 8, decision 16: refused while
+   * active warehouses, employees or users still belong to the branch. ONE
+   * transaction: the branch row is locked FOR NO KEY UPDATE first, then the
+   * counts, then the soft delete.
+   */
   async remove(id: string, user: AuthUser) {
     await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM "Branch" WHERE id = ${id} AND "deletedAt" IS NULL
+        FOR NO KEY UPDATE`;
       const branch = await this.getActive(tx, id);
+      const warehouses = await tx.inventory.count({
+        where: { branchId: id, deletedAt: null },
+      });
+      const employees = await tx.employee.count({
+        where: { branchId: id, deletedAt: null },
+      });
+      const users = await tx.user.count({
+        where: { branchId: id, deletedAt: null },
+      });
+      const used = [
+        warehouses && `${warehouses} warehouse(s)`,
+        employees && `${employees} employee(s)`,
+        users && `${users} user(s)`,
+      ].filter(Boolean);
+      if (used.length) {
+        throw new BadRequestException(
+          errorBody(
+            400,
+            `Branch has ${used.join(', ')}: move or delete them first`,
+            ErrorCode.BAD_REQUEST,
+            'id',
+          ),
+        );
+      }
       await tx.branch.update({
         where: { id },
         data: { deletedAt: new Date() },

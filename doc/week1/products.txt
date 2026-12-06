@@ -10,7 +10,7 @@ Authentication & access
 All endpoints require:  Authorization: Bearer <access_token>   (see auth.txt)
 Who may call them (since Week 5 Task 2; every endpoint: doc/week5/permissions.txt).
 The role needs the permission; the system administrator (role-superadmin) passes all:
-  GET (list, one)                 : products.view
+  GET (list, one, barcode/:barcode): products.view
   POST, PATCH /:id, DELETE /:id   : products.manage
   - no / invalid / expired token, or a deleted user -> 401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
   - the role lacks the permission -> 403 { "statusCode": 403, "message": "You do not have permission to do this", "error": "Forbidden", "code": "FORBIDDEN", "field": null }
@@ -79,7 +79,9 @@ PRODUCTS APIs
    - retailPrice: required number, minimum 0, max 4 decimal places
    - wholesalePrice: required number, minimum 0, max 4 decimal places
    - bulkWholesalePrice: required number, minimum 0, max 4 decimal places
-   - barcode: optional string (must be unique)
+   - barcode: optional string (must be unique). Since Week 5 Task 8 it must
+     also not be the barcode of ANY product unit (doc/week2/product-units.txt),
+     deleted units included: one barcode = one thing for the scanner
    - costingMethod: optional, "WEIGHTED_AVERAGE" (default "WEIGHTED_AVERAGE")
    - reorderLimit: optional number, minimum 0, max 4 decimal places (default 0)
    - itemType / costingMethod / reorderLimit / hasExpiryDate: null -> 400
@@ -122,6 +124,9 @@ PRODUCTS APIs
      { "statusCode": 409, "message": "barcode already exists", "error": "Conflict", "code": "ALREADY_EXISTS", "field": "barcode" }
    - 409 barcode belongs to a DELETED product (the product is NOT restored):
      { "statusCode": 409, "message": "barcode belongs to a deleted product", "error": "Conflict", "code": "BELONGS_TO_DELETED", "field": "barcode" }
+   - 409 barcode is the barcode of a product UNIT (any product, a deleted unit
+     too; Week 5 Task 8). The message names the product (code + name) and the unit:
+     { "statusCode": 409, "message": "barcode is already used by PRD-915885 فرشة (كرتونة)", "error": "Conflict", "code": "ALREADY_EXISTS", "field": "barcode" }
 
 2) Get All Products
    Method: GET
@@ -239,7 +244,8 @@ PRODUCTS APIs
    Error Responses:
    - 404 same as Get Product By ID
    - 400 new categoryId / primaryItemUnitId does not exist or is deleted (same body as Create)
-   - 409 barcode used by another active or deleted product (same bodies as Create)
+   - 409 barcode used by another active or deleted product, or by a product
+     unit (same bodies as Create)
    - 400 itemType "SERVICE" while the product is still in a warehouse (Week 2)
      { "statusCode": 400, "message": "itemType can't be SERVICE while the product is in a warehouse; remove it from the warehouses first", "error": "Bad Request", "code": "BAD_REQUEST", "field": "itemType" }
      (DELETE its /product-inventory records first)
@@ -280,3 +286,53 @@ PRODUCTS APIs
    - 400 the product still has stock (N = the number of warehouses with stock):
      { "statusCode": 400, "message": "Product has stock in 2 warehouse(s): move or adjust it to 0 first", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
      Arabic: لا يمكن حذف الصنف: له رصيد في 2 مخزن. انقل الرصيد أو اجعله صفراً أولاً
+
+
+---------------------------------------------------------
+6) Find a product by barcode (the scanner, Week 5 Task 8)
+---------------------------------------------------------
+   Method: GET
+   URL: /products/barcode/:barcode          (products.view)
+   Description: What a scanned barcode is. A barcode is either a product's
+                own barcode (= its primary unit, factor 1) or the barcode of
+                one of its units (carton = 12 ...); it is never in both
+                (see Create). Only an ACTIVE product, or an ACTIVE unit of an
+                ACTIVE product, is found. Not branch-scoped, no cost key.
+
+   Response Example (200) - the barcode of a unit:
+   GET /products/barcode/6221000000024
+   {
+     "message": "Product returned successfully",
+     "data": {
+       "product": {
+         "id": "cmxbb4bjr000d2qphyt22wt7i",
+         "code": "PRD-915885",
+         "name": "فرشة",
+         "barcode": "6221000000017",
+         "itemType": "STOCK",
+         "retailPrice": "15",
+         "wholesalePrice": "13",
+         "bulkWholesalePrice": "12",
+         "primaryItemUnit": { "id": "cmxbb4biy00092qph6tok7fug", "name": "قطعة" }
+       },
+       "unit": {
+         "productUnitId": "cmxbb4bkr000h2qpheh0uljrr",
+         "itemUnitId": "cmxbb4bj9000b2qph3qnif64u",
+         "name": "كرتونة",
+         "factor": "12",
+         "barcode": "6221000000024",
+         "retailPrice": "170"           <-- the unit's own price (null = not set)
+       },
+       "factor": "12"
+     }
+   }
+
+   Response Example (200) - the product's own barcode:
+   GET /products/barcode/6221000000017
+   { "message": "Product returned successfully",
+     "data": { "product": { ...same keys }, "unit": null, "factor": "1" } }
+   unit null = the primary unit (product.primaryItemUnit), factor "1".
+
+   Error Response (404) - unknown barcode, or a deleted product / unit:
+   { "statusCode": 404, "message": "Barcode not found", "error": "Not Found", "code": "NOT_FOUND", "field": null }
+

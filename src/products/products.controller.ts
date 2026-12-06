@@ -34,6 +34,13 @@ export class ProductsController {
     return this.productsService.findAll();
   }
 
+  // Week 5 Task 8: the scanner. Declared BEFORE ':id'.
+  @Get('barcode/:barcode')
+  @Permissions(P.PRODUCTS_VIEW)
+  findByBarcode(@Param('barcode') barcode: string) {
+    return this.productsService.findByBarcode(barcode);
+  }
+
   @Get(':id')
   @Permissions(P.PRODUCTS_VIEW)
   findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
