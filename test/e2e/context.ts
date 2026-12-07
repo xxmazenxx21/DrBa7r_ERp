@@ -1,0 +1,71 @@
+/**
+ * What the steps keep between requests: the api (set once in beforeAll of
+ * big-test.e2e-spec.ts) and ONE object with the ids and tokens, named like
+ * the requests.http variables (@name w2brush -> ctx.w2brush = its data.id,
+ * @w5token -> ctx.w5token ...). A name ending in "Line" is the id of the
+ * first line of that response (w2post.response.body.$.data.lines[0].id ->
+ * ctx.w2postLine).
+ */
+import type { Api } from './app';
+
+export interface Context {
+  // WEEK 2 - THE BIG TEST
+  w2token: string;
+  w2egp: string;
+  w2branch: string;
+  w2warehouse: string;
+  w2category: string;
+  w2piece: string;
+  w2carton: string;
+  w2brush: string;
+  w2brushCode: string; // its PRD-... code (W5-16's message)
+  w2supplier: string;
+  w2cartonUnit: string;
+  w2stock: string;
+  w2quotation: string;
+  w2invoiceId: string;
+  w2postLine: string;
+  w2return: string;
+  // WEEK 3 - THE BIG TEST
+  w3token: string;
+  w3nasrBranch: string;
+  w3nasr: string;
+  w3customer: string;
+  w3quotation: string;
+  w3invoiceId: string;
+  w3postLine: string;
+  w3bigInvoice: string;
+  w3return: string;
+  w3transfer: string;
+  w3count: string;
+  w3countLine: string;
+  // WEEK 4 - THE BIG TEST
+  w4token: string;
+  w4capital: string;
+  w4rv: string;
+  w4pvSupplier: string;
+  w4pvExpense: string;
+  w4invoice: string;
+  // WEEK 5 - THE BIG TEST
+  w5token: string;
+  w5monaUser: string; // the user id of W5-3 (@name w5mona in requests.http)
+  w5karimUser: string;
+  w5karim: string; // karim's token
+  w5mona: string; // mona's token
+  w5invoice: string;
+}
+
+export const ctx = {} as Context;
+
+let current: Api | undefined;
+
+/** Called once by big-test.e2e-spec.ts after the app is up. */
+export function setApi(api: Api): void {
+  current = api;
+}
+
+/** The api of the running test app. */
+export function api(): Api {
+  if (!current) throw new Error('The e2e app is not started (setApi)');
+  return current;
+}

@@ -23,7 +23,7 @@ Every Week 6 task updates this file in the same commit. The Week 4 and Week 5
 files (doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt,
 doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt) stay as they are.
 
-Last update: Week 6 Task 1 (commit "week6 task 1: setup - 6 report permissions, default roles, reports module rules").
+Last update: Week 6 Task 2 (commit "week6 task 2: e2e tests - the four big tests with one command, fixed clock").
 
 
 =====================================================================
@@ -235,3 +235,108 @@ W5-24 ok.)
                     design decision "query id -> 404" now covers the reports.
     Why           : Task 1 g) + keep CLAUDE.md true.
     Frontend      : no.
+
+
+=====================================================================
+Task 2 - e2e tests: the four big tests with one command, fixed clock
+=====================================================================
+(No endpoint, answer, message or rule changed: the frontend sees nothing, so
+no PART 0 entry. The four big tests end with the same numbers, now checked by
+npm run test:e2e: 103 / 103.)
+
+2.1 File / module : src/main.ts
+    Week          : Week 1 (body limit Week 5 Task 7)
+    Change        : BEFORE: main.ts set the JSON body parser (1mb), the
+                    AppValidationPipe, the two filters (catch-all first,
+                    Prisma last) and CORS itself, then listen().
+                    AFTER:  assertRealClock() first (src/utils/clock.ts), then
+                    configureApp(app) (new src/app.setup.ts: the SAME four
+                    things in the same order), then listen(). With
+                    APP_FIXED_NOW set and NODE_ENV not "test" the API refuses
+                    to start with a clear message.
+    Why           : Task 2 b): the e2e app must be set up exactly like the
+                    real one, from ONE function.
+    Frontend      : no.
+
+2.2 File / module : src/utils/document/document-lines.ts (cairoDate, todayDate)
+    Week          : Week 2 (todayDate) / Week 4 Task 5 (cairoDate)
+    Change        : BEFORE: cairoDate(at = new Date()), todayDate() from
+                    new Date().
+                    AFTER:  cairoDate(at = now()), todayDate() from now()
+                    (src/utils/clock.ts). Outside the tests now() IS new Date(),
+                    so nothing changes; in the tests (NODE_ENV=test +
+                    APP_FIXED_NOW) "today" is 2026-12-07 10:00 Cairo.
+    Why           : Task 2 a), Week 6 rule 6: the opening / adjustment entries
+                    of W2-4, W2-15 and W5-20 and a quotation's isExpired must
+                    not depend on the day the tests run.
+    Frontend      : no.
+
+2.3 File / module : src/numbering/numbering.service.ts
+    Week          : Week 2 (Task 2)
+    Change        : BEFORE: next(tx, docType, date = new Date()).
+                    AFTER:  next(tx, docType, date = now()). Every caller
+                    passes its document date, so no number changes.
+    Why           : Task 2 a): the year of a number without a date comes from
+                    the clock too.
+    Frontend      : no.
+
+2.4 File / module : test/app.e2e-spec.ts (deleted), test/jest-e2e.json
+    Week          : Week 1 (the NestJS scaffold)
+    Change        : BEFORE: the scaffold's "GET / -> Hello World!" test (it
+                    could not pass any more: GET / needs a token since Week 5
+                    and answers { message: "API is running" }) and a jest-e2e.json
+                    matching every *.e2e-spec.ts.
+                    AFTER:  app.e2e-spec.ts deleted; jest-e2e.json runs
+                    big-test.e2e-spec.ts only, with setupFiles ./e2e/env.ts,
+                    globalSetup ./e2e/global-setup.ts, testTimeout 120000, the
+                    ".js" import mapper of the unit tests, and ts-jest emitting
+                    CommonJS (Prisma 7's generated client has a dynamic
+                    import() that Jest can't run otherwise). The new files are
+                    in test/e2e/ (Week 6).
+    Why           : Task 2 c).
+    Frontend      : no.
+
+2.5 File / module : package.json
+    Week          : Week 1
+    Change        : BEFORE: "test:e2e": "jest --config ./test/jest-e2e.json".
+                    AFTER:  "test:e2e": "jest --config ./test/jest-e2e.json --runInBand".
+    Why           : Task 2 c): one process, steps in order, one database.
+    Frontend      : no.
+
+2.6 File / module : .env.example
+    Week          : Week 1 (JWT lines Week 5)
+    Change        : + DATABASE_URL_TEST=postgresql://erp:erp_password@localhost:5433/drba7r_test?schema=public
+                    with a comment (e2e only; the name must end with "_test";
+                    every run deletes and re-creates it).
+    Why           : Task 2 c) / d).
+    Frontend      : no.
+
+2.7 File / module : README.md
+    Week          : Weeks 1 - 5
+    Change        : "Run without Docker (backend developers)": + one paragraph
+                    "Tests" (npm test, npm run test:e2e, DATABASE_URL_TEST,
+                    both must pass before a merge into main / an update).
+    Why           : a backend developer must find how to run the tests.
+    Frontend      : no.
+
+2.8 File / module : CLAUDE.md
+    Week          : all weeks
+    Change        : + "How to run the e2e tests" (Run section) and the rule
+                    "npm test AND npm run test:e2e pass before every merge into
+                    main and before any update goes to a client; never change
+                    an expected number" (Environments + Week 6 progress);
+                    main.ts / src/app.setup.ts / src/utils/clock.ts in
+                    Architecture; Week 6 progress: Task 2 done.
+    Why           : Task 2 e) + keep CLAUDE.md true.
+    Frontend      : no.
+
+2.9 File / module : doc/FRONTEND_WEEK6_READ_FIRST.txt
+    Week          : Week 6
+    Change        : "Last update" line: Task 2, nothing changes for the
+                    frontend. (Week 6 file, listed so the frontend knows why
+                    the line moved.)
+    Why           : the frontend checks that line after every pull.
+    Frontend      : no.
+
+(requests.http is NOT changed: the e2e steps are a translation of its four
+big tests; no request, body, comment or expected number was edited.)

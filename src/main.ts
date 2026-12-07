@@ -1,29 +1,18 @@
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
-import { PrismaExceptionFilter } from './filters/prisma-exception.filter';
-import { HttpExceptionFilter } from './filters/http-exception.filter';
-import { AppValidationPipe } from './pipes/app-validation.pipe';
+import { configureApp } from './app.setup';
+import { assertRealClock } from './utils/clock';
 
 async function bootstrap() {
+  // APP_FIXED_NOW (the fixed clock of the e2e tests) outside NODE_ENV=test
+  // -> throw: the API refuses to start (src/utils/clock.ts).
+  assertRealClock();
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bodyParser: true,
   });
-  // JSON bodies up to 1mb (Express' default is 100kb): the company logo is a
-  // data URL of up to 500KB (Week 5 Task 7).
-  app.useBodyParser('json', { limit: '1mb' });
-
-  // whitelist + forbidNonWhitelisted + transform; errors get code VALIDATION_FAILED
-  app.useGlobalPipes(new AppValidationPipe());
-  // Order matters: the catch-all filter first, the specific Prisma one last,
-  // so Prisma errors reach PrismaExceptionFilter.
-  app.useGlobalFilters(new HttpExceptionFilter(), new PrismaExceptionFilter());
-
-  app.enableCors({
-    origin: true,
-    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-    credentials: true,
-  });
+  // body parser, validation pipe, the two filters, CORS (src/app.setup.ts)
+  configureApp(app);
 
   await app.listen(process.env.PORT ?? 3000);
 }

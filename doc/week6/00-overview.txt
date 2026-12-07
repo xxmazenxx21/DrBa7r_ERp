@@ -29,8 +29,8 @@ Base URL
 http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
 
 
-Where we are: Task 1 done
--------------------------
+Where we are: Tasks 1 - 2 done
+------------------------------
 Task 1 (setup) added the permissions and the shared report rules. No new
 endpoint, and every old answer is the same except the permission lists:
   - src/utils/permissions/permissions.ts: 6 new keys (62 -> 68), a new group
@@ -51,6 +51,34 @@ endpoint, and every old answer is the same except the permission lists:
     below). Unit tests: src/reports/report-query.spec.ts.
   - Changes for the frontend: doc/FRONTEND_WEEK6_READ_FIRST.txt PART 0
     entries 0.1 - 0.3.
+
+Task 2 (the e2e tests) runs the four big tests of requests.http (W2-0 ...
+W5-24, 103 requests) with ONE command, and gives the system ONE clock. No
+endpoint, no answer and no rule changed (nothing for the frontend):
+  - src/utils/clock.ts: now() = the real time, except in the tests
+    (NODE_ENV=test) where APP_FIXED_NOW fixes it (2026-12-07 10:00 Cairo);
+    assertRealClock() = APP_FIXED_NOW outside the tests -> the API refuses to
+    start. cairoDate() (the date of a manual stock adjustment / an opening
+    entry), todayDate() (a quotation's isExpired) and the default year of
+    NumberingService.next() read now(). Timestamps (createdAt, postedDate,
+    deletedAt ...) stay real time.
+  - src/app.setup.ts: configureApp(app) = what main.ts did before listen()
+    (JSON body 1mb, the validation pipe, the two filters, CORS); main.ts =
+    assertRealClock() -> configureApp(app) -> listen. The tests call the same
+    configureApp(), so they test the real setup.
+  - test/e2e/: jest-e2e.json, env.ts (DATABASE_URL = DATABASE_URL_TEST, the
+    fixed clock, a test JWT_SECRET), global-setup.ts (refuses a database
+    whose name doesn't end with "_test"; DROP + CREATE it, migrate deploy,
+    seed admin / admin123), app.ts (the app + a supertest helper with a
+    token), context.ts (the ids and tokens, named like requests.http),
+    steps/week2.ts ... week5.ts (one it() per request, named like it,
+    asserting the status and every number / code / status of its comment),
+    big-test.e2e-spec.ts (week2 -> week3 -> week4 -> week5 in one file).
+  - Run: docker compose up -d db; DATABASE_URL_TEST in .env (see
+    .env.example); npm run test:e2e. From now on npm test AND npm run
+    test:e2e must pass before every merge into main and before any update
+    goes to a client; never change an expected number to make a test pass.
+    From Task 3 each report adds its steps in test/e2e/steps/week6.ts.
 
 
 The Week 6 story

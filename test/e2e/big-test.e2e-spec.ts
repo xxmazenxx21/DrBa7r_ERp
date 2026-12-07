@@ -1,0 +1,34 @@
+/**
+ * The four big tests of requests.http with ONE command: npm run test:e2e.
+ * ONE file, so Jest runs the steps in order on the same data:
+ * week2 -> week3 -> week4 -> week5 (W2-0 ... W5-24, 103 requests), on the
+ * empty database that test/e2e/global-setup.ts makes, with the fixed clock
+ * of test/e2e/env.ts (2026-12-07 10:00 Cairo).
+ * The first failing step is the real one; the ones after it usually fail
+ * because of it.
+ */
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { Api, createApp } from './app';
+import { setApi } from './context';
+import { week2 } from './steps/week2';
+import { week3 } from './steps/week3';
+import { week4 } from './steps/week4';
+import { week5 } from './steps/week5';
+
+describe('The big tests of requests.http', () => {
+  let app: NestExpressApplication;
+
+  beforeAll(async () => {
+    app = await createApp();
+    setApi(new Api(app.getHttpServer()));
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  describe('WEEK 2 - THE BIG TEST', week2);
+  describe('WEEK 3 - THE BIG TEST', week3);
+  describe('WEEK 4 - THE BIG TEST', week4);
+  describe('WEEK 5 - THE BIG TEST', week5);
+});

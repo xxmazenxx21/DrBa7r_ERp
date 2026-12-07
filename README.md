@@ -225,4 +225,6 @@ npm run start:dev         # http://localhost:3000, auto-reload
 
 Running without Docker doesn't create the admin user automatically. Run `node scripts/seed-admin.js` once, after the migrations.
 
+Tests: `npm test` (unit tests, no database) and `npm run test:e2e` (the four big tests of `requests.http`, W2-0 … W5-24, with one command, ~5 s). The e2e needs a TEST database: `docker compose up -d db` and `DATABASE_URL_TEST=postgresql://erp:erp_password@localhost:5433/drba7r_test?schema=public` in `.env` (see `.env.example`); every run deletes and re-creates that database (its name must end with `_test`) and uses a fixed clock (2026-12-07). Both must pass before every merge into `main` and before any update goes to a client.
+
 Retroactive journal entries (Week 4 Task 6): `npm run build && npm run backfill:journal` writes the entries that old documents, stock movements and opening balances are missing (Docker runs it on every start; running it again creates nothing). Details: `doc/week4/00-overview.txt` "The retroactive entries (backfill)".

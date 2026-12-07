@@ -6,6 +6,7 @@ import type { ProductUnitsService } from '../../product-units/product-units.serv
 import { assertExists } from '../exists/assert-exists';
 import { ErrorCode, ErrorBody, errorBody } from '../errors/error-codes';
 import { calcLine, DecimalInput } from './document-totals';
+import { now } from '../clock';
 
 /** What every document line (quotation, invoice, return) sends. */
 export interface DocumentLineInput {
@@ -138,12 +139,12 @@ export function dateFilter(
 }
 
 /**
- * The calendar date in Cairo of `at` (default: now), as a @db.Date (UTC
+ * The calendar date in Cairo of `at` (default: now() of src/utils/clock.ts), as a @db.Date (UTC
  * midnight). e.g. 2026-11-30 23:30 UTC -> 2026-12-01 (Cairo is UTC+2).
  * Used for the entries that have no document date (a manual stock
  * adjustment, a customer / supplier opening balance).
  */
-export function cairoDate(at: Date = new Date()): Date {
+export function cairoDate(at: Date = now()): Date {
   const ymd = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Africa/Cairo',
     year: 'numeric',
@@ -153,9 +154,9 @@ export function cairoDate(at: Date = new Date()): Date {
   return new Date(ymd);
 }
 
-/** Today as a @db.Date (UTC midnight). */
+/** Today as a @db.Date (UTC midnight), from the clock (src/utils/clock.ts). */
 export function todayDate(): Date {
-  return new Date(new Date().toISOString().slice(0, 10));
+  return new Date(now().toISOString().slice(0, 10));
 }
 
 /** A document's warehouse must be an active warehouse of ITS branch. */

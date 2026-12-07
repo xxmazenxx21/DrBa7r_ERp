@@ -4,7 +4,10 @@ FRONTEND - READ THIS FIRST (Week 6 backend changes: reports, dashboard, delivery
 >>> This file is updated with every Week 6 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 6 Task 1 (setup: 6 new permissions, the default roles, the
+Last update: Week 6 Task 2 (automated tests of the four big tests, one clock):
+NOTHING changes for you: no endpoint, no answer, no message (no PART 0 entry).
+
+Before that, Week 6 Task 1 (setup: 6 new permissions, the default roles, the
 shared report rules). What changes for you: no new endpoint yet. The roles
 screen gets 68 permissions in 9 groups (a new group "التقارير"), the system
 administrator's login / GET /auth/me lists 68 keys, the default roles have a
