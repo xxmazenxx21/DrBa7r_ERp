@@ -4,7 +4,16 @@ FRONTEND - READ THIS FIRST (Week 6 backend changes: reports, dashboard, delivery
 >>> This file is updated with every Week 6 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 6 Task 7 (the debts' aging and the Dashboard, أعمار
+>>> READ doc/week6/week6flow.txt RIGHT AFTER PART 0: the whole Week 6 story
+>>> (W6-0 ... W6-18) step by step with the real answers. The module docs:
+>>> doc/week6/reports.txt, doc/week6/accounting-reports.txt,
+>>> doc/week6/dashboard.txt.
+
+Last update: Week 6 docs (no code change): week6flow.txt and the three
+module docs above; PART 5.1 fixed (no dateTo = no upper limit, not "up to
+today"). No old screen changed (no PART 0 entry).
+
+Before that, Week 6 Task 7 (the debts' aging and the Dashboard, أعمار
 الديون ولوحة المتابعة): TWO new endpoints, GET /reports/aging and
 GET /dashboard (PART 6). No old screen changed (no PART 0 entry).
 
@@ -548,7 +557,7 @@ An account with NO line in the period is hidden, unless ?includeZero=true
 5.1 Income statement (قائمة الدخل)
 ---------------------------------------------------------------------
 Request: GET /reports/income-statement?dateFrom&dateTo&branchId&includeZero
-  dateFrom / dateTo  من / إلى       optional (none = from the start / up to today)
+  dateFrom / dateTo  من / إلى       optional (none = no limit on that side)
   branchId           الفرع          optional: only the entry lines of that branch
                                     (a filter, NOT a permission scope)
   includeZero        إظهار الصفري   true / false (default false)

@@ -1,0 +1,163 @@
+Dashboard API Documentation (لوحة المتابعة) - Week 6 Task 7
+==========================================================
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+What this is
+------------
+The first screen after the login: today's sales, the month, the best items,
+a 30-day chart, and, for whoever may see them, the profit, the money (cash
+boxes, receivables, payables) and the items at their reorder level.
+ONE endpoint (decision 14); every block has its own permission. Only reads.
+Code: src/dashboard (DashboardController, DashboardService). The sales
+numbers come from the SAME code as the sales report
+(ReportsService.salesTrade + salesSums, doc/week6/reports.txt section 2) and
+lowStock from the reorder report (ReportsService.reorderRows, section 5): no
+rule is written twice.
+
+Authentication & access
+-----------------------
+  GET /dashboard : dashboard.view (EVERY default role has it since Week 6
+  Task 1; the system administrator passes)
+  - 401 no / bad token; 403 FORBIDDEN field null without dashboard.view
+  - branch-scoped through reportBranch() (doc/week6/reports.txt "the shared
+    rules"): a user without branches.all always gets HIS branch; another
+    ?branchId -> 403 FORBIDDEN field branchId "You can only work on your own
+    branch"; a branchId that doesn't exist / is deleted -> 404 NOT_FOUND
+    "Branch with id X not found".
+
+Request
+-------
+GET /dashboard?date&branchId
+  date      اليوم   optional YYYY-MM-DD (a real day); none = today in Cairo (the clock)
+  branchId  الفرع   optional; none = the whole company (all-branches user) / his branch
+
+The blocks: which permission opens which block
+-----------------------------------------------
+A block the user may not see is NOT in the answer (the key is missing, not
+null): draw only the blocks that are there.
+  block        needs (or the system administrator)   what (Arabic label)
+  date, branch dashboard.view                        اليوم، الفرع (null = كل الفروع)
+  today        dashboard.view                        مبيعات النهارده
+  month        dashboard.view                        مبيعات الشهر (من أول الشهر لحد date)
+  topProducts  dashboard.view                        أكتر 5 أصناف مبيعًا في الشهر
+  salesChart   dashboard.view                        رسم آخر 30 يوم
+  profit       cost.view                             مجمل الربح (النهارده والشهر)
+  money        reports.daily                         الخزن، اللي لينا، اللي علينا
+  lowStock     stock.view                            الأصناف اللي وصلت لحد الطلب
+The default roles: مدير and محاسب see every block (every branch); بياع, أمين
+مخزن and عرض فقط see the 4 sales blocks + lowStock, for their branch only.
+
+Response 200 (W6-16: the admin, date=2026-12-01)
+------------------------------------------------
+{
+  "message": "Dashboard returned successfully",
+  "data": {
+    "date": "2026-12-01",                         // اليوم
+    "branch": null,                               // الفرع: null = كل الفروع, else { id, code, name }
+    "today": {                                    // النهارده
+      "invoicesCount": 1,                         // عدد الفواتير
+      "netSales": "342.00",                       // صافي المبيعات (بعد الخصم والمرتجع، قبل الضريبة)
+      "totalWithTax": "389.88",                   // بالضريبة
+      "returnsAmount": "0.00" },                  // المرتجعات
+    "month": {                                    // الشهر
+      "from": "2026-12-01",                       // من (أول الشهر)
+      "to": "2026-12-01",                         // إلى (= date)
+      "netSales": "342.00" },                     // صافي مبيعات الشهر
+    "topProducts": [                              // أكتر الأصناف مبيعًا (أول 5)
+      { "productId": "cmxdmsgfy000e2qrw4ejpqwt8",
+        "name": "فرشة",                           // الصنف
+        "quantity": "24",                         // الكمية (بالوحدة الأساسية)
+        "netSales": "342.00" } ],                 // صافي المبيعات
+    "salesChart": [                               // آخر 30 يوم: دايمًا 30 نقطة
+      { "date": "2026-11-02", "netSales": "0.00" },
+      ... every day, "0.00" when nothing was sold ...
+      { "date": "2026-11-27", "netSales": "684.00" },
+      { "date": "2026-11-30", "netSales": "684.00" },
+      { "date": "2026-12-01", "netSales": "342.00" } ],
+    "profit": {                                   // 🔒 cost.view: مجمل الربح
+      "today": { "grossProfit": "85.64" },
+      "month": { "grossProfit": "85.64" } },
+    "money": {                                    // reports.daily: الفلوس لحد آخر اليوم
+      "cash": [                                   // الخزن والبنوك
+        { "accountId": "acc-1101", "code": "1101", "name": "الخزنة الرئيسية",
+          "balance": "9300.88" } ],               // الرصيد
+      "cashTotal": "9300.88",                     // إجمالي الخزن
+      "receivables": "859.52",                    // لينا عند العملاء
+      "payables": "0.00" },                       // علينا للموردين
+    "lowStock": {                                 // stock.view: حد الطلب
+      "count": 2,                                 // عدد الصفوف
+      "items": [                                  // أول 10
+        { "productName": "فرشة", "warehouseName": "مخزن مدينة نصر",
+          "quantity": "24", "reorderLimit": "80", "shortage": "56" },
+        { "productName": "فرشة", "warehouseName": "مخزن المعادي",
+          "quantity": "73", "reorderLimit": "80", "shortage": "7" } ] }
+  }
+}
+
+Where every number comes from
+-----------------------------
+All in the base currency, POSTED documents on their own date, returns
+subtracted, before tax unless "WithTax" (the rules of the sales report).
+  today        the sales report grouped by day over the 30 days, the row of `date`:
+               invoicesCount, netSales, totalWithTax, returnsAmount (all 0 / "0.00"
+               when nothing).
+  month        the sales report grouped by product from the 1st of date's month to
+               date: its totals' netSales.
+  topProducts  the first 5 rows of that report (largest netSales first): the
+               product id, name, quantity sold − returned (pieces), netSales.
+  salesChart   the same day report: exactly 30 points, date − 29 ... date, oldest
+               first, "0.00" for a day with nothing.
+  profit       grossProfit (netSales − cost) of today and of the month; a cost key,
+               so the block is shown only with cost.view (the interceptor would
+               remove the keys anyway).
+  money        ONE accountTotals() groupBy of the counted journal lines up to the
+               END of date (and, with a branch, the LINE's branch):
+                 cash        every active leaf isCash account that HAS a line, by
+                             code, balance = debit − credit
+                 cashTotal   the sum of cash
+                 receivables 1103 العملاء debit − credit
+                 payables    2101 الموردين credit − debit
+               (With a branch, an opening-balance entry of a customer / supplier has
+               no branch, so it is not in that branch's numbers.)
+  lowStock     the reorder report (doc/week6/reports.txt section 5) of the branch /
+               the company: the CURRENT stock, NOT on date. count = all the rows,
+               items = the first 10 (largest shortage first).
+
+The other answers of the story
+------------------------------
+W6-17 sara (بياع, Nasr City), date=2026-12-01 -> 200:
+  { "date": "2026-12-01",
+    "branch": { "id": "cmxdmsh0200262qrwp3wxojf0", "code": "branch-308659", "name": "فرع مدينة نصر" },
+    "today": { "invoicesCount": 0, "netSales": "0.00", "totalWithTax": "0.00", "returnsAmount": "0.00" },
+    "month": { "from": "2026-12-01", "to": "2026-12-01", "netSales": "0.00" },
+    "topProducts": [],
+    "salesChart": [ 30 points from 2026-11-02 to 2026-12-01, all "0.00" ],
+    "lowStock": { "count": 1, "items": [ { "productName": "فرشة", "warehouseName": "مخزن مدينة نصر",
+                  "quantity": "24", "reorderLimit": "80", "shortage": "56" } ] } }
+  NO "profit" (no cost.view) and NO "money" (no reports.daily).
+W6-18 sara, ?branchId=<Maadi> ->
+  403 { "statusCode": 403, "message": "You can only work on your own branch",
+        "error": "Forbidden", "code": "FORBIDDEN", "field": "branchId" }
+MORE EXAMPLES (same data, docker run on 2026-12-07):
+  - no date (today 2026-12-07), admin: today 0 · "0.00"; month 2026-12-01 -> 2026-12-07
+    342.00; topProducts فرشة 24 342.00; chart from 2026-11-08; profit today 0.00 ·
+    month 85.64; money 9300.88 / 859.52 / 0.00; lowStock 2.
+  - mona (محاسب), date=2026-12-01: the same answer as W6-16 (every block, every branch).
+  - admin, date=2026-11-30&branchId=<Maadi>: branch فرع المعادي; today 1 · 684.00 ·
+    779.76; month 2026-11-01 -> 2026-11-30 1368.00; topProducts فرشة 96 1368.00;
+    chart from 2026-11-01 (27/11 684.00, 30/11 684.00); profit 171.27 / 342.54;
+    money 1101 8911.00, receivables 859.52, payables 0.00; lowStock 1 (Maadi 73 / 80 / 7).
+  - a test user on role-storekeeper (Maadi), date=2026-12-01: Maadi; today 1 · 342.00 ·
+    389.88; month 342.00; chart with 27/11, 30/11, 1/12; lowStock 1; no profit, no money.
+Errors:
+  - ?date=2026-02-30 -> 400 { "statusCode": 400, "message": [ "date must be a valid ISO 8601 date string" ],
+                              "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "date" }
+  - ?branchId=nope -> 404 { "statusCode": 404, "message": "Branch with id nope not found",
+                            "error": "Not Found", "code": "NOT_FOUND", "field": null }
+  - without dashboard.view -> 403 FORBIDDEN field null.
+A "the last backup is old" warning comes with Task 8 (backup): leave a place
+for it at the top of the screen.
+Checked on every run by npm run test:e2e (W6-16, W6-17, W6-18).

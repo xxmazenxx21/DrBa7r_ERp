@@ -1,0 +1,776 @@
+DrBa7r ERP - WEEK 6 FLOW (reports / التقارير, dashboard / لوحة المتابعة), start to finish
+=====================================================================================
+
+>>> THIS FILE COVERS TASKS 1 - 7 (W6-0 ... W6-18). The backup and /health
+>>> (Task 8), the installation on Windows (Task 9), the update with one
+>>> command (Task 10) and the last steps of the big test (Task 11) come
+>>> later and will be ADDED to this file.
+
+This file is SELF-CONTAINED: you can understand and build the Week 6 report
+screens and the Dashboard from it alone, even if you have never built a
+report (section 1.1 is a short primer). Every term has its Arabic screen
+label next to it, e.g. Daily report (التقرير اليومي). Every request, field,
+rule and error below was checked against the backend code, and every answer
+in section 5 is a REAL answer: an empty database, then requests.http from
+W2-0 to W6-18 (the Week 2, 3, 4, 5 and 6 big tests) over HTTP against
+docker compose, on 2026-12-07. The same steps pass in npm run test:e2e
+(test/e2e/steps/week6.ts, the fixed clock 2026-12-07).
+
+Two readers:
+  - the frontend developer (paste this file into a Claude chat and ask), and
+  - Claude Code on the frontend repo (build the screens module by module from
+    section 11, using sections 5 - 10 for the exact requests, keys and errors).
+
+The module docs (every key, every error): doc/week6/reports.txt (daily,
+sales, purchases, stock), doc/week6/accounting-reports.txt (income
+statement, balance sheet, VAT, aging), doc/week6/dashboard.txt. What
+changed on old screens: doc/FRONTEND_WEEK6_READ_FIRST.txt PART 0.
+
+Backend: run it locally with Docker (git pull origin main, then
+docker compose up -d --build). Base URL: http://localhost:3000
+Login: POST /auth/login { "username": "admin", "password": "admin123" }
+-> data.access_token. Send it on EVERY request:  Authorization: Bearer <token>
+
+General API rules (they apply to everything below):
+  - Every success response is   { "message": "...", "data": ... }
+  - Every error response is     { "statusCode", "message", "error", "code", "field" }
+    Translate errors with "code" (+ "field"), never by reading "message".
+    "message" is a string, or an ARRAY of strings for validation errors.
+  - Every report is a GET with its filters in the QUERY STRING
+    (?date=2026-11-30&branchId=...). An unknown query key -> 400
+    "property X should not exist". Dates are SENT and RETURNED as
+    "YYYY-MM-DD" in the reports.
+  - Money in a report is a STRING with 2 decimals ("779.76", "0.00",
+    "-171.00"); quantities and costs from the stock are strings without
+    trailing zeros ("73", "10.6818"). Use Number(value) before any math.
+  - Reports are NOT paginated: every row comes at once.
+  - Weeks 2 - 5 are in doc/week2/week2flow.txt ... doc/week5/week5flow.txt.
+
+
+=====================================================================
+1. WHAT WEEK 6 IS
+=====================================================================
+Weeks 1 - 5 RECORD the business (documents, stock, journal, permissions).
+Week 6 READS it back for the people who run the company:
+  - daily report (التقرير اليومي): one day of a branch: sales, the cash
+    boxes, the profit, the new credit, the day's documents,
+  - sales report (تقرير المبيعات والأرباح) and purchases report (تقرير
+    المشتريات): totals grouped by item, category, customer / supplier, user,
+    branch, day or month,
+  - stock reports (تقارير المخزن): stock value, reorder list, estimated expiry,
+  - accounting reports (التقارير المحاسبية): income statement, balance
+    sheet, VAT report, debts' aging,
+  - Dashboard (لوحة المتابعة): the first screen, every block by permission,
+  - 6 new permissions (68 in all) and the default roles updated (Task 1),
+  - automated tests of the whole story: npm run test:e2e (Task 2; nothing
+    for the frontend),
+  - later (Tasks 8 - 11, added here when done): backup, /health,
+    installation, update.
+No old number changed: the trial balance is still 15,050.40 = 15,050.40,
+Maadi 73 brushes, integrity ok. Printing and Excel export are done in the
+FRONTEND (decision 15): the backend answers JSON only.
+
+1.1 Reports in 5 minutes (التقارير باختصار)
+---------------------------------------------------------------------
+Two sources, and they must agree (decision 5)
+  DOCUMENTS (invoices, returns, vouchers, stock rows) -> daily, sales,
+      purchases, stock, the Dashboard's sales.
+  JOURNAL (the entries of Week 4) -> income statement, balance sheet, VAT,
+      aging, the cash of the daily report, the Dashboard's money.
+  Example: sales netSales 1,710.00 (documents) = 4101 − 4102 in the trial
+  balance (journal); the e2e checks it.
+What is counted
+  Only POSTED documents (a DRAFT is not real yet, a CANCELLED one is undone),
+  on their OWN date (invoiceDate / returnDate), never the day they were
+  posted. Journal: every entry that is not DRAFT and not deleted.
+Money
+  Always in the base currency (an invoice in dollars × its exchange rate,
+  exactly as its journal entry); BEFORE tax (after the discount) unless the
+  key's name has "WithTax". An invoice discount is spread over its lines by
+  their totals, so the items' rows add up to the invoice exactly.
+Branch scope (نطاق الفرع)
+  Daily, sales, purchases, stock and the Dashboard follow Week 5's branch
+  scope: a user without branches.all always gets HIS branch; another branch
+  -> 403 field branchId. The accounting reports have NO scope (whoever has
+  reports.accounts sees the whole company, like the trial balance).
+Hidden cost (إخفاء التكلفة)
+  totalCost, grossProfit, grossMargin, avgCost, stockValue (and the 5 older
+  cost keys) are REMOVED from any answer for a user without cost.view. That
+  is why the income statement says grossIncome, not grossProfit.
+Ids in the query
+  branchId / warehouseId: an active row, else 404. userId, customerId,
+  supplierId, productId, categoryId look at the PAST: a deleted one is
+  accepted (its history), 404 only for an id that never existed.
+"Today"
+  A report without a date uses today in Cairo (from the server's clock).
+
+
+=====================================================================
+2. THE BIG PICTURE
+=====================================================================
+  Weeks 2 - 5: documents ── post ──> stock movements + journal entries
+                    │                          │
+                    v                          v
+     DOCUMENT REPORTS (reports.*)     ACCOUNTING REPORTS (reports.accounts)
+       daily (+ cash from journal)      income statement  (a period)
+       sales / purchases (groupBy)      balance sheet     (a date)
+       stock value / reorder / expiry   VAT               (a period)
+       (branch-scoped)                  aging             (a date)
+                    │                    (whole company)
+                    v
+       DASHBOARD (dashboard.view) = sales report pieces + money (journal)
+                                    + reorder list; each block by permission
+
+  Every request -> AuthGuard (401) -> PermissionsGuard (403) -> validation
+                (400) -> reportBranch() (403 / 404) -> reads -> answer
+                -> CostFieldsInterceptor (removes the cost keys if needed)
+
+
+=====================================================================
+3. GLOSSARY
+=====================================================================
+  Report (تقرير)                    a GET that only reads; writes nothing, no audit line
+  Period (الفترة)                   ?dateFrom&dateTo, inclusive, YYYY-MM-DD
+  As of (في تاريخ)                  ?asOf: everything up to that day
+  groupBy (تجميع حسب)               product الصنف · category المجموعة · customer العميل ·
+                                    supplier المورد · user المستخدم · branch الفرع ·
+                                    day اليوم · month الشهر
+  Base currency (العملة الأساسية)    the default currency; every report amount is in it
+  Before tax (قبل الضريبة)           subTotal − discountValue
+  netSales (صافي المبيعات)           sales − returns, before tax
+  totalWithTax (الإجمالي بالضريبة)   net + tax
+  totalCost (التكلفة) 🔒             the cost of the goods sold − returned (stored at posting)
+  grossProfit (مجمل الربح) 🔒        netSales − totalCost
+  grossMargin (نسبة الربح) 🔒        grossProfit ÷ netSales × 100
+  avgCost (متوسط التكلفة) 🔒         a stock row's weighted average cost
+  stockValue (قيمة المخزون) 🔒       quantity × avgCost
+  reorderLimit (حد الطلب)           on the product; at or under it -> reorder list
+  shortage (الناقص)                 reorderLimit − quantity
+  Estimated expiry (صلاحية تقديرية)  the stock's expiry guessed from the purchase lines
+  Income statement (قائمة الدخل)     revenue − cost of sales = grossIncome (مجمل الربح)
+                                    − expenses = netProfit (صافي الربح)
+  Balance sheet (الميزانية)          assets = liabilities + equity at a date
+  retainedEarnings (أرباح مرحلة)     the profit of the years before asOf's year
+  currentYearProfit (ربح السنة)      the profit from 1 January to asOf
+  VAT (ضريبة القيمة المضافة)          outputTax ضريبة المبيعات 2102 − inputTax ضريبة المشتريات 1105
+  Aging (أعمار الديون)              a party's balance split by the age of its debts
+  Buckets                           d0_30 · d31_60 · d61_90 · over90 (بالأيام)
+  advance (مدفوع مقدم)              payments bigger than the debts
+  Dashboard (لوحة المتابعة)          GET /dashboard: today, month, top 5, 30-day chart,
+                                    profit, money, lowStock
+  receivables (لينا عند العملاء)      1103 balance
+  payables (علينا للموردين)          2101 balance
+  🔒 = a hidden cost key (absent without cost.view)
+
+  The 6 new permissions (Task 1; key - Arabic label):
+    التقارير: reports.daily التقرير اليومي (وأرصدة الفلوس في الـ Dashboard) ·
+      reports.sales تقارير المبيعات والأرباح · reports.purchases تقارير
+      المشتريات · reports.stock تقارير المخزن · dashboard.view لوحة المؤشرات
+    الإدارة: backup.manage النسخ الاحتياطي (used from Task 8)
+  The accounting reports use the old reports.accounts (الحسابات).
+  Default roles: مدير 66 keys (every report) · محاسب 38 (every report) ·
+  بياع 10 (dashboard.view only) · أمين مخزن 10 (reports.stock +
+  dashboard.view) · عرض فقط 7 (dashboard.view).
+
+
+=====================================================================
+4. THE DECISIONS AND THE RULES OF THE WEEK (and what they mean for the UI)
+=====================================================================
+The 20 decisions (approved by the owner on 2026-12-07)
+  1. Last week: reports + Dashboard + e2e + backup + installation + update.
+  2. 6 new permissions (68); the financial statements, VAT and aging use
+     reports.accounts. UI: a menu "التقارير" with one entry per key.
+  3. Default roles: مدير 66 · محاسب 38 · بياع 10 · أمين مخزن 10 · عرض فقط 7.
+  4. Every report: POSTED only · document date · base currency · before tax
+     unless "WithTax". UI: say "قبل الضريبة" on the amount columns.
+  5. Statements, cash, VAT, aging from the journal; sales, purchases, stock
+     from the documents; both agree.
+  6. The invoice discount is spread over the lines by lineTotal (rounding on
+     the last line): the item rows add up to the invoice.
+  7. Daily, sales, purchases, stock and the Dashboard are branch-scoped
+     (another branch -> 403); the accounting reports are not. UI: lock the
+     branch filter to user.branchId for a scoped user.
+  8. Daily report: sales + cash of every cash account + profit + today's
+     credit + documents; no branch = the whole company.
+  9. Sales / purchases: ONE endpoint each with groupBy; no pages.
+ 10. Stock: value + reorder level (per warehouse) + expiry ("تقديري").
+ 11. Income statement for a period, balance sheet at a date, on the chart of
+     accounts; no year closing.
+ 12. Aging: oldest first (a return first settles its own invoice); age from
+     the dueDate, else the invoice date; 0-30 / 31-60 / 61-90 / 90+.
+ 13. VAT from the entries (2102 / 1105); the base and the list from the invoices.
+ 14. Dashboard: ONE endpoint, every block with its own permission, ?date=.
+     UI: draw only the blocks present in the answer.
+ 15. Printing and Excel in the frontend; the backend answers JSON only.
+ 16. e2e: Jest + supertest, a wiped test database, a fixed clock (nothing
+     for the UI).
+ 17 - 20. Backup, update, installation, first administrator (Tasks 8 - 10,
+     added to this file later).
+
+The 7 rules of Week 6 (the UI relies on them)
+  1. Reports only READ (opening a report never changes anything).
+  2. Every endpoint has its permission; the branch-scoped ones go through
+     ONE check (reportBranch): same 403 / 404 everywhere.
+  3. Counted document = POSTED, on its own date; counted journal line = not
+     DRAFT, not deleted. One definition each.
+  4. Base currency, m2(x × rate), before tax unless "WithTax", rounding on
+     the last line.
+  5. Cost keys only by their names (hidden without cost.view).
+  6. "Today" only from the server's clock.
+  7. The old numbers don't change; npm run test:e2e checks them on every task.
+
+
+=====================================================================
+5. THE FULL FLOW, STEP BY STEP (W6-0 ... W6-18)
+=====================================================================
+These are exactly the requests of requests.http, section "WEEK 6 - THE BIG
+TEST", right after "WEEK 5 - THE BIG TEST" on the same database (EMPTY before
+W2-0: docker compose down -v, then docker compose up -d --build). Week 6
+writes NO document: W6-1 sets a reorder limit and W6-2 adds a user;
+everything else only reads.
+Names from the earlier weeks: <maadiBranchId> (فرع المعادي, code
+branch-827890 in this run), <maadiId> (مخزن المعادي), <nasrBranchId> (فرع
+مدينة نصر, branch-308659), <nasrId> (مخزن مدينة نصر), <brushId> (فرشة,
+PRD-952676), <shifaId> (صيدلية الشفاء, CUS-741586), <nileId> (النيل,
+SUP-369831), <karimId> (karim, بياع in Maadi, DELETED in W5-22a). Ids and
+codes change on every run. Three tokens: <adminToken>, <saraToken>,
+<monaToken>.
+Where Week 5 ended: SI-2026-000004 (karim's CASH sale, 2026-12-01),
+JE-2026-000018, trial balance 15,050.40 = 15,050.40, cash 1101 9,300.88,
+الشفاء 859.52, Maadi brush 73 @ 10.6818, Nasr City brush 24, net profit 146.14.
+
+---------------------------------------------------------------------
+STEP W6-0 - The admin logs in
+---------------------------------------------------------------------
+  POST /auth/login  { "username": "admin", "password": "admin123" }
+Response 201 "Logged in successfully": data.access_token (<adminToken>),
+  data.user = { id: "57e7846c-0e00-40b8-bada-2ce7ece473b6", username: "admin",
+    branchId: null, role: { id: "role-superadmin", name: "مدير النظام",
+    isSuperAdmin: true }, permissions: [ 68 keys A-Z: "accounts.manage", ...,
+    "backup.manage", ..., "dashboard.view", ..., "reports.accounts",
+    "reports.daily", "reports.purchases", "reports.sales", "reports.stock",
+    ..., "warehouses.manage" ] }
+
+---------------------------------------------------------------------
+STEP W6-1 - The brush's reorder limit (حد الطلب) = 80
+---------------------------------------------------------------------
+Screen: Products -> فرشة -> edit (products.manage).
+  PATCH /products/<brushId>   { "reorderLimit": 80 }
+Response 200 "Product updated successfully":
+  data = { id: "<brushId>", code: "PRD-952676", barcode: "6221000000017",
+    name: "فرشة", itemType: "STOCK", retailPrice: "15", wholesalePrice: "13",
+    bulkWholesalePrice: "12", reorderLimit: "80", hasExpiryDate: false, ... }
+(Maadi 73 and Nasr City 24 are both ≤ 80: the reorder list of W6-10.)
+
+---------------------------------------------------------------------
+STEP W6-2 - User sara, بياع in Nasr City
+---------------------------------------------------------------------
+  POST /users  { "username": "sara", "password": "sara1234",
+                 "roleId": "role-sales", "branchId": "<nasrBranchId>" }
+Response 201 "user created successfully":
+  data = { id: "cmxdmsito006x2qrwhokk736d", username: "sara", email: null,
+    roleId: "role-sales", role: { id: "role-sales", name: "بياع",
+    isSuperAdmin: false }, employeeId: null, branchId: "<nasrBranchId>",
+    lastLoginDate: null, createdAt, updatedAt }
+
+---------------------------------------------------------------------
+STEP W6-3 - sara logs in
+---------------------------------------------------------------------
+  POST /auth/login  { "username": "sara", "password": "sara1234" }
+Response 201: data.access_token (<saraToken>), data.user.branchId =
+<nasrBranchId>, permissions (10): customers.manage, customers.view,
+dashboard.view, products.view, sales-invoices.create, sales-invoices.post,
+sales-invoices.view, sales-quotations.create, sales-quotations.view,
+stock.view. So sara has the Dashboard, NO report, NO cost.view, NO
+branches.all.
+
+---------------------------------------------------------------------
+STEP W6-4 - Daily report of Maadi, 30 November (التقرير اليومي)
+---------------------------------------------------------------------
+Screen: التقارير -> التقرير اليومي (reports.daily). Filters: date, branch.
+  GET /reports/daily?date=2026-11-30&branchId=<maadiBranchId>
+Response 200 "Daily report returned successfully":
+  data = {
+    date: "2026-11-30",
+    branch: { id: "<maadiBranchId>", code: "branch-827890", name: "فرع المعادي" },
+    sales: {
+      cash:    { count: 0, amount: "0.00", taxValue: "0.00", totalWithTax: "0.00" },
+      credit:  { count: 1, amount: "684.00", taxValue: "95.76", totalWithTax: "779.76", paidAmount: "0.00" },
+      returns: { count: 0, amount: "0.00", taxValue: "0.00", totalWithTax: "0.00" },
+      net:     { amount: "684.00", taxValue: "95.76", totalWithTax: "779.76" } },
+    cash: [ { accountId: "acc-1101", code: "1101", name: "الخزنة الرئيسية",
+              openingBalance: "9900.00", cashIn: "300.00", cashOut: "1289.00",
+              closingBalance: "8911.00",
+              lines: [
+                { entryCode: "JE-2026-000011", sourceType: "RV", sourceCode: "RV-2026-000001",
+                  description: "سند قبض RV-2026-000001 - صيدلية الشفاء", cashIn: "300.00", cashOut: "0.00" },
+                { entryCode: "JE-2026-000012", sourceType: "PV", sourceCode: "PV-2026-000001",
+                  description: "سند صرف PV-2026-000001 - النيل", cashIn: "0.00", cashOut: "1039.00" },
+                { entryCode: "JE-2026-000013", sourceType: "PV", sourceCode: "PV-2026-000002",
+                  description: "سند صرف PV-2026-000002 - كهرباء", cashIn: "0.00", cashOut: "250.00" } ] } ],
+    profit: { netSales: "684.00", totalCost: "512.73", grossProfit: "171.27", grossMargin: "25.04" },
+    newCredit: [ { id: "<SI-3 id>", code: "SI-2026-000003", customerName: "صيدلية الشفاء",
+                   netTotal: "779.76", paidAmount: "0.00", remainingAmount: "779.76" } ],
+    documents: [
+      { type: "SI", id, code: "SI-2026-000003", createdBy: "admin", amount: "779.76" },
+      { type: "RV", id, code: "RV-2026-000001", createdBy: "admin", amount: "300.00" },
+      { type: "PV", id, code: "PV-2026-000001", createdBy: "admin", amount: "1039.00" },
+      { type: "PV", id, code: "PV-2026-000002", createdBy: "admin", amount: "250.00" } ] }
+Read it: opening 9,900.00 = capital 10,000 − 500 paid with PI-2026-000001 +
+400 received with SI-2026-000001; 9,900 + 300 − 1,289 = 8,911.00 (= W4-21).
+Only 1101 is listed: 1102 البنك has no line and opening 0.
+UI: four cards (المبيعات، الخزنة، الربح، آجل النهارده) + the documents
+table; hide the profit's cost keys when absent (without cost.view the
+answer is profit: { netSales: "684.00" }).
+
+---------------------------------------------------------------------
+STEP W6-5 - Daily report of Maadi, 1 December
+---------------------------------------------------------------------
+  GET /reports/daily?date=2026-12-01&branchId=<maadiBranchId>
+Response 200: sales.cash { count 1, amount "342.00", taxValue "47.88",
+totalWithTax "389.88" }, credit / returns 0, net 342.00 / 47.88 / 389.88;
+cash 1101 openingBalance "8911.00", cashIn "389.88", cashOut "0.00",
+closingBalance "9300.88", one line { entryCode "JE-2026-000015", sourceType
+"SI", sourceCode "SI-2026-000004", description "مقبوض مع الفاتورة
+SI-2026-000004", cashIn "389.88", cashOut "0.00" }; profit 342.00 / 256.36 /
+85.64 / 25.04; newCredit []; documents [ { type "SI", code "SI-2026-000004",
+createdBy "karim", amount "389.88" } ]. (createdBy = who CREATED it: karim.)
+
+---------------------------------------------------------------------
+STEP W6-6 - Sales by user (تقرير المبيعات، تجميع حسب المستخدم)
+---------------------------------------------------------------------
+Screen: التقارير -> المبيعات (reports.sales). Filters: groupBy (required),
+dateFrom, dateTo, branch, customer, product, category, user.
+  GET /reports/sales?groupBy=user
+Response 200 "Sales report returned successfully":
+  data = {
+    filters: { groupBy: "user", dateFrom: null, dateTo: null, branchId: null,
+               customerId: null, productId: null, categoryId: null, userId: null },
+    rows: [
+      { key: "<adminId>", code: null, name: "admin", invoicesCount: 2, returnsCount: 1,
+        salesAmount: "1539.00", returnsAmount: "171.00", netSales: "1368.00",
+        taxValue: "191.52", totalWithTax: "1559.52",
+        totalCost: "1025.46", grossProfit: "342.54", grossMargin: "25.04" },
+      { key: "<karimId>", code: null, name: "karim", invoicesCount: 1, returnsCount: 0,
+        salesAmount: "342.00", returnsAmount: "0.00", netSales: "342.00",
+        taxValue: "47.88", totalWithTax: "389.88",
+        totalCost: "256.36", grossProfit: "85.64", grossMargin: "25.04" } ],
+    totals: { invoicesCount: 3, returnsCount: 1, salesAmount: "1881.00",
+              returnsAmount: "171.00", netSales: "1710.00", taxValue: "239.40",
+              totalWithTax: "1949.40", totalCost: "1281.82",
+              grossProfit: "428.18", grossMargin: "25.04" } }
+admin: SI-2026-000001 855.00 + SI-2026-000003 684.00 − SR-2026-000001 171.00.
+The totals = the trial balance: 4101 1,881.00 − 4102 171.00 = 1,710.00,
+5101 = 1,281.82, 2102 = 239.40 (the e2e checks it).
+
+---------------------------------------------------------------------
+STEP W6-6b - The sales of karim (a DELETED user)
+---------------------------------------------------------------------
+  GET /reports/sales?groupBy=user&userId=<karimId>
+Response 200: filters.userId = <karimId>; one row karim 1 / 0 · 342.00 ·
+47.88 · 389.88 · 256.36 · 85.64 · 25.04; totals invoicesCount 1, netSales
+"342.00". A report looks at the past: a deleted user / customer / supplier /
+product / category is accepted; only an id that never existed -> 404.
+
+---------------------------------------------------------------------
+STEP W6-7 - Sales by month
+---------------------------------------------------------------------
+  GET /reports/sales?groupBy=month
+Response 200: rows (by key, oldest first)
+  { key "2026-11", code null, name "2026-11", 2 / 1, salesAmount "1539.00",
+    returnsAmount "171.00", netSales "1368.00", taxValue "191.52",
+    totalWithTax "1559.52", totalCost "1025.46", grossProfit "342.54", grossMargin "25.04" }
+  { key "2026-12", code null, name "2026-12", 1 / 0, "342.00", "0.00",
+    "342.00", "47.88", "389.88", "256.36", "85.64", "25.04" }
+totals = W6-6's (netSales "1710.00").
+
+---------------------------------------------------------------------
+STEP W6-8 - Purchases by supplier (تقرير المشتريات)
+---------------------------------------------------------------------
+Screen: التقارير -> المشتريات (reports.purchases).
+  GET /reports/purchases?groupBy=supplier
+Response 200 "Purchases report returned successfully":
+  data = {
+    filters: { groupBy: "supplier", dateFrom: null, dateTo: null, branchId: null,
+               supplierId: null, productId: null, categoryId: null },
+    rows: [ { key: "<nileId>", code: "SUP-369831", name: "النيل",
+              invoicesCount: 1, returnsCount: 0, purchasesAmount: "1350.00",
+              returnsAmount: "0.00", netPurchases: "1350.00",
+              taxValue: "189.00", totalWithTax: "1539.00" } ],
+    totals: { invoicesCount: 1, returnsCount: 0, purchasesAmount: "1350.00",
+              returnsAmount: "0.00", netPurchases: "1350.00",
+              taxValue: "189.00", totalWithTax: "1539.00" } }
+PR-2026-000001 was CANCELLED in Week 2: not counted. taxValue = 1105 (189.00).
+No cost key in purchases.
+
+---------------------------------------------------------------------
+STEP W6-9 - Stock value (قيمة المخزون)
+---------------------------------------------------------------------
+Screen: التقارير -> المخزن -> قيمة المخزون (reports.stock).
+  GET /reports/stock-value
+Response 200 "Stock value report returned successfully":
+  rows (warehouse name, then product code):
+    مخزن المعادي   PRD-224146 خيط أسنان    quantity "30"  avgCost "15"       stockValue "450.00"
+    مخزن المعادي   PRD-433144 معجون نعناع   quantity "40"  avgCost "25"       stockValue "1000.00"
+    مخزن المعادي   PRD-481687 فرشة أطفال   quantity "60"  avgCost "8"        stockValue "480.00"
+    مخزن المعادي   PRD-952676 فرشة         quantity "73"  avgCost "10.6818"  stockValue "779.77"
+    مخزن مدينة نصر PRD-952676 فرشة         quantity "24"  avgCost "10.6818"  stockValue "256.36"
+  each row = { warehouseId, warehouseName, branchId, productId, productCode,
+               productName, categoryName: "أدوات العناية", quantity, avgCost, stockValue }
+  warehouses: [ { warehouseId: "<maadiId>", warehouseName: "مخزن المعادي", stockValue: "2709.77" },
+                { warehouseId: "<nasrId>", warehouseName: "مخزن مدينة نصر", stockValue: "256.36" } ]
+  totals: { stockValue: "2966.13" }
+The ledger 1104 says 2,966.14 (W6-13): the 0.01 is the rounding the
+integrity check already shows; the report does not hide it. Without
+cost.view: rows without avgCost / stockValue, warehouses without stockValue,
+totals {}.
+
+---------------------------------------------------------------------
+STEP W6-9b - Estimated expiry (الصلاحية التقديرية)
+---------------------------------------------------------------------
+  GET /reports/expiry
+Response 200 "Expiry report returned successfully":
+  data = { estimated: true, days: 30, asOf: "2026-12-07", rows: [], unknownExpiry: [] }
+No item has hasExpiryDate yet (asOf = today, so it shows the day you run it).
+
+---------------------------------------------------------------------
+STEP W6-10 - Reorder list (حد الطلب)
+---------------------------------------------------------------------
+  GET /reports/reorder
+Response 200 "Reorder report returned successfully":
+  data = { rows: [
+    { warehouseId: "<nasrId>", warehouseName: "مخزن مدينة نصر", productId: "<brushId>",
+      productCode: "PRD-952676", productName: "فرشة", quantity: "24", reorderLimit: "80", shortage: "56" },
+    { warehouseId: "<maadiId>", warehouseName: "مخزن المعادي", productId: "<brushId>",
+      productCode: "PRD-952676", productName: "فرشة", quantity: "73", reorderLimit: "80", shortage: "7" } ],
+    count: 2 }
+Largest shortage first. The imported items have reorderLimit 0: never listed.
+
+---------------------------------------------------------------------
+STEP W6-11a / W6-11 - mona logs in; income statement of November (قائمة الدخل)
+---------------------------------------------------------------------
+  POST /auth/login { "username": "mona", "password": "mona1234" }
+  -> 201, role محاسب, 38 keys incl. reports.accounts, cost.view, branches.all (<monaToken>)
+Screen: التقارير -> قائمة الدخل (reports.accounts).
+  GET /reports/income-statement?dateFrom=2026-11-01&dateTo=2026-11-30   (mona)
+Response 200 "Income statement returned successfully":
+  data = { dateFrom: "2026-11-01", dateTo: "2026-11-30", branchId: null,
+    revenue: { accounts: [
+        { accountId: "acc-4101", code: "4101", name: "المبيعات", amount: "1539.00" },
+        { accountId: "acc-4102", code: "4102", name: "مردودات المبيعات", amount: "-171.00" } ],
+      total: "1368.00" },
+    costOfSales: { accounts: [
+        { accountId: "acc-5101", code: "5101", name: "تكلفة البضاعة المباعة", amount: "1025.46" },
+        { accountId: "acc-5102", code: "5102", name: "فروق وتسويات المخزون", amount: "10.68" } ],
+      total: "1036.14" },
+    grossIncome: "331.86",
+    operatingExpenses: { accounts: [
+        { accountId: "acc-5201", code: "5201", name: "مصروفات عامة", amount: "250.00" } ],
+      total: "250.00" },
+    netProfit: "81.86" }
+
+---------------------------------------------------------------------
+STEP W6-12 - Income statement, no dates
+---------------------------------------------------------------------
+  GET /reports/income-statement   (mona)
+Response 200: dateFrom / dateTo / branchId null; revenue 4101 "1881.00" +
+4102 "-171.00" = "1710.00"; costOfSales 5101 "1281.82" + 5102 "32.04" =
+"1313.86"; grossIncome "396.14"; operatingExpenses 5201 "250.00"; netProfit
+"146.14" (= W5-23's net profit). 5102 32.04 = the stock count 10.68 + the
+W2-15 adjustment 21.36 (dated the day it was typed, see "Dates" below).
+
+---------------------------------------------------------------------
+STEP W6-13 - Balance sheet (الميزانية), as of today
+---------------------------------------------------------------------
+  GET /reports/balance-sheet   (mona)
+Response 200 "Balance sheet returned successfully":
+  data = { asOf: "2026-12-07",
+    assets: { accounts: [ 1101 الخزنة الرئيسية "9300.88", 1103 العملاء "859.52",
+                          1104 المخزون "2966.14", 1105 ضريبة المشتريات (مدخلات) "189.00" ],
+              total: "13315.54" },
+    liabilities: { accounts: [ 2101 الموردين "0.00", 2102 ضريبة المبيعات (مخرجات) "239.40" ],
+                   total: "239.40" },
+    equity: { accounts: [ 3101 رأس المال "10000.00", 3102 أرصدة افتتاحية "2930.00" ],
+              retainedEarnings: "0.00", currentYearProfit: "146.14", total: "13076.14" },
+    totalLiabilitiesAndEquity: "13315.54", balanced: true }
+  (each account is { accountId, code, name, amount })
+Every amount = the account's balance in the trial balance (the e2e checks it).
+asOf = today: run on another day, asOf changes but the numbers stay.
+
+---------------------------------------------------------------------
+STEP W6-14 - VAT of November (تقرير الضريبة)
+---------------------------------------------------------------------
+  GET /reports/vat?dateFrom=2026-11-01&dateTo=2026-11-30   (mona)
+Response 200 "VAT report returned successfully":
+  data = { dateFrom: "2026-11-01", dateTo: "2026-11-30",
+    outputTax: "191.52", inputTax: "189.00", netVat: "2.52",
+    taxableSales: "1368.00", taxablePurchases: "1350.00",
+    documents: [
+      { type: "PI", id, code: "PI-2026-000001", date: "2026-11-24", taxableAmount: "1350.00", taxValue: "189.00" },
+      { type: "SI", id, code: "SI-2026-000001", date: "2026-11-27", taxableAmount: "855.00", taxValue: "119.70" },
+      { type: "SR", id, code: "SR-2026-000001", date: "2026-11-27", taxableAmount: "-171.00", taxValue: "-23.94" },
+      { type: "SI", id, code: "SI-2026-000003", date: "2026-11-30", taxableAmount: "684.00", taxValue: "95.76" } ],
+    matchesLedger: true }
+
+---------------------------------------------------------------------
+STEP W6-15 / W6-15b - Debts' aging (أعمار الديون), as of 28 December
+---------------------------------------------------------------------
+  GET /reports/aging?type=customers&asOf=2026-12-28   (mona)
+Response 200 "Aging report returned successfully":
+  data = { type: "customers", asOf: "2026-12-28",
+    rows: [ { partyId: "<shifaId>", code: "CUS-741586", name: "صيدلية الشفاء",
+              balance: "859.52", d0_30: "779.76", d31_60: "79.76", d61_90: "0.00",
+              over90: "0.00", advance: "0.00",
+              oldestDocument: "SI-2026-000001", oldestDays: 31 } ],
+    totals: { balance: "859.52", d0_30: "779.76", d31_60: "79.76",
+              d61_90: "0.00", over90: "0.00", advance: "0.00" } }
+How: SI-2026-000001 (27/11) 974.70 − 400 paid = 574.70; its own return
+SR-2026-000001 −194.94 -> 379.76; the voucher RV-2026-000001 −300 goes to the
+oldest debt -> 79.76 left, 31 days old -> 31-60; SI-2026-000003 (30/11)
+779.76, 28 days -> 0-30; SI-2026-000004 (cash) nets 0. Balance 859.52 = her
+statement's closingBalance (the server checks it on every row).
+  GET /reports/aging?type=suppliers&asOf=2026-12-28   (W6-15b)
+-> 200, rows [], totals all "0.00" (النيل was paid by PV-2026-000001).
+
+---------------------------------------------------------------------
+STEP W6-16 - The admin's Dashboard (لوحة المتابعة), 1 December
+---------------------------------------------------------------------
+  GET /dashboard?date=2026-12-01   (admin)
+Response 200 "Dashboard returned successfully":
+  data = { date: "2026-12-01", branch: null,
+    today: { invoicesCount: 1, netSales: "342.00", totalWithTax: "389.88", returnsAmount: "0.00" },
+    month: { from: "2026-12-01", to: "2026-12-01", netSales: "342.00" },
+    topProducts: [ { productId: "<brushId>", name: "فرشة", quantity: "24", netSales: "342.00" } ],
+    salesChart: [ 30 points { date, netSales } from "2026-11-02" to "2026-12-01";
+                  "2026-11-27" "684.00", "2026-11-30" "684.00", "2026-12-01" "342.00",
+                  every other day "0.00" (sum 1710.00) ],
+    profit: { today: { grossProfit: "85.64" }, month: { grossProfit: "85.64" } },
+    money: { cash: [ { accountId: "acc-1101", code: "1101", name: "الخزنة الرئيسية", balance: "9300.88" } ],
+             cashTotal: "9300.88", receivables: "859.52", payables: "0.00" },
+    lowStock: { count: 2, items: [
+      { productName: "فرشة", warehouseName: "مخزن مدينة نصر", quantity: "24", reorderLimit: "80", shortage: "56" },
+      { productName: "فرشة", warehouseName: "مخزن المعادي", quantity: "73", reorderLimit: "80", shortage: "7" } ] } }
+
+---------------------------------------------------------------------
+STEP W6-17 - sara's Dashboard, 1 December
+---------------------------------------------------------------------
+  GET /dashboard?date=2026-12-01   (sara)
+Response 200: branch { id: "<nasrBranchId>", code: "branch-308659", name:
+"فرع مدينة نصر" } (her branch, without asking); today 0 / "0.00" / "0.00" /
+"0.00"; month 2026-12-01 -> 2026-12-01 "0.00"; topProducts []; salesChart 30
+points all "0.00"; lowStock { count 1, items [ فرشة مخزن مدينة نصر 24 / 80 /
+56 ] }; NO "profit" key (no cost.view) and NO "money" key (no reports.daily).
+
+---------------------------------------------------------------------
+STEP W6-18 / W6-18b - What sara may not do
+---------------------------------------------------------------------
+  GET /dashboard?branchId=<maadiBranchId>   (sara)
+  -> 403 { "statusCode": 403, "message": "You can only work on your own branch",
+           "error": "Forbidden", "code": "FORBIDDEN", "field": "branchId" }
+  GET /reports/sales?groupBy=user   (sara)
+  -> 403 { "statusCode": 403, "message": "You do not have permission to do this",
+           "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+
+5.1 More examples ("WEEK 6 - MORE EXAMPLES", the same data; real answers)
+---------------------------------------------------------------------
+  daily ?date=2026-11-30 (no branch) -> the W6-4 numbers, branch null
+  daily ?date=2026-11-31 -> 400 VALIDATION_FAILED field date [ "date must be a valid ISO 8601 date string" ]
+  daily ?branchId=nope -> 404 "Branch with id nope not found"; sara -> 403
+  sales ?groupBy=product -> فرشة quantity "120", netSales 1710.00
+  purchases ?groupBy=product -> فرشة quantity "120", 1350.00 / 189.00
+  sales ?groupBy=foo -> 400 field groupBy; ?customerId=nope -> 404 "Customer with id nope not found"
+  sales ?groupBy=day&dateFrom=2026-11-27&dateTo=2026-11-30 -> 2026-11-27 684.00, 2026-11-30 684.00, totals 1368.00
+  stock-value ?warehouseId=<nasrId> -> 1 row 256.36; ?warehouseId=nope -> 404
+  expiry ?days=0 -> 400 field days "days must not be less than 1"
+  reorder ?branchId=<nasrBranchId> -> count 1
+  vat December -> SI-2026-000004 342.00 / 47.88, netVat 47.88; no dates -> 5 documents, netVat 50.40
+  income-statement 2026-12-01 includeZero=true -> 4102 / 5102 / 5201 "0.00", netProfit 85.64
+  income-statement dateFrom > dateTo -> 400 BAD_REQUEST field dateTo; ?branchId=nope -> 404
+  aging ?type=foo -> 400 field type; ?customerId=<shifaId> (asOf today 2026-12-07)
+    -> 859.52 all in d0_30, oldestDays 10
+  dashboard (no date, 2026-12-07) -> today 0, month 12-01 -> 12-07 342.00, profit month 85.64
+  mona's dashboard 2026-12-01 -> every block, the same numbers as W6-16
+
+Dates (why some numbers depend on the day you run requests.http)
+  A document entry is dated by the DOCUMENT (invoiceDate ...). But a manual
+  stock adjustment, an opening stock (POST product-inventory, the import) and
+  a customer / supplier opening balance are dated the day they are TYPED
+  (today in Cairo). In this run that is 2026-12-07: so the balance sheet as
+  of 2026-11-30 shows 1104 313.86 and 3102 0.00, and November's 5102 is only
+  10.68. Every step of section 5 gives the same answer on any day after
+  2026-12-01, except the keys that ARE today (W6-9b asOf, W6-13 asOf).
+
+
+=====================================================================
+6. STATES (what a report counts, by status)
+=====================================================================
+Reports have no states of their own. What they count:
+  document                  DRAFT        POSTED              CANCELLED
+  sales / purchase invoice  not counted  counted on its date not counted
+  sales / purchase return   not counted  counted (subtracts) not counted
+  voucher (daily docs)      not counted  listed              not counted
+  stock count               -            via the stock       -
+  journal entry             not counted  counted             counted + its reversal (net 0)
+  The aging also leaves out a cancelled entry and its reversal (both).
+  A DRAFT manual journal entry counts nowhere.
+  Stock reports read the stock NOW (ProductInventory), not a date.
+The screen flow of every report: choose filters -> "عرض" -> table + totals
+-> print / Excel in the browser. Nothing to save.
+
+
+=====================================================================
+7. LINKS BETWEEN RECORDS AND THE BLOCKS
+=====================================================================
+7.1 From a report row to a record:
+  - daily documents / VAT documents / newCredit: type + id -> the document
+    screen (SI -> فاتورة بيع, SR -> مرتجع بيع, PI, PR, RV سند قبض, PV سند صرف).
+  - daily cash lines: entryCode -> the journal entry (search by code),
+    sourceCode -> the document.
+  - sales / purchases rows: key = the product / category / customer /
+    supplier / branch / user id (open its screen or re-run the report with
+    that filter); day / month rows -> re-run with dateFrom / dateTo.
+  - stock rows: productId + warehouseId -> the item card
+    (GET /stock-movements/item-card?productId&warehouseId).
+  - aging rows: partyId -> the customer / supplier statement
+    (GET /customer/:id/statement?dateTo=<asOf>: same balance).
+  - income statement / balance sheet accounts: accountId -> the ledger
+    (GET /accounts/:id/ledger?dateFrom&dateTo).
+7.2 The blocks (what the server refuses, and the error)
+  - no token -> 401 UNAUTHORIZED
+  - no permission -> 403 FORBIDDEN field null "You do not have permission to do this" (W6-18b)
+  - a scoped user asking for another branch -> 403 FORBIDDEN field branchId (W6-18);
+    another branch's warehouse -> 403 field warehouseId
+  - a scoped user without a branch -> 403 field branchId "Your user is not linked to a branch"
+  - branchId / warehouseId missing or deleted -> 404 NOT_FOUND "Branch / Warehouse with id X not found"
+  - userId / customerId / supplierId / productId / categoryId that never existed -> 404
+  - a date not YYYY-MM-DD or not a real day -> 400 VALIDATION_FAILED on that key
+  - dateFrom after dateTo -> 400 BAD_REQUEST field dateTo "dateTo must be on or after dateFrom"
+  - groupBy / type missing or not in the list -> 400 VALIDATION_FAILED field groupBy / type
+  - days not 1 - 365 -> 400 field days; includeZero not true / false -> 400 field includeZero
+  - an unknown query key -> 400 "property X should not exist"
+  - the aging cross-check fails -> 500 INTERNAL_ERROR (a bug: report it)
+
+
+=====================================================================
+8. DROPDOWNS AND LOOKUPS (which GET fills each filter)
+=====================================================================
+  filter                     request                           who may call it
+  -------------------------  --------------------------------  -----------------------------
+  branch (branchId)          GET /branch                       any logged-in user
+                             (a scoped user: lock it to user.branchId)
+  warehouse (warehouseId)    GET /inventory[?branchId=]        any logged-in user
+  category (categoryId)      GET /categories                   any logged-in user
+  product (productId)        GET /products                     products.view
+  customer (customerId)      GET /customer                     customers.view
+  supplier (supplierId)      GET /supplier                     suppliers.view
+  user (userId)              GET /users                        users.manage (without it, hide
+                                                               the user filter)
+  groupBy                    fixed lists (section 3)           -
+  type (aging)               customers / suppliers (fixed)     -
+  days (expiry)              a number 1 - 365 (default 30)     -
+  A deleted customer / product ... is accepted by the reports (its
+  history); the lists above show active rows only, so a filter on an old,
+  deleted one needs its id from an older answer.
+
+
+=====================================================================
+9. HOW THE SERVER DECIDES
+=====================================================================
+9.1 Permission and scope: the endpoint's key (403), then reportBranch():
+    all-branches user -> ?branchId or the whole company; scoped user -> his
+    branch, another -> 403, a missing / deleted branchId -> 404.
+9.2 Daily: POSTED SI / SR / PI / PR / vouchers dated that day in the
+    branch, one query per type; cash from the journal lines of every active
+    leaf isCash account (the LINE's branch): opening = before the day, in /
+    out = the day's debit / credit; an account with opening 0 and no line is
+    left out. profit = net sales − (invoices' totalCost − returns' totalCost).
+9.3 Sales / purchases: per document net and tax in the base currency, spread
+    over all its lines by lineTotal (rounding on the last), every line to
+    its group; product / category filters keep lines AFTER the spread; a
+    return counts for its creator on its own date; counts = distinct
+    documents; order by date (day / month) or netSales desc.
+9.4 Stock value: active stock rows with quantity ≠ 0 of STOCK items,
+    m2(quantity × costPrice) per row, sums of the rows.
+    Reorder: rows with quantity ≤ the product's reorderLimit (> 0), shortage desc.
+    Expiry: the current quantity given to the newest dated purchase lines
+    first, the rest unknown; rows expiring within ?days (expired too).
+9.5 Income statement: REVENUE leaves (credit − debit), EXPENSE leaves under
+    51 = cost of sales, other EXPENSE leaves = expenses; grossIncome,
+    netProfit. Balance sheet: up to asOf, ASSET / LIABILITY / EQUITY leaves +
+    retainedEarnings (before 1 January) + currentYearProfit; balanced.
+    VAT: 2102 / 1105 from the journal; documents from the POSTED invoices /
+    returns with tax; matchesLedger.
+9.6 Aging: the 1103 / 2101 lines up to asOf (POSTED, not reversals), net per
+    entry, a return settles its own invoice, the rest FIFO, buckets by age
+    from the dueDate or the entry date, advance; every row = the party's
+    balance or 500.
+9.7 Dashboard: today / month / top 5 / chart from the sales report's code,
+    profit only with cost.view, money (accountTotals up to date) only with
+    reports.daily, lowStock (the reorder report, current stock) only with
+    stock.view; a block not allowed is absent.
+9.8 Hidden cost: after the answer is built, totalCost, grossProfit,
+    grossMargin, avgCost, stockValue (+ costPrice, unitCost, avgCostAfter,
+    stockUnitCost, lineCost) are deleted at every depth for a user without
+    cost.view. An object can become {} (stock-value totals).
+
+
+=====================================================================
+10. LISTS (no pagination anywhere in Week 6)
+=====================================================================
+  daily         cash: by account code, lines by entry code; newCredit by code;
+                documents SI, SR, PI, PR, RV, PV then code
+  sales / purchases rows: day / month by date; others by net desc, then code
+  stock-value   warehouse name, then product code; warehouses in the same order
+  reorder       shortage desc (then warehouse / product code)
+  expiry        expiryDate, then product code
+  statements    accounts by code
+  VAT documents date, then code
+  aging rows    balance desc, then code
+  Dashboard     topProducts by netSales desc (5), salesChart by date (30),
+                lowStock items by shortage desc (10)
+
+
+=====================================================================
+11. BUILD ORDER FOR THE FRONTEND, MODULE BY MODULE
+=====================================================================
+Test each screen as admin, as mona (محاسب: everything, cost visible) and as
+sara (بياع: Dashboard only, Nasr City, no cost).
+11.0 PART 0 of doc/FRONTEND_WEEK6_READ_FIRST.txt first (section 12).
+11.1 Menu "التقارير": one entry per key the user has (reports.daily,
+     reports.sales, reports.purchases, reports.stock, reports.accounts);
+     "لوحة المتابعة" as the home screen for dashboard.view.
+11.2 A shared report frame: the filter bar (dates as YYYY-MM-DD, the branch
+     locked for a scoped user), "عرض", the 400 / 403 / 404 messages, print
+     and Excel export in the browser (decision 15).
+11.3 Dashboard: cards today / month, top 5 table, a 30-point chart, and the
+     profit / money / lowStock cards only when their key is in the answer.
+     Leave a place at the top for the backup warning (Task 8).
+11.4 Daily report: 4 cards + cash table per account (expandable lines) +
+     newCredit + documents (click -> the document).
+11.5 Sales report: groupBy selector (7 values), the filters, the table, the
+     totals row; the quantity column only for product / category; the cost
+     columns only when present.
+11.6 Purchases report: the same frame, 6 groupBy values, no cost columns.
+11.7 Stock reports: value (with per-warehouse subtotals; hide value columns
+     without cost.view, totals may be {}), reorder (shortage column),
+     expiry (write "تقديري", days 1 - 365, the unknownExpiry list).
+11.8 Income statement, balance sheet (red warning if balanced is false),
+     VAT (warning if matchesLedger is false): sections with their accounts
+     and totals; includeZero as a checkbox.
+11.9 Aging: type customers / suppliers, asOf, the 4 buckets + advance, the
+     totals row; click a row -> the statement up to asOf.
+
+
+=====================================================================
+12. BREAKING CHANGES FROM WEEKS 1 - 5 (short)
+=====================================================================
+The exact BEFORE / AFTER is in doc/FRONTEND_WEEK6_READ_FIRST.txt PART 0:
+  - Login / GET /auth/me: the system administrator lists 68 permission keys
+    (62 before); the default roles have more keys (0.1).
+  - Roles screen: GET /permissions = 68 keys in 9 groups, the new group
+    "التقارير" (0.2).
+  - Integrity check: INVENTORY_VALUE's stockValue is a hidden cost key now
+    (0.3).
+  Nothing else in Weeks 1 - 5 changed: every old request gives the same
+  status and body as before Week 6 (npm run test:e2e checks the four old
+  big tests on every task).

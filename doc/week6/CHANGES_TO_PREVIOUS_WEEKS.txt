@@ -23,7 +23,8 @@ Every Week 6 task updates this file in the same commit. The Week 4 and Week 5
 files (doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt,
 doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt) stay as they are.
 
-Last update: Week 6 Task 7 (commit "week6 task 7: aging report and dashboard").
+Last update: Week 6 docs (commit "week6 docs: reports, accounting reports,
+dashboard, week6flow W6-0..W6-18").
 
 
 =====================================================================
@@ -565,3 +566,36 @@ unchanged and green, + W6-15 ... W6-18.)
                     done.
     Why           : keep CLAUDE.md true.
     Frontend      : no.
+
+
+=====================================================================
+Week 6 docs - reports, accounting reports, dashboard, week6flow (no code)
+=====================================================================
+New Week 6 files (not listed one by one, see the rule at the top):
+doc/week6/reports.txt, accounting-reports.txt, dashboard.txt, week6flow.txt.
+No code, DTO, response, migration or requests.http change.
+
+D.1 File / module : README.md
+    Week          : all weeks
+    Change        : "API documentation (for the frontend)" item 0: + the
+                    lines for doc/week6/week6flow.txt ("read it after PART
+                    0") and the three module docs.
+    Why           : the new docs must be found from the README.
+    Frontend      : no (where to read only).
+
+D.2 File / module : CLAUDE.md
+    Week          : all weeks
+    Change        : the "Frontend API docs" bullet lists week6flow.txt with
+                    the other flow files; Week 6 progress: + a "Week 6 docs"
+                    bullet (the 7 Week 6 doc files).
+    Why           : keep CLAUDE.md true.
+    Frontend      : no.
+
+Also fixed in Week 6 docs (not an earlier week, listed for the review):
+  - doc/week6/00-overview.txt Task 4: "every id of the query through
+    assertQueryId() (missing / deleted -> 404)" -> branchId through
+    reportBranch(), the other ids through assertHistoryId() (the Task 4 fix).
+  - doc/FRONTEND_WEEK6_READ_FIRST.txt: the week6flow pointer at the top, the
+    "Last update" line, PART 5.1 dateFrom / dateTo "none = from the start /
+    up to today" -> "none = no limit on that side" (the code has no upper
+    limit without dateTo).

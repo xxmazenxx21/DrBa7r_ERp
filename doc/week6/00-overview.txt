@@ -11,6 +11,12 @@ The Week 6 files (more come with the tasks):
   doc/week6/00-overview.txt                 this file: decisions, rules, modules by task,
                                             the 6 new permissions, the default roles
   doc/week6/CHANGES_TO_PREVIOUS_WEEKS.txt   every change to Weeks 1 - 5
+  doc/week6/week6flow.txt                   the whole Week 6 flow (W6-0 ... W6-18 with the
+                                            real answers); read it after FRONTEND PART 0
+  doc/week6/reports.txt                     the shared report rules, daily, sales,
+                                            purchases, stock value / reorder / expiry
+  doc/week6/accounting-reports.txt          income statement, balance sheet, VAT, aging
+  doc/week6/dashboard.txt                   the Dashboard: blocks, permissions, numbers
   doc/week5/permissions.txt                 who may call EVERY endpoint (generated from the
                                             code; it stays in doc/week5 and lists all weeks)
 
@@ -107,8 +113,10 @@ Task 3 (the daily report, التقرير اليومي) adds the first report end
 Task 4 (the sales and purchases reports) adds 2 endpoints:
   - GET /reports/sales?groupBy (reports.sales) and GET /reports/purchases
     ?groupBy (reports.purchases), branch-scoped through reportBranch(), the
-    period through ReportPeriodDto; every id of the query through
-    assertQueryId() (missing / deleted -> 404). Answer and keys: FRONTEND
+    period through ReportPeriodDto; branchId through reportBranch(), the
+    other ids (customer / supplier / product / category / user) through
+    assertHistoryId() (Task 4 fix: a deleted id is accepted, 404 only for
+    an id that never existed). Answer and keys: FRONTEND
     PART 3.
   - src/reports/trade-grouping.ts (pure, unit tests trade-grouping.spec.ts):
     per POSTED document net = toBase(subTotal - discountValue, rate) and

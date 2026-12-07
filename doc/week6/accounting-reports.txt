@@ -1,0 +1,397 @@
+Accounting Reports API Documentation (قائمة الدخل - الميزانية - تقرير الضريبة - أعمار الديون) - Week 6 Tasks 6, 7
+==========================================================================================================
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+What this is
+------------
+The four reports the accountant prints at the end of a month or a year,
+built from the JOURNAL ENTRIES (القيود), like the trial balance of Week 4:
+  1) GET /reports/income-statement   قائمة الدخل      the profit of a period
+  2) GET /reports/balance-sheet      الميزانية         what the company owns and owes at a date
+  3) GET /reports/vat                تقرير الضريبة     the VAT of a period, with its documents
+  4) GET /reports/aging              أعمار الديون      how old the customers' / suppliers' debts are
+The document reports (daily, sales, purchases, stock) are in
+doc/week6/reports.txt; the Dashboard in doc/week6/dashboard.txt; the whole
+story in doc/week6/week6flow.txt. The Week 4 balance rules (counted lines,
+statements, trial balance) are in doc/week4/statements.txt.
+
+Only READS (Week 6 rule 1). Code: src/reports/accounting-reports.service.ts
+(AccountingReportsService), src/reports/aging-allocation.ts (pure, unit
+tests aging-allocation.spec.ts), the DTOs in
+src/reports/dto/accounting-report-query.dto.ts. Every journal number comes
+from accountTotals() / countedLine() / customerBalances() / supplierBalances()
+of src/journal/balances.ts (rule 3: ONE definition of a balance).
+
+Authentication & access
+-----------------------
+All endpoints require:  Authorization: Bearer <access_token>   (doc/week1/auth.txt)
+  GET /reports/income-statement, /reports/balance-sheet, /reports/vat,
+      /reports/aging : reports.accounts (the Week 4 key, group الحسابات;
+      default roles: مدير, محاسب; the system administrator passes)
+  - no / invalid / expired token, or a deleted user -> 401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
+  - the role lacks reports.accounts (e.g. بياع) -> 403 { "statusCode": 403, "message": "You do not have permission to do this", "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+  - NOT branch-scoped (decision 7): whoever has reports.accounts sees the
+    whole company, like GET /accounts/trial-balance. (The income statement's
+    ?branchId is a FILTER anyone may use, not a scope.)
+  - no hidden key: none of these answers has a cost key. That is why the
+    income statement's gross profit is called "grossIncome", NOT
+    "grossProfit" (grossProfit is a cost key: it would vanish for a user
+    without cost.view). Label both "مجمل الربح".
+
+Response shape: every success is { "message": "...", "data": ... }
+Every error has { statusCode, message, error, code, field } (doc/week1/00-overview.txt)
+Unknown fields in the query -> 400 VALIDATION_FAILED "property <name> should not exist"
+Every amount is a string with 2 decimals in the base currency ("859.52",
+"0.00", "-171.00"). Dates are "YYYY-MM-DD". No pagination. Accounts in every
+list are ordered by code.
+
+The common rules
+----------------
+  - Counted lines = the lines of every journal entry that is NOT DRAFT and
+    NOT deleted (countedLine(); a CANCELLED entry and its reversal both count
+    and cancel each other out, on the same date). On the ENTRY date.
+  - An account shows with the sign of its nature (natureOf): ASSET / EXPENSE
+    = debit − credit, LIABILITY / EQUITY / REVENUE = credit − debit. So 4102
+    مردودات المبيعات (a REVENUE account) is NEGATIVE ("-171.00"): it lowers the
+    revenue.
+  - Only LEAF accounts are listed. Which section an account goes to comes
+    from the chart (type, and the group 51 for the cost of sales): an account
+    the client adds under a group shows up in that section by itself.
+  - A leaf with NO counted line in the period is hidden, unless
+    ?includeZero=true (then every ACTIVE leaf of the section, with "0.00").
+    includeZero accepts only true / false: ?includeZero=yes ->
+      400 { "statusCode": 400, "message": [ "includeZero must be a boolean value" ],
+            "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "includeZero" }
+  - Dates: YYYY-MM-DD and a real day (else 400 VALIDATION_FAILED on the key);
+    dateFrom after dateTo -> 400 { "message": "dateTo must be on or after dateFrom",
+    "code": "BAD_REQUEST", "field": "dateTo" } (doc/week6/reports.txt "the shared rules").
+  - An id in the query answers 404 NOT_FOUND, never 400 (owner decision).
+
+The examples below are REAL answers: an empty database, then requests.http
+W2-0 ... W6-18 (docker compose on 2026-12-07; the same steps pass in npm run
+test:e2e with the fixed clock 2026-12-07). The story's journal: capital
+10,000 (2026-11-01), PI-2026-000001 (2026-11-24), SI-2026-000001 + SR-2026-000001
+(2026-11-27), the stock count (2026-11-28), RV / PV / PV / SI-2026-000003
+(2026-11-30), SI-2026-000004 (2026-12-01), and the entries that are dated the
+DAY THEY WERE TYPED (the real day, 2026-12-07 in this run: the W2-4 opening
+stock 1,000, the W2-15 adjustment 21.36 on 5102, the W5-20 imported opening
+stock 1,930): see "Dates" in doc/week6/week6flow.txt.
+
+
+---------------------------------------------------------
+1) INCOME STATEMENT (قائمة الدخل, Task 6)
+---------------------------------------------------------
+Method: GET
+URL: /reports/income-statement?dateFrom&dateTo&branchId&includeZero
+Query (all optional):
+  dateFrom / dateTo  من / إلى       the entry dates, inclusive; none = no limit on that side
+                                    (no dateTo = every line, whatever its date)
+  branchId           الفرع          only the lines whose LINE branchId is that branch (a
+                                    filter); missing / deleted -> 404 "Branch with id X not found"
+  includeZero        إظهار الصفري   true / false (default false)
+
+Response 200 (W6-11, mona, November):
+{
+  "message": "Income statement returned successfully",
+  "data": {
+    "dateFrom": "2026-11-01",                 // من
+    "dateTo": "2026-11-30",                   // إلى
+    "branchId": null,                         // الفرع (null = كل الفروع)
+    "revenue": {                              // الإيرادات
+      "accounts": [                           // الحسابات
+        { "accountId": "acc-4101", "code": "4101", "name": "المبيعات", "amount": "1539.00" },
+        { "accountId": "acc-4102", "code": "4102", "name": "مردودات المبيعات", "amount": "-171.00" }
+      ],
+      "total": "1368.00"                      // إجمالي الإيرادات
+    },
+    "costOfSales": {                          // تكلفة المبيعات
+      "accounts": [
+        { "accountId": "acc-5101", "code": "5101", "name": "تكلفة البضاعة المباعة", "amount": "1025.46" },
+        { "accountId": "acc-5102", "code": "5102", "name": "فروق وتسويات المخزون", "amount": "10.68" }
+      ],
+      "total": "1036.14"                      // إجمالي تكلفة المبيعات
+    },
+    "grossIncome": "331.86",                  // مجمل الربح = الإيرادات − تكلفة المبيعات
+    "operatingExpenses": {                    // المصروفات
+      "accounts": [
+        { "accountId": "acc-5201", "code": "5201", "name": "مصروفات عامة", "amount": "250.00" }
+      ],
+      "total": "250.00"                       // إجمالي المصروفات
+    },
+    "netProfit": "81.86"                      // صافي الربح (سالب = خسارة)
+  }
+}
+Where it comes from (2 queries: the chart, ONE accountTotals() groupBy):
+  revenue            every REVENUE leaf: credit − debit
+  costOfSales        every EXPENSE leaf UNDER the group 51 تكلفة المبيعات
+                     (COST_OF_SALES_GROUP_ID = acc-51, at any depth): debit − credit
+                     (5101 تكلفة البضاعة المباعة, 5102 فروق وتسويات المخزون)
+  grossIncome        revenue.total − costOfSales.total
+  operatingExpenses  every OTHER EXPENSE leaf (5201 مصروفات عامة ...)
+  netProfit          grossIncome − operatingExpenses.total
+  November's 5102 is 10.68 = the stock count of 2026-11-28 (SC-2026-000001);
+  the W2-15 adjustment (21.36) is dated the day it was typed (December).
+
+W6-12 (no dates): revenue 4101 1881.00 + 4102 −171.00 = 1710.00; costOfSales
+5101 1281.82 + 5102 32.04 = 1313.86; grossIncome 396.14; operatingExpenses
+5201 250.00; netProfit 146.14 (= the net profit of W5-23, and of the balance
+sheet's currentYearProfit).
+MORE EXAMPLES:
+  ?dateFrom=2026-12-01&dateTo=2026-12-01&includeZero=true -> revenue 4101 342.00 ·
+    4102 0.00 = 342.00; costOfSales 5101 256.36 · 5102 0.00 = 256.36; grossIncome
+    85.64; operatingExpenses 5201 0.00 = 0.00; netProfit 85.64 (= W6-5's profit).
+  ?branchId=<Maadi> -> the same as W6-12 (146.14): every P&L line is Maadi's.
+  ?branchId=<Nasr City> -> every section { "accounts": [], "total": "0.00" },
+    netProfit "0.00" (Nasr City has only its 1104 transfer lines).
+  ?branchId=nope -> 404 { "statusCode": 404, "message": "Branch with id nope not found", "error": "Not Found", "code": "NOT_FOUND", "field": null }
+  ?dateFrom=2026-12-02&dateTo=2026-12-01 -> 400 BAD_REQUEST field dateTo "dateTo must be on or after dateFrom"
+
+
+---------------------------------------------------------
+2) BALANCE SHEET (الميزانية, Task 6)
+---------------------------------------------------------
+Method: GET
+URL: /reports/balance-sheet?asOf&includeZero
+Query (both optional):
+  asOf         في تاريخ       YYYY-MM-DD; every line up to and including it. None = today (Cairo, the clock)
+  includeZero  إظهار الصفري   true / false
+
+Response 200 (W6-13, no asOf -> today 2026-12-07):
+{
+  "message": "Balance sheet returned successfully",
+  "data": {
+    "asOf": "2026-12-07",                                     // في تاريخ
+    "assets": {                                               // الأصول
+      "accounts": [
+        { "accountId": "acc-1101", "code": "1101", "name": "الخزنة الرئيسية", "amount": "9300.88" },
+        { "accountId": "acc-1103", "code": "1103", "name": "العملاء", "amount": "859.52" },
+        { "accountId": "acc-1104", "code": "1104", "name": "المخزون", "amount": "2966.14" },
+        { "accountId": "acc-1105", "code": "1105", "name": "ضريبة المشتريات (مدخلات)", "amount": "189.00" }
+      ],
+      "total": "13315.54"                                     // إجمالي الأصول
+    },
+    "liabilities": {                                          // الخصوم
+      "accounts": [
+        { "accountId": "acc-2101", "code": "2101", "name": "الموردين", "amount": "0.00" },
+        { "accountId": "acc-2102", "code": "2102", "name": "ضريبة المبيعات (مخرجات)", "amount": "239.40" }
+      ],
+      "total": "239.40"                                       // إجمالي الخصوم
+    },
+    "equity": {                                               // حقوق الملكية
+      "accounts": [
+        { "accountId": "acc-3101", "code": "3101", "name": "رأس المال", "amount": "10000.00" },
+        { "accountId": "acc-3102", "code": "3102", "name": "أرصدة افتتاحية", "amount": "2930.00" }
+      ],
+      "retainedEarnings": "0.00",                             // أرباح مرحلة (السنين اللي فاتت)
+      "currentYearProfit": "146.14",                          // ربح السنة الحالية
+      "total": "13076.14"                                     // إجمالي حقوق الملكية
+    },
+    "totalLiabilitiesAndEquity": "13315.54",                  // الخصوم + حقوق الملكية
+    "balanced": true                                          // متوازنة
+  }
+}
+Where it comes from (3 queries: the chart + TWO accountTotals() groupBys:
+up to asOf, and up to 31 December of the year before asOf):
+  assets       ASSET leaves, debit − credit
+  liabilities  LIABILITY leaves, credit − debit
+  equity       EQUITY leaves, credit − debit, plus:
+    retainedEarnings   revenue − expenses of every line up to 31 December of
+                       the year BEFORE asOf (no year closing exists, so the
+                       old profit stays in the revenue / expense accounts)
+    currentYearProfit  revenue − expenses from 1 January of asOf's year to asOf
+    total              the equity accounts + retainedEarnings + currentYearProfit
+  totalLiabilitiesAndEquity = liabilities.total + equity.total
+  balanced     assets.total = totalLiabilitiesAndEquity (always true while every
+               entry is balanced; a false would be a bug: show a red warning).
+  2101 shows "0.00" because it HAS lines (they add up to 0); 1102 البنك has
+  none, so it is hidden (shown with includeZero=true). Every account amount =
+  its balance in the trial balance (checked by the e2e on W6-13).
+
+MORE EXAMPLES (same data):
+  ?asOf=2026-11-30&includeZero=true -> assets 1101 8911.00 · 1102 0.00 · 1103 859.52 ·
+    1104 313.86 · 1105 189.00 = 10273.38; liabilities 2101 0.00 · 2102 191.52 =
+    191.52; equity 3101 10000.00 · 3102 0.00, retainedEarnings 0.00,
+    currentYearProfit 81.86 = 10081.86; total 10273.38; balanced true.
+    (1104 and 3102 are low on 30/11 because the opening stock entries are
+    dated the day they were typed, 2026-12-07 in this run.)
+  ?asOf=2026-11-26 -> assets 1101 9500.00 · 1104 1350.00 · 1105 189.00 = 11039.00;
+    liabilities 2101 1039.00; equity 3101 10000.00, currentYearProfit 0.00 =
+    10000.00; total 11039.00; balanced true.
+  ?asOf=2026-11-31 -> 400 VALIDATION_FAILED field asOf.
+
+
+---------------------------------------------------------
+3) VAT REPORT (تقرير الضريبة, Task 6, decision 13)
+---------------------------------------------------------
+Method: GET
+URL: /reports/vat?dateFrom&dateTo
+Query: dateFrom / dateTo optional (the DOCUMENT date for the documents, the
+ENTRY date for the tax: the same day for an invoice / a return).
+
+Response 200 (W6-14, mona, November):
+{
+  "message": "VAT report returned successfully",
+  "data": {
+    "dateFrom": "2026-11-01", "dateTo": "2026-11-30",
+    "outputTax": "191.52",              // ضريبة المبيعات (المخرجات) = 2102 credit − debit
+    "inputTax": "189.00",               // ضريبة المشتريات (المدخلات) = 1105 debit − credit
+    "netVat": "2.52",                   // صافي الضريبة المستحقة = output − input (سالب = لينا رصيد)
+    "taxableSales": "1368.00",          // المبيعات الخاضعة (SI − SR, قبل الضريبة)
+    "taxablePurchases": "1350.00",      // المشتريات الخاضعة (PI − PR)
+    "documents": [                      // المستندات
+      { "type": "PI",                   // النوع: SI فاتورة بيع · SR مرتجع بيع · PI فاتورة شراء · PR مرتجع شراء
+        "id": "cmxdmsgmv000z2qrwc7xc2a7d",
+        "code": "PI-2026-000001",       // الرقم
+        "date": "2026-11-24",           // التاريخ
+        "taxableAmount": "1350.00",     // المبلغ الخاضع (بعد الخصم، قبل الضريبة)
+        "taxValue": "189.00" },         // الضريبة
+      { "type": "SI", "id": "cmxdmsh3h002k2qrw6yap9338", "code": "SI-2026-000001", "date": "2026-11-27", "taxableAmount": "855.00", "taxValue": "119.70" },
+      { "type": "SR", "id": "cmxdmsh9b00352qrwe45gwaov", "code": "SR-2026-000001", "date": "2026-11-27", "taxableAmount": "-171.00", "taxValue": "-23.94" },
+      { "type": "SI", "id": "cmxdmshrz00532qrw8gmfhkmi", "code": "SI-2026-000003", "date": "2026-11-30", "taxableAmount": "684.00", "taxValue": "95.76" }
+    ],
+    "matchesLedger": true               // مطابق للقيود
+  }
+}
+Where it comes from (ONE accountTotals() groupBy + one query per document type):
+  outputTax / inputTax   from the JOURNAL: the accounts with systemKey VAT_OUTPUT
+                         (2102) and VAT_INPUT (1105), counted lines of the period.
+  documents              the POSTED, not deleted SI / SR / PI / PR of the period
+                         (their own date) with taxValue ≠ 0; taxableAmount =
+                         toBase(subTotal − discountValue), taxValue = toBase(taxValue)
+                         (a return at its invoice's rate) and NEGATIVE for a return;
+                         by date, then code. A cancelled document is not listed
+                         (PR-2026-000001: its entry and its reversal cancel out on 1105).
+  taxableSales           Σ taxableAmount of SI + SR (SR negative); taxablePurchases of PI + PR.
+  matchesLedger          Σ taxValue of SI + SR = outputTax AND Σ of PI + PR = inputTax.
+                         false = a VAT line that no document explains (e.g. a manual
+                         entry on 2102 / 1105): show "الضريبة في المستندات مش مطابقة للقيود".
+MORE EXAMPLES:
+  ?dateFrom=2026-12-01&dateTo=2026-12-31 -> one document SI-2026-000004 2026-12-01
+    342.00 / 47.88; outputTax 47.88 · inputTax 0.00 · netVat 47.88 · taxableSales
+    342.00 · taxablePurchases 0.00 · matchesLedger true.
+  no dates -> 5 documents (November's 4 + SI-2026-000004); outputTax 239.40 ·
+    inputTax 189.00 · netVat 50.40 · taxableSales 1710.00 · taxablePurchases
+    1350.00 · matchesLedger true.
+
+
+---------------------------------------------------------
+4) DEBTS' AGING (أعمار الديون, Task 7, decision 12)
+---------------------------------------------------------
+Method: GET
+URL: /reports/aging?type&asOf&customerId&supplierId
+Query:
+  type        النوع      REQUIRED: customers (أعمار ديون العملاء) | suppliers (أعمار ديون الموردين)
+  asOf        في تاريخ   optional YYYY-MM-DD: the lines up to it, and the ages counted
+                         from it; none = today (Cairo)
+  customerId  العميل     optional: one customer (assertHistoryId: a DELETED customer is
+                         accepted, an id that never existed -> 404 "Customer with id X not found")
+  supplierId  المورد     optional: one supplier (same rule)
+  Each id filters the lines of the control account: with type=customers a
+  supplierId gives rows [] (and the other way round).
+
+Response 200 (W6-15, mona, type=customers, asOf=2026-12-28):
+{
+  "message": "Aging report returned successfully",
+  "data": {
+    "type": "customers",
+    "asOf": "2026-12-28",
+    "rows": [
+      {
+        "partyId": "cmxdmsh0p002a2qrwpb8avcz7",   // العميل / المورد
+        "code": "CUS-741586",
+        "name": "صيدلية الشفاء",
+        "balance": "859.52",                      // الرصيد (= كشف الحساب في نفس التاريخ)
+        "d0_30": "779.76",                        // من 0 لـ 30 يوم
+        "d31_60": "79.76",                        // من 31 لـ 60 يوم
+        "d61_90": "0.00",                         // من 61 لـ 90 يوم
+        "over90": "0.00",                         // أكتر من 90 يوم
+        "advance": "0.00",                        // مدفوع مقدم
+        "oldestDocument": "SI-2026-000001",       // أقدم مستند لسه عليه فلوس (null = مفيش)
+        "oldestDays": 31                          // عمره بالأيام (null = مفيش)
+      }
+    ],
+    "totals": { "balance": "859.52", "d0_30": "779.76", "d31_60": "79.76",       // الإجمالي
+                "d61_90": "0.00", "over90": "0.00", "advance": "0.00" }
+  }
+}
+
+How it is computed (3 queries in all, none per party):
+  1. The lines of the control account (CUSTOMERS 1103 / SUPPLIERS 2101) with a
+     party, entry date ≤ asOf, counted (countedLine), AND entry POSTED and
+     not a reversal: a cancelled entry and its reversal are BOTH left out
+     (they cancel each other; e.g. PR-2026-000001 for النيل).
+  2. Net per ENTRY per party: customer debit − credit, supplier credit − debit.
+     A net of 0 is dropped (a CASH invoice: SI-2026-000004 debits and credits
+     389.88 in the same entry).
+       net > 0  a DEBT: an invoice, an opening balance, a manual entry ...
+                dated by its INVOICE's dueDate (تاريخ الاستحقاق) when it has one,
+                else by the entry date; reference = the entry's sourceCode
+                (SI-2026-000001), else the entry code.
+       net < 0  a PAYMENT: a voucher, a return, what was paid ...
+  3. ageParty() (aging-allocation.ts, pure):
+       a. a RETURN first settles ITS OWN invoice (SR -> its salesInvoiceId,
+          PR -> its purchaseInvoiceId), as much as is left of it;
+       b. every other payment, and what a return has left, settles the OLDEST
+          debts first: by date, then reference (FIFO);
+       c. what is left of each debt goes to its bucket by age = asOf − its
+          date in days: 0 - 30 (a due date AFTER asOf counts here too), 31 - 60,
+          61 - 90, over 90;
+       d. payments bigger than every debt -> advance (مدفوع مقدم); the buckets
+          are then 0;
+       e. balance = d0_30 + d31_60 + d61_90 + over90 − advance;
+          oldestDocument / oldestDays = the oldest debt with something left.
+  4. THE CROSS-CHECK: every row's balance must equal the party's balance up
+     to asOf (customerBalances / supplierBalances of balances.ts = its
+     statement's closingBalance). A difference is a BUG, never a wrong
+     report: the request answers 500 (code INTERNAL_ERROR; the reason is
+     "Aging of CUS-... is X but its balance is Y").
+  5. A party with balance 0 and no advance is not listed. Rows: the largest
+     balance first, then code. totals = the sums of the rows (6 keys).
+
+صيدلية الشفاء step by step (W6-15, asOf 2026-12-28; nothing has a dueDate):
+  JE-2026-000006 SI-2026-000001 2026-11-27  974.70 − 400.00 paid = +574.70  (debt)
+  JE-2026-000007 SR-2026-000001 2026-11-27  −194.94  (payment, settles SI-2026-000001)
+  JE-2026-000011 RV-2026-000001 2026-11-30  −300.00  (payment)
+  JE-2026-000014 SI-2026-000003 2026-11-30  +779.76  (debt)
+  JE-2026-000015 SI-2026-000004 2026-12-01  389.88 − 389.88 = 0  (dropped)
+  a. the return: SI-2026-000001 574.70 − 194.94 = 379.76
+  b. the voucher 300 on the oldest: SI-2026-000001 379.76 − 300.00 = 79.76
+  c. SI-2026-000001 79.76, 31 days -> d31_60; SI-2026-000003 779.76, 28 days -> d0_30
+  e. balance 859.52 = her statement's closingBalance 859.52 (checked by the e2e)
+The same data on other dates (MORE EXAMPLES / by hand):
+  ?type=customers&customerId=<الشفاء> (asOf = today 2026-12-07) -> d0_30 859.52 (SI-2026-000001
+    10 days, SI-2026-000003 7 days), oldestDocument SI-2026-000001, oldestDays 10.
+  ?type=customers&asOf=2026-11-28 -> الشفاء 379.76 all in d0_30, oldest SI-2026-000001 1 day.
+  ?type=customers&asOf=2026-11-26 -> rows [], every total "0.00".
+  ?type=suppliers&asOf=2026-11-25 -> النيل (SUP-369831) 1039.00 in d0_30 (PI-2026-000001:
+    1539.00 − 500.00 paid), oldestDocument PI-2026-000001, oldestDays 1.
+  ?type=suppliers&asOf=2026-12-28 (W6-15b) -> rows [] (النيل 0.00: PV-2026-000001
+    paid it), totals all "0.00".
+  ?type=customers&supplierId=<النيل> -> rows [].
+
+Errors (besides 401 / 403):
+  - type missing or another value ->
+      400 { "statusCode": 400, "message": [ "type must be one of the following values: customers, suppliers" ],
+            "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "type" }
+  - asOf not a real YYYY-MM-DD -> 400 VALIDATION_FAILED field asOf
+  - ?customerId=nope -> 404 { "statusCode": 404, "message": "Customer with id nope not found",
+                              "error": "Not Found", "code": "NOT_FOUND", "field": null }
+  - the cross-check fails -> 500 INTERNAL_ERROR (a bug: report it with the server log line)
+
+
+---------------------------------------------------------
+THE WEEK 6 STORY (requests.http "WEEK 6 - THE BIG TEST", token @w6mona)
+---------------------------------------------------------
+  W6-11a mona (محاسب) logs in: her 38 keys include reports.accounts
+  W6-11  income statement November: 1368.00 − 1036.14 = 331.86 − 250.00 = 81.86
+  W6-12  income statement, no dates: 1710.00 − 1313.86 = 396.14 − 250.00 = 146.14
+  W6-13  balance sheet 2026-12-07: 13315.54 = 239.40 + 13076.14, balanced
+  W6-14  VAT November: 191.52 − 189.00 = 2.52, matchesLedger true
+  W6-15  aging customers 2026-12-28: الشفاء 859.52 = 779.76 (0-30) + 79.76 (31-60)
+  W6-15b aging suppliers 2026-12-28: rows []
+Errors and filters: "WEEK 6 - MORE EXAMPLES" parts 4 - 5. Checked on every run
+by npm run test:e2e (test/e2e/steps/week6.ts). The trial balance stays
+15,050.40 = 15,050.40 (W5-23a).
