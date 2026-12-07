@@ -11,8 +11,25 @@ import { ok } from '../utils/response/response';
 import { cairoDate, toDate } from '../utils/document/document-lines';
 import { countedLine, money } from '../journal/balances';
 import { returnRate, toBase } from '../journal/document-entries';
-import { margin, reportBranch } from './report-query';
+import {
+  assertQueryId,
+  margin,
+  reportBranch,
+  reportPeriod,
+  type ReportPeriod,
+} from './report-query';
+import {
+  groupTrade,
+  netOf,
+  type Named,
+  type TradeDoc,
+  type TradeGroupBy,
+  type TradeLine,
+  type TradeSums,
+} from './trade-grouping';
 import { DailyReportQueryDto } from './dto/daily-report-query.dto';
+import { SalesReportQueryDto } from './dto/sales-report-query.dto';
+import { PurchasesReportQueryDto } from './dto/purchases-report-query.dto';
 
 type Decimal = Prisma.Decimal;
 const ZERO = new Prisma.Decimal(0);
@@ -72,6 +89,74 @@ const sumsView = (s: DocSums) => ({
   taxValue: money(s.taxValue),
   totalWithTax: money(s.totalWithTax),
 });
+
+/** The @db.Date range of a period (undefined = no date filter). */
+function dateRange(period: ReportPeriod): Prisma.DateTimeFilter | undefined {
+  if (!period.dateFrom && !period.dateTo) return undefined;
+  return {
+    ...(period.dateFrom && { gte: period.dateFrom }),
+    ...(period.dateTo && { lte: period.dateTo }),
+  };
+}
+
+const namedSelect = { select: { id: true, code: true, name: true } } as const;
+const productSelect = {
+  select: {
+    id: true,
+    code: true,
+    name: true,
+    category: namedSelect,
+  },
+} as const;
+/** The columns of a document line the grouping reads. */
+interface SoldLine {
+  lineTotal: Decimal;
+  baseQuantity: Decimal;
+  lineCost: Decimal;
+  product: Named & { category: Named };
+}
+
+const userNamed = (u: { id: string; username: string }): Named => ({
+  id: u.id,
+  code: null,
+  name: u.username,
+});
+
+/** The documents of a report from its line rows (one row per line, with its header). */
+function docsOf<R>(
+  rows: R[],
+  docOf: (row: R) => Omit<TradeDoc, 'lines'>,
+  lineOf: (row: NoInfer<R>) => TradeLine,
+): TradeDoc[] {
+  const docs = new Map<string, TradeDoc>();
+  for (const row of rows) {
+    const head = docOf(row);
+    let doc = docs.get(head.id);
+    if (!doc) {
+      doc = { ...head, lines: [] };
+      docs.set(head.id, doc);
+    }
+    doc.lines.push(lineOf(row));
+  }
+  return [...docs.values()];
+}
+
+/** The product / category filter of a report: on the lines. */
+function lineFilter(productId?: string, categoryId?: string) {
+  const some = {
+    ...(productId && { productId }),
+    ...(categoryId && { product: { categoryId } }),
+  };
+  const keep = (l: TradeLine) =>
+    (!productId || l.product.id === productId) &&
+    (!categoryId || l.category.id === categoryId);
+  return {
+    // documents that have at least one such line (all their lines are loaded,
+    // for the spread)
+    docWhere: Object.keys(some).length > 0 ? { lines: { some } } : {},
+    keep,
+  };
+}
 
 /** The order of the daily report's document list (then by code). */
 const DOC_TYPES = ['SI', 'SR', 'PI', 'PR', 'RV', 'PV'] as const;
@@ -311,6 +396,293 @@ export class ReportsService {
     });
   }
 
+  // ------------------------------------------------------------ sales / purchases (Task 4)
+
+  /**
+   * GET /reports/sales?groupBy&dateFrom&dateTo&branchId&customerId&productId
+   * &categoryId&userId (تقرير المبيعات والأرباح): POSTED sales invoices and
+   * returns by their own date (invoiceDate / returnDate), net and tax per
+   * document in the base currency (the same toBase / returnRate as the
+   * entries), spread over its lines by lineTotal (spreadByWeight), then
+   * grouped (trade-grouping.ts). ONE query for the invoice lines + ONE for
+   * the return lines (with their header fields); nothing per document.
+   * The totals agree with the journal: netSales = 4101 - 4102, totalCost =
+   * 5101, taxValue = 2102 (for the same documents).
+   */
+  async sales(query: SalesReportQueryDto, user: AuthUser) {
+    const period = reportPeriod(query);
+    const branchId = await reportBranch(this.prisma, user, query.branchId);
+    await assertQueryId(this.prisma.customer, 'Customer', query.customerId);
+    await assertQueryId(this.prisma.product, 'Product', query.productId);
+    await assertQueryId(this.prisma.categories, 'Category', query.categoryId);
+    await assertQueryId(this.prisma.user, 'User', query.userId);
+
+    const lines = lineFilter(query.productId, query.categoryId);
+    const head = {
+      status: DocumentStatus.POSTED,
+      deletedAt: null,
+      ...(branchId && { branchId }),
+      ...(query.customerId && { customerId: query.customerId }),
+      ...(query.userId && { createdBy: query.userId }),
+      ...lines.docWhere,
+    };
+    const range = dateRange(period);
+    const party = namedSelect;
+    const createdByUser = { select: { id: true, username: true } };
+    const lineCols = {
+      id: true,
+      lineTotal: true,
+      baseQuantity: true,
+      lineCost: true,
+      product: productSelect,
+    } as const;
+
+    const [invoiceLines, returnLines] = await Promise.all([
+      this.prisma.salesInvoiceLine.findMany({
+        where: { salesInvoice: { ...head, invoiceDate: range } },
+        select: {
+          ...lineCols,
+          salesInvoice: {
+            select: {
+              id: true,
+              invoiceDate: true,
+              exchangeRate: true,
+              subTotal: true,
+              discountValue: true,
+              taxValue: true,
+              customer: party,
+              branch: namedSelect,
+              createdByUser,
+            },
+          },
+        },
+        orderBy: [{ salesInvoiceId: 'asc' }, { id: 'asc' }],
+      }),
+      this.prisma.salesReturnLine.findMany({
+        where: { salesReturn: { ...head, returnDate: range } },
+        select: {
+          ...lineCols,
+          salesReturn: {
+            select: {
+              id: true,
+              returnDate: true,
+              subTotal: true,
+              discountValue: true,
+              taxValue: true,
+              salesInvoice: { select: { exchangeRate: true } },
+              customer: party,
+              branch: namedSelect,
+              createdByUser,
+            },
+          },
+        },
+        orderBy: [{ salesReturnId: 'asc' }, { id: 'asc' }],
+      }),
+    ]);
+
+    const lineOf = (l: SoldLine): TradeLine => ({
+      lineTotal: l.lineTotal,
+      baseQuantity: l.baseQuantity,
+      lineCost: l.lineCost,
+      product: l.product,
+      category: l.product.category,
+    });
+    const docs = [
+      ...docsOf(
+        invoiceLines,
+        ({ salesInvoice: d }) => ({
+          id: d.id,
+          isReturn: false,
+          date: d.invoiceDate,
+          rate: d.exchangeRate,
+          subTotal: d.subTotal,
+          discountValue: d.discountValue,
+          taxValue: d.taxValue,
+          party: d.customer,
+          branch: d.branch,
+          user: userNamed(d.createdByUser),
+        }),
+        lineOf,
+      ),
+      ...docsOf(
+        returnLines,
+        ({ salesReturn: d }) => ({
+          id: d.id,
+          isReturn: true,
+          date: d.returnDate,
+          rate: returnRate(d.salesInvoice),
+          subTotal: d.subTotal,
+          discountValue: d.discountValue,
+          taxValue: d.taxValue,
+          party: d.customer,
+          branch: d.branch,
+          user: userNamed(d.createdByUser),
+        }),
+        lineOf,
+      ),
+    ];
+
+    const { rows, totals } = groupTrade(docs, query.groupBy, lines.keep);
+    const withQuantity = hasQuantity(query.groupBy);
+    return ok('Sales report returned successfully', {
+      filters: {
+        groupBy: query.groupBy,
+        dateFrom: query.dateFrom ?? null,
+        dateTo: query.dateTo ?? null,
+        branchId,
+        customerId: query.customerId ?? null,
+        productId: query.productId ?? null,
+        categoryId: query.categoryId ?? null,
+        userId: query.userId ?? null,
+      },
+      rows: rows.map((r) => ({
+        key: r.key,
+        code: r.code,
+        name: r.name,
+        ...salesSums(r, withQuantity),
+      })),
+      totals: salesSums(totals, false),
+    });
+  }
+
+  /**
+   * GET /reports/purchases?groupBy&dateFrom&dateTo&branchId&supplierId
+   * &productId&categoryId (تقرير المشتريات): the same computation as sales on
+   * the POSTED purchase invoices and returns (a return at returnRate(its
+   * invoice): an unlinked return = 1, like its entry). No cost keys: a
+   * purchase IS the cost. taxValue agrees with 1105 for the same documents.
+   */
+  async purchases(query: PurchasesReportQueryDto, user: AuthUser) {
+    const period = reportPeriod(query);
+    const branchId = await reportBranch(this.prisma, user, query.branchId);
+    await assertQueryId(this.prisma.supplier, 'Supplier', query.supplierId);
+    await assertQueryId(this.prisma.product, 'Product', query.productId);
+    await assertQueryId(this.prisma.categories, 'Category', query.categoryId);
+
+    const lines = lineFilter(query.productId, query.categoryId);
+    const head = {
+      status: DocumentStatus.POSTED,
+      deletedAt: null,
+      ...(branchId && { branchId }),
+      ...(query.supplierId && { supplierId: query.supplierId }),
+      ...lines.docWhere,
+    };
+    const range = dateRange(period);
+    const createdByUser = { select: { id: true, username: true } };
+    const lineCols = {
+      id: true,
+      lineTotal: true,
+      baseQuantity: true,
+      product: productSelect,
+    } as const;
+
+    const [invoiceLines, returnLines] = await Promise.all([
+      this.prisma.purchaseInvoiceLine.findMany({
+        where: { purchaseInvoice: { ...head, invoiceDate: range } },
+        select: {
+          ...lineCols,
+          purchaseInvoice: {
+            select: {
+              id: true,
+              invoiceDate: true,
+              exchangeRate: true,
+              subTotal: true,
+              discountValue: true,
+              taxValue: true,
+              supplier: namedSelect,
+              branch: namedSelect,
+              createdByUser,
+            },
+          },
+        },
+        orderBy: [{ purchaseInvoiceId: 'asc' }, { id: 'asc' }],
+      }),
+      this.prisma.purchaseReturnLine.findMany({
+        where: { purchaseReturn: { ...head, returnDate: range } },
+        select: {
+          ...lineCols,
+          purchaseReturn: {
+            select: {
+              id: true,
+              returnDate: true,
+              subTotal: true,
+              discountValue: true,
+              taxValue: true,
+              purchaseInvoice: { select: { exchangeRate: true } },
+              supplier: namedSelect,
+              branch: namedSelect,
+              createdByUser,
+            },
+          },
+        },
+        orderBy: [{ purchaseReturnId: 'asc' }, { id: 'asc' }],
+      }),
+    ]);
+
+    const lineOf = (l: Omit<SoldLine, 'lineCost'>): TradeLine => ({
+      lineTotal: l.lineTotal,
+      baseQuantity: l.baseQuantity,
+      lineCost: ZERO, // not used: purchases have no cost keys
+      product: l.product,
+      category: l.product.category,
+    });
+    const docs = [
+      ...docsOf(
+        invoiceLines,
+        ({ purchaseInvoice: d }) => ({
+          id: d.id,
+          isReturn: false,
+          date: d.invoiceDate,
+          rate: d.exchangeRate,
+          subTotal: d.subTotal,
+          discountValue: d.discountValue,
+          taxValue: d.taxValue,
+          party: d.supplier,
+          branch: d.branch,
+          user: userNamed(d.createdByUser),
+        }),
+        lineOf,
+      ),
+      ...docsOf(
+        returnLines,
+        ({ purchaseReturn: d }) => ({
+          id: d.id,
+          isReturn: true,
+          date: d.returnDate,
+          rate: returnRate(d.purchaseInvoice), // decision 15: unlinked = 1
+          subTotal: d.subTotal,
+          discountValue: d.discountValue,
+          taxValue: d.taxValue,
+          party: d.supplier,
+          branch: d.branch,
+          user: userNamed(d.createdByUser),
+        }),
+        lineOf,
+      ),
+    ];
+
+    const { rows, totals } = groupTrade(docs, query.groupBy, lines.keep);
+    const withQuantity = hasQuantity(query.groupBy);
+    return ok('Purchases report returned successfully', {
+      filters: {
+        groupBy: query.groupBy,
+        dateFrom: query.dateFrom ?? null,
+        dateTo: query.dateTo ?? null,
+        branchId,
+        supplierId: query.supplierId ?? null,
+        productId: query.productId ?? null,
+        categoryId: query.categoryId ?? null,
+      },
+      rows: rows.map((r) => ({
+        key: r.key,
+        code: r.code,
+        name: r.name,
+        ...purchasesSums(r, withQuantity),
+      })),
+      totals: purchasesSums(totals, false),
+    });
+  }
+
   /**
    * The cash part of the daily report: every isCash account (الخزنة والبنك)
    * from the counted lines (countedLine(), rule 3) of the branch (the line's
@@ -401,4 +773,45 @@ function docView(
   amount: Decimal,
 ) {
   return { type, id: doc.id, code: doc.code, createdBy, amount: money(amount) };
+}
+
+/** quantity only for groupBy product / category (one unit: the primary). */
+const hasQuantity = (groupBy: TradeGroupBy) =>
+  groupBy === 'product' || groupBy === 'category';
+
+/** The sales keys of a row / the totals (the last 3 are cost keys). */
+function salesSums(s: TradeSums, withQuantity: boolean) {
+  const netSales = netOf(s);
+  const tax = s.invoicesTax.minus(s.returnsTax);
+  const totalCost = s.invoicesCost.minus(s.returnsCost);
+  const grossProfit = netSales.minus(totalCost);
+  return {
+    invoicesCount: s.invoices.size,
+    returnsCount: s.returns.size,
+    ...(withQuantity && { quantity: s.quantity.toString() }),
+    salesAmount: money(s.invoicesAmount),
+    returnsAmount: money(s.returnsAmount),
+    netSales: money(netSales),
+    taxValue: money(tax),
+    totalWithTax: money(netSales.plus(tax)),
+    totalCost: money(totalCost),
+    grossProfit: money(grossProfit),
+    grossMargin: margin(grossProfit, netSales),
+  };
+}
+
+/** The purchases keys of a row / the totals (no cost keys). */
+function purchasesSums(s: TradeSums, withQuantity: boolean) {
+  const netPurchases = netOf(s);
+  const tax = s.invoicesTax.minus(s.returnsTax);
+  return {
+    invoicesCount: s.invoices.size,
+    returnsCount: s.returns.size,
+    ...(withQuantity && { quantity: s.quantity.toString() }),
+    purchasesAmount: money(s.invoicesAmount),
+    returnsAmount: money(s.returnsAmount),
+    netPurchases: money(netPurchases),
+    taxValue: money(tax),
+    totalWithTax: money(netPurchases.plus(tax)),
+  };
 }

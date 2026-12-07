@@ -29,7 +29,7 @@ Base URL
 http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
 
 
-Where we are: Tasks 1 - 3 done
+Where we are: Tasks 1 - 4 done
 ------------------------------
 Task 1 (setup) added the permissions and the shared report rules. No new
 endpoint, and every old answer is the same except the permission lists:
@@ -103,6 +103,24 @@ Task 3 (the daily report, التقرير اليومي) adds the first report end
     report of Maadi on 2026-11-30 and 2026-12-01). requests.http: "WEEK 6 -
     THE BIG TEST" (W6-0 ... W6-5) right after W5-24, "WEEK 6 - MORE
     EXAMPLES" at the end.
+
+Task 4 (the sales and purchases reports) adds 2 endpoints:
+  - GET /reports/sales?groupBy (reports.sales) and GET /reports/purchases
+    ?groupBy (reports.purchases), branch-scoped through reportBranch(), the
+    period through ReportPeriodDto; every id of the query through
+    assertQueryId() (missing / deleted -> 404). Answer and keys: FRONTEND
+    PART 3.
+  - src/reports/trade-grouping.ts (pure, unit tests trade-grouping.spec.ts):
+    per POSTED document net = toBase(subTotal - discountValue, rate) and
+    tax = toBase(taxValue, rate) (a return: returnRate(its invoice)), both
+    spread over ALL its lines by lineTotal with spreadByWeight(); every line
+    goes to its group; a product / category filter keeps the lines after the
+    spread; counts = distinct documents.
+  - ONE query for the invoice lines + ONE for the return lines per report
+    (with their header fields); the grouping in TypeScript.
+  - The sales totals agree with the journal (4101 - 4102 = netSales, 5101 =
+    totalCost, 2102 = taxValue; purchases taxValue = 1105): checked in the
+    e2e (W6-6, W6-8).
 
 
 The Week 6 story

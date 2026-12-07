@@ -1460,9 +1460,9 @@ Authorization: Bearer {{w5token}}
 # w2supplier (النيل).
 # Two tokens so far: @w6token (admin, مدير النظام) and @w6sara (sara, بياع:
 # Nasr City only, no cost.view, no reports.*, has dashboard.view).
-# The steps come task by task (Task 3: W6-0 ... W6-5); the expected result is
-# in the comment above each request. The same steps are checked by
-# npm run test:e2e (test/e2e/steps/week6.ts).
+# The steps come task by task (Task 3: W6-0 ... W6-5, Task 4: W6-6 ... W6-8);
+# the expected result is in the comment above each request. The same steps
+# are checked by npm run test:e2e (test/e2e/steps/week6.ts).
 
 ### W6-0 Login as admin -> 201, data.access_token (@w6token), user.role.isSuperAdmin true, 68 permissions
 # @name w6login
@@ -1531,6 +1531,25 @@ Authorization: Bearer {{w6token}}
 # cash line: JE-2026-000015 SI-2026-000004 in 389.88 (9,300.88 = W5-23a)
 # @name w6daily01
 GET {{baseUrl}}/reports/daily?date=2026-12-01&branchId={{w2branch.response.body.$.data.id}}
+Authorization: Bearer {{w6token}}
+
+### W6-6 Sales by user -> 200; admin 2 invoices / 1 return: 1539.00 - 171.00 = 1368.00, tax 191.52, 1559.52, cost 1025.46, profit 342.54, 25.04 · karim 1 / 0: 342.00, 47.88, 389.88, cost 256.36, profit 85.64, 25.04 · totals 3 / 1: 1881.00 / 171.00 / 1710.00 / tax 239.40 / 1949.40 / 1281.82 / 428.18 / 25.04
+# The totals agree with the trial balance (W5-23a): netSales 1,710.00 =
+# 4101 1,881.00 - 4102 171.00 · totalCost 1,281.82 = 5101 · taxValue 239.40 = 2102.
+# (A return counts for the user who made it, on its own date. The cost keys
+# totalCost / grossProfit / grossMargin are absent without cost.view.)
+# @name w6salesByUser
+GET {{baseUrl}}/reports/sales?groupBy=user
+Authorization: Bearer {{w6token}}
+
+### W6-7 Sales by month -> 200; 2026-11: 2 invoices / 1 return, 1539.00 - 171.00 = 1368.00, tax 191.52, 1559.52, cost 1025.46, profit 342.54, 25.04 · 2026-12: 1 / 0, 342.00, 47.88, 389.88, 256.36, 85.64, 25.04
+# @name w6salesByMonth
+GET {{baseUrl}}/reports/sales?groupBy=month
+Authorization: Bearer {{w6token}}
+
+### W6-8 Purchases by supplier -> 200; النيل 1 invoice / 0 returns (PR-2026-000001 is CANCELLED: not counted): 1350.00 - 0.00 = 1350.00, tax 189.00, 1539.00; taxValue = the trial balance 1105 (189.00); no cost keys
+# @name w6purchasesBySupplier
+GET {{baseUrl}}/reports/purchases?groupBy=supplier
 Authorization: Bearer {{w6token}}
 
 ### =====================================================================
@@ -4605,4 +4624,32 @@ Authorization: Bearer {{ex6token}}
 
 ### No branchId (the whole company) -> 200, branch null, the same numbers as W6-4 (Nasr City has nothing on 2026-11-30)
 GET {{baseUrl}}/reports/daily?date=2026-11-30
+Authorization: Bearer {{ex6token}}
+
+### ---------------------------------------------------------------------
+### 2) Sales and purchases reports (Task 4)
+### ---------------------------------------------------------------------
+
+### Sales by product -> 200, one row: فرشة, quantity "120" (in pieces: sold 60 + 48 + 24 = 132 - returned 12), netSales 1710.00, totals = W6-6's totals
+GET {{baseUrl}}/reports/sales?groupBy=product
+Authorization: Bearer {{ex6token}}
+
+### Purchases by product -> 200, one row: فرشة, quantity "120" (PI-2026-000001: 10 cartons x 12), netPurchases 1350.00, tax 189.00
+GET {{baseUrl}}/reports/purchases?groupBy=product
+Authorization: Bearer {{ex6token}}
+
+### groupBy=foo -> 400 VALIDATION_FAILED, field groupBy ("groupBy must be one of the following values: product, category, customer, user, branch, day, month")
+GET {{baseUrl}}/reports/sales?groupBy=foo
+Authorization: Bearer {{ex6token}}
+
+### sara (بياع: no reports.sales) -> 403 FORBIDDEN "You do not have permission to do this"
+GET {{baseUrl}}/reports/sales?groupBy=user
+Authorization: Bearer {{w6sara}}
+
+### A customerId that doesn't exist -> 404 NOT_FOUND "Customer with id nope not found"
+GET {{baseUrl}}/reports/sales?groupBy=user&customerId=nope
+Authorization: Bearer {{ex6token}}
+
+### Sales by day, 27 - 30 November -> 200: 2026-11-27 (SI-2026-000001 855.00 - SR-2026-000001 171.00 = 684.00) and 2026-11-30 (SI-2026-000003 684.00); totals 1368.00 (= W6-7's November)
+GET {{baseUrl}}/reports/sales?groupBy=day&dateFrom=2026-11-27&dateTo=2026-11-30
 Authorization: Bearer {{ex6token}}

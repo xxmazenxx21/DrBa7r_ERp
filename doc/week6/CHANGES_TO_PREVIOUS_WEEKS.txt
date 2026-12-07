@@ -23,7 +23,7 @@ Every Week 6 task updates this file in the same commit. The Week 4 and Week 5
 files (doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt,
 doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt) stay as they are.
 
-Last update: Week 6 Task 3 (commit "week6 task 3: daily report").
+Last update: Week 6 Task 4 (commit "week6 task 4: sales and purchases reports with groupBy").
 
 
 =====================================================================
@@ -388,5 +388,28 @@ steps unchanged and green, + W6-0 ... W6-5.)
                     GET /reports/daily), toBase / returnRate, IsReportDate,
                     the e2e steps week6.ts, the requests.http layout,
                     Week 6 progress: Task 3 done.
+    Why           : keep CLAUDE.md true.
+    Frontend      : no.
+
+
+=====================================================================
+Task 4 - sales and purchases reports with groupBy
+=====================================================================
+(Two new endpoints: doc/week5/permissions.txt regenerated, 171 -> 173
+endpoints. No old code, answer or rule changed; npm run test:e2e: the 103 old
+steps unchanged and green, + W6-0 ... W6-8.)
+
+4.1 File / module : requests.http
+    Week          : Weeks 2 - 5
+    Change        : + W6-6 ... W6-8 in "WEEK 6 - THE BIG TEST" and part 2 of
+                    "WEEK 6 - MORE EXAMPLES". No old request or comment changed.
+    Why           : Task 4 4).
+    Frontend      : no.
+
+4.2 File / module : CLAUDE.md
+    Week          : all weeks
+    Change        : the reports module (sales / purchases, trade-grouping.ts,
+                    assertQueryId), npm test's spec list, Week 6 progress:
+                    Task 4 done.
     Why           : keep CLAUDE.md true.
     Frontend      : no.

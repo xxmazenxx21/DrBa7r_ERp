@@ -5,11 +5,42 @@
  * only reads. "Today" is the fixed clock 2026-12-07 (test/e2e/env.ts).
  * Tokens: w6token (admin, مدير النظام), w6sara (sara, بياع, Nasr City only,
  * no cost.view, no reports.*, has dashboard.view).
- * The steps are added task by task (Task 3: W6-0 ... W6-5).
+ * The steps are added task by task (Task 3: W6-0 ... W6-5, Task 4: W6-6 ...
+ * W6-8).
  */
-import { expectStatus, id, list } from '../app';
+import { expectStatus, id, Json, list, text } from '../app';
 import { api, ctx } from '../context';
 import { stripCost } from '../../../src/utils/permissions/cost-fields.interceptor';
+
+/** A sales report row as [name, invoices, returns, sales, returns, net, tax, withTax, cost, profit, %]. */
+const salesRow = (r: Json) => [
+  r.name,
+  r.invoicesCount,
+  r.returnsCount,
+  r.salesAmount,
+  r.returnsAmount,
+  r.netSales,
+  r.taxValue,
+  r.totalWithTax,
+  r.totalCost,
+  r.grossProfit,
+  r.grossMargin,
+];
+
+/** The trial balance (W5-23a) as code -> [balanceDebit, balanceCredit] (read-only check). */
+async function trialBalance(): Promise<Record<string, [string, string]>> {
+  const res = await api().get('/accounts/trial-balance', ctx.w6token);
+  expectStatus(res, 200);
+  const rows: Record<string, [string, string]> = {};
+  for (const a of list(res.body.data.accounts)) {
+    rows[text(a.code)] = [text(a.balanceDebit), text(a.balanceCredit)];
+  }
+  return rows;
+}
+
+/** "1710.00" -> 171000 (cents), to add money without floats. */
+const cents = (s: Json | string | undefined) =>
+  Math.round(Number(text(s as Json)) * 100);
 
 export function week6(): void {
   it('W6-0 Login as admin -> 201, data.access_token (@w6token), user.role.isSuperAdmin true, 68 permissions', async () => {
@@ -219,5 +250,129 @@ export function week6(): void {
     expect(
       list(d.documents).map((x) => [x.type, x.code, x.createdBy, x.amount]),
     ).toEqual([['SI', 'SI-2026-000004', 'karim', '389.88']]);
+  });
+
+  it('W6-6 Sales by user -> 200; admin 2 invoices / 1 return: 1539.00 - 171.00 = 1368.00, tax 191.52, 1559.52, cost 1025.46, profit 342.54, 25.04 · karim 1 / 0: 342.00, 47.88, 389.88, cost 256.36, profit 85.64, 25.04 · totals 3 / 1: 1881.00 / 171.00 / 1710.00 / tax 239.40 / 1949.40 / 1281.82 / 428.18 / 25.04; and the totals = the trial balance (4101 - 4102 = 1710.00, 5101 = 1281.82, 2102 = 239.40)', async () => {
+    const res = await api().get('/reports/sales?groupBy=user', ctx.w6token);
+    expectStatus(res, 200);
+    expect(res.body.message).toBe('Sales report returned successfully');
+    const d = res.body.data;
+    expect(d.filters).toEqual({
+      groupBy: 'user',
+      dateFrom: null,
+      dateTo: null,
+      branchId: null,
+      customerId: null,
+      productId: null,
+      categoryId: null,
+      userId: null,
+    });
+    const rows = list(d.rows);
+    expect(rows.map(salesRow)).toEqual([
+      // prettier-ignore
+      ['admin', 2, 1, '1539.00', '171.00', '1368.00', '191.52', '1559.52', '1025.46', '342.54', '25.04'],
+      // prettier-ignore
+      ['karim', 1, 0, '342.00', '0.00', '342.00', '47.88', '389.88', '256.36', '85.64', '25.04'],
+    ]);
+    expect(rows.some((r) => 'quantity' in r)).toBe(false); // product / category only
+    const t = d.totals;
+    expect([
+      t.invoicesCount,
+      t.returnsCount,
+      t.salesAmount,
+      t.returnsAmount,
+      t.netSales,
+      t.taxValue,
+      t.totalWithTax,
+      t.totalCost,
+      t.grossProfit,
+      t.grossMargin,
+    ]).toEqual([
+      3,
+      1,
+      '1881.00',
+      '171.00',
+      '1710.00',
+      '239.40',
+      '1949.40',
+      '1281.82',
+      '428.18',
+      '25.04',
+    ]);
+    // the documents agree with the journal (decision 5)
+    const tb = await trialBalance();
+    expect(cents(tb['4101'][1]) - cents(tb['4102'][0])).toBe(cents(t.netSales));
+    expect(cents(tb['5101'][0])).toBe(cents(t.totalCost));
+    expect(cents(tb['2102'][1])).toBe(cents(t.taxValue));
+  });
+
+  it('W6-7 Sales by month -> 200; 2026-11: 2 invoices / 1 return, 1539.00 - 171.00 = 1368.00, tax 191.52, 1559.52, cost 1025.46, profit 342.54, 25.04 · 2026-12: 1 / 0, 342.00, 47.88, 389.88, 256.36, 85.64, 25.04', async () => {
+    const res = await api().get('/reports/sales?groupBy=month', ctx.w6token);
+    expectStatus(res, 200);
+    const rows = list(res.body.data.rows);
+    expect(rows.map((r) => r.key)).toEqual(['2026-11', '2026-12']);
+    expect(rows.map(salesRow)).toEqual([
+      // prettier-ignore
+      ['2026-11', 2, 1, '1539.00', '171.00', '1368.00', '191.52', '1559.52', '1025.46', '342.54', '25.04'],
+      // prettier-ignore
+      ['2026-12', 1, 0, '342.00', '0.00', '342.00', '47.88', '389.88', '256.36', '85.64', '25.04'],
+    ]);
+    expect(res.body.data.totals.netSales).toBe('1710.00');
+  });
+
+  it('W6-8 Purchases by supplier -> 200; النيل 1 invoice / 0 returns (PR-2026-000001 is CANCELLED: not counted): 1350.00 - 0.00 = 1350.00, tax 189.00, 1539.00; taxValue = the trial balance 1105 (189.00); no cost keys', async () => {
+    const res = await api().get(
+      '/reports/purchases?groupBy=supplier',
+      ctx.w6token,
+    );
+    expectStatus(res, 200);
+    expect(res.body.message).toBe('Purchases report returned successfully');
+    const d = res.body.data;
+    expect(d.filters).toEqual({
+      groupBy: 'supplier',
+      dateFrom: null,
+      dateTo: null,
+      branchId: null,
+      supplierId: null,
+      productId: null,
+      categoryId: null,
+    });
+    const rows = list(d.rows);
+    expect(
+      rows.map((r) => [
+        r.key,
+        r.name,
+        r.invoicesCount,
+        r.returnsCount,
+        r.purchasesAmount,
+        r.returnsAmount,
+        r.netPurchases,
+        r.taxValue,
+        r.totalWithTax,
+      ]),
+    ).toEqual([
+      [
+        ctx.w2supplier,
+        'النيل',
+        1,
+        0,
+        '1350.00',
+        '0.00',
+        '1350.00',
+        '189.00',
+        '1539.00',
+      ],
+    ]);
+    expect(d.totals).toEqual({
+      invoicesCount: 1,
+      returnsCount: 0,
+      purchasesAmount: '1350.00',
+      returnsAmount: '0.00',
+      netPurchases: '1350.00',
+      taxValue: '189.00',
+      totalWithTax: '1539.00',
+    });
+    const tb = await trialBalance();
+    expect(cents(tb['1105'][0])).toBe(cents(d.totals.taxValue));
   });
 }

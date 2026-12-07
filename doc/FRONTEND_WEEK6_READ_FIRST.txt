@@ -4,9 +4,12 @@ FRONTEND - READ THIS FIRST (Week 6 backend changes: reports, dashboard, delivery
 >>> This file is updated with every Week 6 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 6 Task 3 (the daily report, التقرير اليومي): ONE new
-endpoint, GET /reports/daily (PART 2). No old screen changes (no PART 0
-entry).
+Last update: Week 6 Task 4 (the sales and purchases reports, تقارير
+المبيعات والمشتريات): TWO new endpoints, GET /reports/sales and
+GET /reports/purchases (PART 3). No old screen changes (no PART 0 entry).
+
+Before that, Week 6 Task 3 (the daily report, التقرير اليومي): ONE new
+endpoint, GET /reports/daily (PART 2). No old screen changed.
 
 Before that, Week 6 Task 2 (automated tests of the four big tests, one clock):
 NOTHING changed for you: no endpoint, no answer, no message (no PART 0 entry).
@@ -20,9 +23,9 @@ without cost.view: PART 0 entries 0.1 - 0.3. The new permission keys and what
 they will open: PART 1.
 
 Changes to screens you already built (Weeks 1 - 5): PART 0 - check it first.
-The new permissions: PART 1. The daily report: PART 2. (The other report
-screens, the Dashboard and the backup screen come with Tasks 4 - 8, each in
-its own PART.)
+The new permissions: PART 1. The daily report: PART 2. Sales and purchases:
+PART 3. (The other report screens, the Dashboard and the backup screen come
+with Tasks 5 - 8, each in its own PART.)
 The whole Week 6 plan (decisions, rules, modules by task, the 6 new
 permissions, the default roles, the 15 new endpoints):
 doc/week6/00-overview.txt. Who may call every endpoint:
@@ -124,7 +127,8 @@ PART 1 - THE NEW PERMISSIONS (Task 1)
   backup.manage       الإدارة    النسخ الاحتياطي                                   GET /system/status, GET / POST /system/backups (8)
 The income statement, the balance sheet, the VAT report and the aging use the
 old key reports.accounts (Tasks 6 - 7). An endpoint doesn't exist before its
-task (404); open so far: GET /reports/daily (Task 3).
+task (404); open so far: GET /reports/daily (Task 3), GET /reports/sales and
+GET /reports/purchases (Task 4).
 
 The shared rules of every report (Task 1, for the screens of Tasks 3 - 7):
   - ?dateFrom / ?dateTo: optional, YYYY-MM-DD, inclusive, on the document
@@ -254,3 +258,121 @@ Errors:
       404 { "statusCode": 404, "message": "Branch with id nope not found",
             "error": "Not Found", "code": "NOT_FOUND", "field": null }
       -> "الفرع غير موجود"
+
+
+=====================================================================
+PART 3 - SALES AND PURCHASES REPORTS (تقارير المبيعات والمشتريات, Task 4)
+=====================================================================
+ONE report for sales and ONE for purchases. You choose how the numbers are
+grouped ("تجميع حسب"): by item, category, customer / supplier, user, branch,
+day or month. The profit is part of the sales report (its keys are hidden
+without cost.view). No pages: every row comes at once. Only reads.
+
+Requests:
+  GET /reports/sales?groupBy=user&dateFrom&dateTo&branchId&customerId&productId&categoryId&userId
+      Access: reports.sales (default roles: مدير, محاسب)
+  GET /reports/purchases?groupBy=supplier&dateFrom&dateTo&branchId&supplierId&productId&categoryId
+      Access: reports.purchases (default roles: مدير, محاسب)
+  Both branch-scoped: a user without branches.all always gets HIS branch.
+
+Query:
+  groupBy     تجميع حسب   REQUIRED.
+              sales:     product (الصنف) | category (المجموعة) | customer (العميل) |
+                         user (المستخدم) | branch (الفرع) | day (اليوم) | month (الشهر)
+              purchases: product | category | supplier (المورد) | branch | day | month
+  dateFrom    من تاريخ    YYYY-MM-DD, optional (on the document date)
+  dateTo      إلى تاريخ   YYYY-MM-DD, optional
+  branchId    الفرع       optional (none = every branch / the user's own)
+  customerId  العميل      sales only, optional
+  supplierId  المورد      purchases only, optional
+  productId   الصنف       optional: only that item's lines (the totals too)
+  categoryId  المجموعة    optional: only the lines of that category's items
+  userId      المستخدم    sales only, optional: the documents this user created
+
+Answer 200, sales (the real answer of W6-6, groupBy=user):
+{ "message": "Sales report returned successfully",
+  "data": {
+    "filters": { "groupBy": "user", "dateFrom": null, "dateTo": null,       // الفلاتر اللي اتطبقت
+                 "branchId": null, "customerId": null, "productId": null,  // branchId = the branch used
+                 "categoryId": null, "userId": null },                     // (a scoped user: his own)
+    "rows": [                                                              // الصفوف
+      { "key": "<user id>",          // المفتاح: the id; "2026-11-30" (day) / "2026-11" (month)
+        "code": null,                // الكود (product / category / customer / branch code; null for user / day / month)
+        "name": "admin",             // الاسم (the username for user; = key for day / month)
+        "invoicesCount": 2,          // عدد الفواتير
+        "returnsCount": 1,           // عدد المرتجعات
+        "salesAmount": "1539.00",    // المبيعات (قبل الضريبة، بعد الخصم)
+        "returnsAmount": "171.00",   // المرتجعات
+        "netSales": "1368.00",       // صافي المبيعات = المبيعات − المرتجعات
+        "taxValue": "191.52",        // الضريبة (الصافية)
+        "totalWithTax": "1559.52",   // الصافي بالضريبة
+        "totalCost": "1025.46",      // 🔒 التكلفة
+        "grossProfit": "342.54",     // 🔒 مجمل الربح = الصافي − التكلفة
+        "grossMargin": "25.04" },    // 🔒 نسبة الربح %
+      { "key": "...", "code": null, "name": "karim", "invoicesCount": 1, "returnsCount": 0,
+        "salesAmount": "342.00", "returnsAmount": "0.00", "netSales": "342.00",
+        "taxValue": "47.88", "totalWithTax": "389.88",
+        "totalCost": "256.36", "grossProfit": "85.64", "grossMargin": "25.04" } ],
+    "totals": {                                                            // الإجمالي
+      "invoicesCount": 3, "returnsCount": 1,
+      "salesAmount": "1881.00", "returnsAmount": "171.00", "netSales": "1710.00",
+      "taxValue": "239.40", "totalWithTax": "1949.40",
+      "totalCost": "1281.82", "grossProfit": "428.18", "grossMargin": "25.04" } } }
+
+  - "quantity" (الكمية، بالوحدة الأساسية: sold − returned, e.g. "120") is in
+    every row ONLY for groupBy=product / category (absent otherwise, and
+    never in totals). A number as a string ("120", "12.5").
+  - Order: day / month by date (oldest first); the others by netSales
+    (netPurchases) from the largest.
+  - invoicesCount / returnsCount = the number of DIFFERENT documents in the
+    row (an invoice with 2 items counts once in each item's row, and once in
+    totals).
+
+Answer 200, purchases (W6-8, groupBy=supplier): the same shape with these
+keys instead of the sales ones, and NO cost key (a purchase IS the cost):
+    "filters": { "groupBy", "dateFrom", "dateTo", "branchId", "supplierId",
+                 "productId", "categoryId" },
+    "rows": [ { "key": "<supplier id>", "code": "SUP-...", "name": "النيل",
+                "invoicesCount": 1, "returnsCount": 0,       // عدد الفواتير / المرتجعات
+                "purchasesAmount": "1350.00",                // المشتريات (قبل الضريبة، بعد الخصم)
+                "returnsAmount": "0.00",                     // مرتجعات الشراء
+                "netPurchases": "1350.00",                   // صافي المشتريات
+                "taxValue": "189.00",                        // الضريبة
+                "totalWithTax": "1539.00" } ],               // الصافي بالضريبة
+    "totals": { "invoicesCount": 1, "returnsCount": 0, "purchasesAmount": "1350.00",
+                "returnsAmount": "0.00", "netPurchases": "1350.00",
+                "taxValue": "189.00", "totalWithTax": "1539.00" }
+
+How the numbers are made (so they agree with the accounts):
+  - Only POSTED invoices and returns, each on its own date (invoiceDate /
+    returnDate). A cancelled return (PR-2026-000001) is not counted.
+  - Every amount is in the base currency, before tax, after the invoice
+    discount; the invoice discount is spread over its lines by their totals
+    (the last line takes the rounding), so the items' rows add up exactly to
+    the invoice. A return uses its invoice's exchange rate.
+  - A return counts for the user who CREATED the return, on the return's
+    date.
+  - The sales totals = the trial balance: netSales = 4101 − 4102,
+    totalCost = 5101, taxValue = 2102; the purchases taxValue = 1105.
+
+🔒 Hidden cost: a user WITHOUT cost.view gets the sales rows and totals
+WITHOUT totalCost, grossProfit and grossMargin (absent, not null). Hide the
+profit columns when the keys are not there.
+
+Errors:
+  - no permission (e.g. بياع): 403 FORBIDDEN "You do not have permission to do this"
+      -> "مش مسموحلك تشوف التقرير ده"
+  - groupBy missing or not one of the list:
+      400 { "statusCode": 400, "message": [ "groupBy must be one of the following values: product, category, customer, user, branch, day, month" ],
+            "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "groupBy" }
+      -> "اختار تجميع حسب"
+  - a date not YYYY-MM-DD / dateFrom after dateTo: as in PART 1.
+  - another branch for a scoped user: 403 field branchId (PART 1).
+  - an id that doesn't exist or is deleted (branchId, customerId, supplierId,
+    productId, categoryId, userId):
+      404 { "statusCode": 404, "message": "Customer with id nope not found",
+            "error": "Not Found", "code": "NOT_FOUND", "field": null }
+      (Branch / Customer / Supplier / Product / Category / User with id X not found)
+      -> "العنصر المختار غير موجود"
+    Note: a DELETED user / product / customer still has its old rows when you
+    group (e.g. karim above), but filtering on its id answers 404.

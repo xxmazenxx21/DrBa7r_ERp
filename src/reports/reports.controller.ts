@@ -1,6 +1,8 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ReportsService } from './reports.service';
 import { DailyReportQueryDto } from './dto/daily-report-query.dto';
+import { SalesReportQueryDto } from './dto/sales-report-query.dto';
+import { PurchasesReportQueryDto } from './dto/purchases-report-query.dto';
 import { Permissions } from '../decorators/permissions.decorator';
 import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
@@ -19,5 +21,22 @@ export class ReportsController {
   @Permissions(P.REPORTS_DAILY)
   daily(@Query() query: DailyReportQueryDto, @CurrentUser() user: AuthUser) {
     return this.reportsService.daily(query, user);
+  }
+
+  // تقرير المبيعات والأرباح (Task 4)
+  @Get('sales')
+  @Permissions(P.REPORTS_SALES)
+  sales(@Query() query: SalesReportQueryDto, @CurrentUser() user: AuthUser) {
+    return this.reportsService.sales(query, user);
+  }
+
+  // تقرير المشتريات (Task 4)
+  @Get('purchases')
+  @Permissions(P.REPORTS_PURCHASES)
+  purchases(
+    @Query() query: PurchasesReportQueryDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.reportsService.purchases(query, user);
   }
 }

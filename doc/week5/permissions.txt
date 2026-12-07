@@ -19,7 +19,7 @@ Last column = which DEFAULT role passes (a role edited later on the roles screen
 may differ): A = role-admin (مدير), C = role-accountant (محاسب),
 S = role-sales (بياع), K = role-storekeeper (أمين مخزن), V = role-viewer (عرض فقط).
 
-Endpoints: 171 (@Permissions 147, @PermissionsAny 7, @AnyUser 15, @Public 2)
+Endpoints: 173 (@Permissions 149, @PermissionsAny 7, @AnyUser 15, @Public 2)
 
 AppController   (src/app.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
@@ -290,3 +290,5 @@ ImportController   (src/import/import.controller.ts)
 ReportsController   (src/reports/reports.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
   GET     /reports/daily                               reports.daily                                                              A C . . .
+  GET     /reports/sales                               reports.sales                                                              A C . . .
+  GET     /reports/purchases                           reports.purchases                                                          A C . . .

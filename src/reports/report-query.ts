@@ -111,6 +111,33 @@ export async function reportBranch(
   return branchId;
 }
 
+/** The part of a Prisma model delegate assertQueryId uses (a soft-delete model). */
+export interface SoftDeleteReader {
+  findFirst(args: {
+    where: { id: string; deletedAt: null };
+    select: { id: true };
+  }): PromiseLike<{ id: string } | null>;
+}
+
+/**
+ * An id in a report's QUERY (customerId, productId, warehouseId ...) must be
+ * an active row: missing or deleted -> 404 NOT_FOUND "<Entity> with id X
+ * not found" (owner decision of Task 1, like ?branchId of the ledger).
+ * Nothing to check when the id isn't sent.
+ */
+export async function assertQueryId(
+  model: SoftDeleteReader,
+  entity: string,
+  id?: string | null,
+): Promise<void> {
+  if (!id) return;
+  const row = await model.findFirst({
+    where: { id, deletedAt: null },
+    select: { id: true },
+  });
+  if (!row) throw new NotFoundException(`${entity} with id ${id} not found`);
+}
+
 /**
  * Spreads `total` over lines in proportion to `weights` (decision 6: the
  * invoice discount spread over its lines by lineTotal): every line gets
