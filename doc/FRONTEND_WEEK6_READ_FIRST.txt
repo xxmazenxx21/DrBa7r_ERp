@@ -1,0 +1,138 @@
+FRONTEND - READ THIS FIRST (Week 6 backend changes: reports, dashboard, delivery)
+================================================================================
+
+>>> This file is updated with every Week 6 task. Check the "Last update" line
+>>> below after every pull.
+
+Last update: Week 6 Task 1 (setup: 6 new permissions, the default roles, the
+shared report rules). What changes for you: no new endpoint yet. The roles
+screen gets 68 permissions in 9 groups (a new group "التقارير"), the system
+administrator's login / GET /auth/me lists 68 keys, the default roles have a
+few more keys, and GET /accounts/integrity hides stockValue from a user
+without cost.view: PART 0 entries 0.1 - 0.3. The new permission keys and what
+they will open: PART 1.
+
+Changes to screens you already built (Weeks 1 - 5): PART 0 - check it first.
+The new permissions: PART 1. (The report screens, the Dashboard and the backup
+screen come with Tasks 3 - 8, each in its own PART.)
+The whole Week 6 plan (decisions, rules, modules by task, the 6 new
+permissions, the default roles, the 15 new endpoints):
+doc/week6/00-overview.txt. Who may call every endpoint:
+doc/week5/permissions.txt (it lists all weeks). Week 5 stays in
+doc/FRONTEND_WEEK5_READ_FIRST.txt and doc/week5/week5flow.txt.
+
+
+=====================================================================
+PART 0 - CHANGES TO SCREENS YOU ALREADY BUILT (Week 1 / 2 / 3 / 4 / 5)
+=====================================================================
+Every Week 6 task that changes an OLD behavior (an endpoint / rule / response
+of an earlier week) adds ONE entry here, numbered 0.N, newest last: the
+screen, the request, BEFORE / AFTER with the exact body, what you must do and
+a suggested Arabic message. The new Week 6 screens are in PART 1 onwards.
+
+0.1 Login / session user - more permission keys (Task 1)
+    Requests: POST /auth/login (and POST /users/login), GET /auth/me
+    BEFORE: the system administrator (role-superadmin) got all 62 keys;
+            a بياع (role-sales) user got 9, a محاسب (role-accountant) 33.
+    AFTER:  the system administrator gets all 68 keys, sorted A-Z; the 6 new
+            ones are "backup.manage", "dashboard.view", "reports.daily",
+            "reports.purchases", "reports.sales", "reports.stock", e.g.
+              "permissions": [ "accounts.manage", "accounts.view", "audit.view",
+                               "backup.manage", "branches.all", ...,
+                               "dashboard.view", ..., "reports.accounts",
+                               "reports.daily", "reports.purchases",
+                               "reports.sales", "reports.stock", ... ]
+            The default roles got the new keys too (see 0.2): a بياع user now
+            has 10 keys (+ "dashboard.view"), a محاسب 38, etc. A role the owner
+            made himself on the roles screen gets nothing new.
+    You must: nothing if you show / hide with "is the key in
+            user.permissions?" (Week 5 PART 2). Don't hard-code a count (62)
+            or a fixed list of keys anywhere. The menu items of the new keys
+            (reports, Dashboard, backup) come with Tasks 3 - 8: until then
+            don't show them.
+
+0.2 Roles screen - 68 permissions in 9 groups, a new group "التقارير" (Task 1)
+    Request: GET /permissions
+    BEFORE: 62 keys in 8 groups:
+              البيانات الأساسية (11), المخزن (2), المشتريات (10), المبيعات (10),
+              حركة المخزن (7), الحسابات (15), الإدارة (5), خاصة (2)
+    AFTER:  68 keys in 9 groups, in this order:
+              البيانات الأساسية (11), المخزن (2), المشتريات (10), المبيعات (10),
+              حركة المخزن (7), الحسابات (15), التقارير (5), الإدارة (6), خاصة (2)
+            The new group (right after الحسابات):
+              { "group": "التقارير", "items": [
+                  { "key": "reports.daily", "label": "التقرير اليومي (وأرصدة الفلوس في الـ Dashboard)" },
+                  { "key": "reports.sales", "label": "تقارير المبيعات والأرباح" },
+                  { "key": "reports.purchases", "label": "تقارير المشتريات" },
+                  { "key": "reports.stock", "label": "تقارير المخزن" },
+                  { "key": "dashboard.view", "label": "لوحة المؤشرات" } ] }
+            and the last item of الإدارة:
+                  { "key": "backup.manage", "label": "النسخ الاحتياطي" }
+            Every old key keeps its group and label ("reports.accounts" stays
+            in الحسابات).
+    Request: GET /roles (and GET /roles/:id)
+    BEFORE: the default roles' permissions had 60 / 33 / 9 / 8 / 6 keys.
+    AFTER:  role-admin (مدير) 66, role-accountant (محاسب) 38, role-sales (بياع) 10,
+            role-storekeeper (أمين مخزن) 10, role-viewer (عرض فقط) 7. The new keys
+            are at the END of their arrays (the database only appended them);
+            a role edited on the screen kept its edit. role-superadmin: still
+            "permissions": [] (it passes everything).
+    You must: build the checkboxes from the answer (one box per group, in the
+            order of the answer); don't hard-code 8 groups. Nothing else
+            changes: POST / PATCH /roles accept the new keys like any other.
+
+0.3 Integrity check screen (فحص السلامة, Week 4) - stockValue is a hidden cost key (Task 1)
+    Request: GET /accounts/integrity   (reports.accounts)
+    BEFORE: the check INVENTORY_VALUE always had
+              details { warehouses: [ { warehouseId, name, ledger, stockValue, difference } ],
+                        total: { ledger, stockValue, difference } }
+    AFTER:  the same for a user whose role has cost.view (the system
+            administrator, مدير, محاسب: no change for the default roles).
+            For a role WITHOUT cost.view the key stockValue is ABSENT (not
+            null), like the other hidden cost keys of Week 5:
+              details { warehouses: [ { "warehouseId": "...", "name": "مخزن المعادي",
+                                        "ledger": "2709.78", "difference": "0.01" }, ... ],
+                        total: { "ledger": "2966.14", "difference": "0.01" } }
+            stockValue (قيمة المخزون) and grossMargin (نسبة الربح) joined the
+            hidden cost keys (Week 5 PART 5): costPrice, unitCost, totalCost,
+            avgCostAfter, avgCost, stockUnitCost, lineCost, grossProfit,
+            stockValue, grossMargin. The Week 6 reports use these names for
+            their cost columns.
+    You must: on the integrity screen, show the "قيمة المخزون" column only when
+            the key is there (or when user.permissions has "cost.view", or
+            isSuperAdmin). Same rule for any column named stockValue /
+            grossMargin in the report screens later.
+
+
+=====================================================================
+PART 1 - THE NEW PERMISSIONS (Task 1)
+=====================================================================
+  Key                 Group      Arabic label                                      Opens (task)
+  reports.daily       التقارير   التقرير اليومي (وأرصدة الفلوس في الـ Dashboard)   GET /reports/daily (3), the cash part of the Dashboard (7)
+  reports.sales       التقارير   تقارير المبيعات والأرباح                          GET /reports/sales (4)
+  reports.purchases   التقارير   تقارير المشتريات                                  GET /reports/purchases (4)
+  reports.stock       التقارير   تقارير المخزن                                     GET /reports/stock-value, /reorder, /expiry (5)
+  dashboard.view      التقارير   لوحة المؤشرات                                     GET /dashboard (7)
+  backup.manage       الإدارة    النسخ الاحتياطي                                   GET /system/status, GET / POST /system/backups (8)
+The income statement, the balance sheet, the VAT report and the aging use the
+old key reports.accounts (Tasks 6 - 7). Nothing is open yet: these endpoints
+don't exist before their task (404).
+
+The shared rules of every report (Task 1, for the screens of Tasks 3 - 7):
+  - ?dateFrom / ?dateTo: optional, YYYY-MM-DD, inclusive, on the document
+    date. Another format -> 400 VALIDATION_FAILED on that field. dateFrom
+    after dateTo ->
+      400 { "statusCode": 400, "message": "dateTo must be on or after dateFrom",
+            "error": "Bad Request", "code": "BAD_REQUEST", "field": "dateTo" }
+      -> "تاريخ النهاية لازم يكون بعد تاريخ البداية أو نفس اليوم"
+  - ?branchId on a branch-scoped report (daily, sales, purchases, stock,
+    Dashboard): a user without branches.all gets HIS branch (no branchId or
+    his own); another branch ->
+      403 { "statusCode": 403, "message": "You can only work on your own branch",
+            "error": "Forbidden", "code": "FORBIDDEN", "field": "branchId" }
+      -> "مسموحلك تشتغل على فرعك بس" (the same message as Week 5)
+    A branchId that doesn't exist or is deleted -> 404 NOT_FOUND
+    ("Branch with id X not found") -> "الفرع غير موجود". Any other id in a
+    report's query (warehouseId, customerId ...) that doesn't exist -> 404 too.
+  - Every amount is a string with 2 decimals, in the base currency, before
+    tax unless the key's name has "WithTax".

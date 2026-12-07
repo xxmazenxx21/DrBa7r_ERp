@@ -177,9 +177,13 @@ Host: localhost   Port: 5433   User: erp   Password: erp_password   Database: er
 ## API documentation (for the frontend)
 
 > **Frontend, read in this order:**
+> 0. Week 6 (reports, dashboard, delivery; in progress):
+>    [`doc/FRONTEND_WEEK6_READ_FIRST.txt`](doc/FRONTEND_WEEK6_READ_FIRST.txt): what is new / changed in Week 6 (updated with every Week 6 task; PART 0 = changes to screens you already built)
+>    [`doc/week6/00-overview.txt`](doc/week6/00-overview.txt): the Week 6 plan: the 20 decisions, the 7 rules, modules by task, the 6 new permissions (68 in all) and the default roles, the shared report rules
+>    ([`doc/week6/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week6/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 6 makes to Week 1–5 modules and docs, task by task)
 > 1. [`doc/FRONTEND_WEEK5_READ_FIRST.txt`](doc/FRONTEND_WEEK5_READ_FIRST.txt): what is new / changed in Week 5 (permissions, audit log, settings, import; updated with every Week 5 task)
 > 2. [`doc/week5/week5flow.txt`](doc/week5/week5flow.txt): the whole Week 5 flow (a primer on permissions, roles, branch scope, hidden cost, the audit log, settings, barcode, import; the big test step by step with the real answers) in one file
-> 3. [`doc/week5/00-overview.txt`](doc/week5/00-overview.txt): the Week 5 plan: decisions, rules, modules by task, the 62 permissions with their Arabic labels and the default roles
+> 3. [`doc/week5/00-overview.txt`](doc/week5/00-overview.txt): the Week 5 plan: decisions, rules, modules by task, the 62 permissions with their Arabic labels and the default roles (Week 6 added 6 keys: 68)
 >    ([`doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 5 makes to Week 1–4 modules and docs, task by task)
 >    ([`doc/week5/permissions.txt`](doc/week5/permissions.txt): the permission of EVERY endpoint, generated from the code with `node scripts/list-permissions.js` after `npm run build`)
 > 4. [`doc/FRONTEND_WEEK4_READ_FIRST.txt`](doc/FRONTEND_WEEK4_READ_FIRST.txt): what is new / changed in Week 4 (accounting)
@@ -195,8 +199,9 @@ The docs are in [`doc/`](doc/), organized by week, with one `.txt` file per modu
 [`doc/week1/00-overview.txt`](doc/week1/00-overview.txt) (login, general rules, errors, every Week 1 module),
 [`doc/week2/00-overview.txt`](doc/week2/00-overview.txt) (pagination, new error codes, Week 2 modules),
 [`doc/week3/00-overview.txt`](doc/week3/00-overview.txt) (Week 3),
-[`doc/week4/00-overview.txt`](doc/week4/00-overview.txt) (Week 4, accounting) and
-[`doc/week5/00-overview.txt`](doc/week5/00-overview.txt) (Week 5, permissions / audit log / settings / import).
+[`doc/week4/00-overview.txt`](doc/week4/00-overview.txt) (Week 4, accounting),
+[`doc/week5/00-overview.txt`](doc/week5/00-overview.txt) (Week 5, permissions / audit log / settings / import) and
+[`doc/week6/00-overview.txt`](doc/week6/00-overview.txt) (Week 6, reports / dashboard / delivery).
 
 Every error response has a stable `code` (e.g. `ALREADY_EXISTS`, `NOT_FOUND`) and a `field`. The frontend translates errors with these, not with the English `message`.
 

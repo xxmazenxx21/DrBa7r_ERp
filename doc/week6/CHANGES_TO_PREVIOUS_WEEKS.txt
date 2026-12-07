@@ -1,0 +1,237 @@
+WEEK 6 - CHANGES TO PREVIOUS WEEKS (Week 1 / Week 2 / Week 3 / Week 4 / Week 5)
+==============================================================================
+
+What this file is
+-----------------
+While we work on Week 6, EVERY change to something that belongs to an earlier
+week is logged here: the docs of doc/week1 ... doc/week5, requests.http,
+README.md, CLAUDE.md, an old module's code, an old Prisma model or enum, an
+old rule or response. New Week 6 things (new modules, new doc files) are NOT
+listed here.
+
+One section per task. Each entry says:
+  - File / module : the path that changed
+  - Week          : the week it belongs to
+  - Change        : BEFORE / AFTER in one or two lines
+  - Why           : the reason
+  - Frontend      : affected or not. If the frontend's BEHAVIOR changes, the
+                    entry also exists in doc/FRONTEND_WEEK6_READ_FIRST.txt
+                    PART 0 ("see PART 0 entry 0.N"): this file does not
+                    replace PART 0.
+
+Every Week 6 task updates this file in the same commit. The Week 4 and Week 5
+files (doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt,
+doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt) stay as they are.
+
+Last update: Week 6 Task 1 (commit "week6 task 1: setup - 6 report permissions, default roles, reports module rules").
+
+
+=====================================================================
+Task 1 - setup: 6 report permissions, default roles, reports module rules
+=====================================================================
+(No endpoint was added or removed: doc/week5/permissions.txt was regenerated
+and is identical, 170 endpoints. Every answer of requests.http is the same
+except the permission lists below; the four big tests end with the same
+numbers: W4-22 12,730.52 = 12,730.52, W5-23 15,050.40 = 15,050.40, Maadi 73,
+W5-24 ok.)
+
+1.1 File / module : src/utils/permissions/permissions.ts
+    Week          : Week 5 (Task 1)
+    Change        : BEFORE: 62 keys in 8 groups; DEFAULT_ROLES role-admin 60,
+                    role-accountant 33, role-sales 9, role-storekeeper 8,
+                    role-viewer 6.
+                    AFTER:  68 keys: + REPORTS_DAILY, REPORTS_SALES,
+                    REPORTS_PURCHASES, REPORTS_STOCK, DASHBOARD_VIEW in the new
+                    group G.REPORTS 'التقارير' (right after الحسابات) and
+                    BACKUP_MANAGE in الإدارة; 9 groups. DEFAULT_ROLES 66 / 38 /
+                    10 / 10 / 7 (the new keys at the END of each list). No old
+                    key, label or group changed (reports.accounts stays in
+                    الحسابات). The header comment now says 68 and that
+                    week5_setup + week6_permissions give DEFAULT_ROLES.
+    Why           : Week 6 decisions 2 and 3.
+    Frontend      : yes: see PART 0 entries 0.1 (login) and 0.2 (roles screen).
+
+1.2 File / module : the AppRole rows (data), migration
+                    prisma/migrations/20261207100000_week6_permissions
+    Week          : Week 5 (the default roles inserted by week5_setup)
+    Change        : BEFORE: the 5 default roles had their Week 5 keys.
+                    AFTER:  each new key appended (array_append) to the roles
+                    of the task's table, only where it is missing
+                    (NOT (key = ANY(permissions))): role-admin + all 6,
+                    role-accountant + reports.daily / sales / purchases / stock
+                    + dashboard.view, role-sales + dashboard.view,
+                    role-storekeeper + reports.stock + dashboard.view,
+                    role-viewer + dashboard.view. Nothing removed or re-ordered;
+                    a role edited on the roles screen keeps its edit; the roles
+                    the client created and role-superadmin are untouched.
+    Why           : Week 6 decision 3 ("the migration only adds").
+    Frontend      : yes: GET /roles answers longer arrays, see PART 0 entry 0.2.
+
+1.3 File / module : src/utils/permissions/permissions.spec.ts
+    Week          : Week 5 (Task 1)
+    Change        : BEFORE: 62 keys, 8 groups, counts 60 / 33 / 9 / 8 / 6, and
+                    "the week5_setup INSERT equals DEFAULT_ROLES".
+                    AFTER:  68 keys, the 6 new keys with their group and label,
+                    9 groups in display order (11 / 2 / 10 / 10 / 7 / 15 / 5 /
+                    6 / 2), counts 66 / 38 / 10 / 10 / 7, and "week5_setup +
+                    the appends of week6_permissions (applied like the
+                    database does) equal DEFAULT_ROLES" (role-admin as a set:
+                    it is built from PERMISSIONS' display order).
+    Why           : the test must follow the new list and the new migration.
+    Frontend      : no.
+
+1.4 File / module : src/utils/permissions/cost-fields.interceptor.ts (+ its spec)
+    Week          : Week 5 (Task 5)
+    Change        : BEFORE: COST_FIELDS = 8 keys (costPrice, unitCost,
+                    totalCost, avgCostAfter, avgCost, stockUnitCost, lineCost,
+                    grossProfit).
+                    AFTER:  + stockValue, grossMargin = 10 keys. The spec checks
+                    the 10 and that both new keys are removed at any depth.
+    Why           : Task 1 c) (the reports' stock value and profit margin are
+                    costs; Week 6 rule 5).
+    Frontend      : yes, on ONE old screen: GET /accounts/integrity (Week 4)
+                    returns stockValue in INVENTORY_VALUE; a user whose role
+                    lacks cost.view no longer gets that key (owner decision
+                    during Task 1: stockValue there IS a cost). No default
+                    role is affected (مدير and محاسب have cost.view). See PART 0
+                    entry 0.3.
+
+1.5 File / module : src/auth/auth-user.ts, src/roles/roles.service.ts
+    Week          : Week 5 (Tasks 2 and 3)
+    Change        : comments only: "the 62 keys" -> "all the keys (68 since
+                    Week 6)". No code change.
+    Why           : the comments stated the old count.
+    Frontend      : no.
+
+1.6 File / module : src/app.module.ts
+    Week          : Week 1
+    Change        : BEFORE: no ReportsModule.  AFTER: + ReportsModule (no
+                    controller yet: no new route).
+    Why           : Task 1 d).
+    Frontend      : no.
+
+1.7 File / module : requests.http (comments only; no request, body or
+                    status changed)
+    Week          : Week 1 sample + Week 5 big test + Week 5 MORE EXAMPLES
+    Change        : the counts the server now answers:
+                    - "0. Login" comment: "the system administrator gets all
+                      62" -> "all 68 (62 in Week 5)".
+                    - W5-0: "62 permissions" -> "68 permissions (62 before
+                      Week 6 Task 1)".             (listed by the task)
+                    - W5-5: "9 permissions" -> "10 permissions (9 before Week 6
+                      Task 1: + dashboard.view)".   (listed by the task)
+                    - W5-3: "محاسب: 33 keys" -> "38 keys since Week 6 Task 1,
+                      33 before".                   (owner decision, Task 1)
+                    - W5-4: "بياع: 9 keys" -> "10 keys since Week 6 Task 1, 9
+                      before".                      (owner decision)
+                    - W5-12a: "33 permissions" -> "38 permissions (33 before
+                      Week 6 Task 1)".             (owner decision)
+                    - WEEK 5 - MORE EXAMPLES, roles screen: "The 62 permissions
+                      grouped -> 8 groups ... الإدارة (5)" -> "The 68 permissions
+                      grouped -> 9 groups ... التقارير (5), الإدارة (6)".
+                    - WEEK 5 - MORE EXAMPLES, new role "بياع أول": "the 9 keys
+                      of بياع" -> "the 9 Week 5 keys of بياع (not
+                      dashboard.view)" (the request still sends those 9 and
+                      the new role still gets 10 keys).
+    Why           : Task 1 e): W5-0 and W5-5 are the two numbers the task
+                    names; the owner decided during the task that every other
+                    line stating a default role's count is updated too (they
+                    are direct results of the task's role table, not bugs).
+                    Every other expected number is unchanged and was checked
+                    on an empty database (471 requests).
+    Frontend      : no (the answers are described in PART 0 entries 0.1 / 0.2).
+
+1.8 File / module : doc/week5/week5flow.txt
+    Week          : Week 5 (Task 10)
+    Change        : the counts in the primer and in the real answers:
+                    "of the 62 actions" (+ "68 since Week 6"); "exactly 62, in
+                    8 groups" (+ a note: 68 in 9 groups since Week 6 Task 1);
+                    the 6 default roles' counts 60 / 33 / 9 / 8 / 6 -> 66 / 38
+                    / 10 / 10 / 7 (Week 5 count in brackets); "its login answer
+                    lists all 62 keys" -> 68; the glossary "one of the 62 fixed
+                    keys" -> 68; the heading of the permission list -> "The 62
+                    permissions of Week 5" + the 6 new keys; W5-0 "all 62 keys"
+                    -> "all 68 keys" (+ backup.manage in the example); W5-2
+                    GET /roles [8 / 9 / 6 / 33 / 60 keys] -> [10 / 10 / 7 / 38
+                    / 66 keys] + the Week 5 counts; W5-5 karim's permission
+                    list + "dashboard.view" (10); W5-12 mona "33 permissions"
+                    -> 38; the dropdown table "GET /permissions (8 groups)" ->
+                    9; section 10 "8 groups, 62 keys" -> "9 groups, 68 keys".
+                    Decision 2 of Week 5 ("62 FIXED permissions") is left as
+                    it was decided.
+    Why           : the flow file records the real answers; they changed.
+    Frontend      : no (doc only; see PART 0 entries 0.1 / 0.2).
+
+1.9 File / module : doc/week1/auth.txt, doc/week1/users.txt, doc/week1/00-overview.txt
+    Week          : Week 1 (updated in Week 5)
+    Change        : "ALL 62 keys" -> "ALL 68 keys (62 in Week 5)"; the login
+                    example "... all 62 ..." -> "backup.manage, ... all 68 ...";
+                    "a set of the 62 fixed permission keys" -> "68 (62 of Week
+                    5 + 6 of Week 6)" with a pointer to doc/week6/00-overview.txt;
+                    users.txt example "all 62 keys" -> "all 68 keys";
+                    00-overview "roles and the 62 permissions" -> "68" + the
+                    Week 6 overview.
+    Why           : they describe the login answer, which changed.
+    Frontend      : no (see PART 0 entry 0.1).
+
+1.10 File / module: doc/week5/roles.txt
+    Week          : Week 5 (Task 3)
+    Change        : "the list of 62" -> "68 (62 in Week 5)"; "keys of the 62"
+                    -> "68"; GET /permissions "62 grouped, 8 groups ...
+                    الإدارة (5)" -> "68 grouped, 9 groups ... التقارير (5),
+                    الإدارة (6)" + a pointer to doc/week6/00-overview.txt;
+                    "a key that is not one of the 62" -> "68".
+    Why           : GET /permissions answers 68 in 9 groups.
+    Frontend      : no (see PART 0 entry 0.2).
+
+1.11 File / module: doc/week5/00-overview.txt
+    Week          : Week 5
+    Change        : three notes only (the Week 5 plan itself is unchanged):
+                    under "The 62 permissions" (Week 6 added 6 keys = 68), under
+                    "The default roles" (the new counts 66 / 38 / 10 / 10 / 7)
+                    and under COST_FIELDS (+ stockValue, grossMargin = 10).
+    Why           : a reader of the Week 5 plan must find the Week 6 changes.
+    Frontend      : no.
+
+1.12 File / module: doc/FRONTEND_WEEK5_READ_FIRST.txt
+    Week          : Week 5
+    Change        : entry 0.1 "gets ALL 62 keys" -> "ALL the keys (62; 68
+                    since Week 6: FRONTEND_WEEK6 PART 0)"; PART 2 "lists all 62
+                    keys" + "(68 since Week 6)"; PART 3 "... 8 groups ..." +
+                    "(9 since Week 6)". Nothing added.
+    Why           : these lines state counts the server no longer answers.
+    Frontend      : the new behavior is in FRONTEND_WEEK6 PART 0 entries 0.1 / 0.2.
+
+1.13 File / module: doc/week4/statements.txt
+    Week          : Week 4 (Task 8)
+    Change        : + a note under the INVENTORY_VALUE details of GET
+                    /accounts/integrity: stockValue is a hidden cost key since
+                    Week 6 Task 1 (absent for a role without cost.view).
+    Why           : 1.4.
+    Frontend      : yes: see PART 0 entry 0.3.
+
+1.14 File / module: README.md
+    Week          : Weeks 1 - 5
+    Change        : + the Week 6 files at the top of "Frontend, read in this
+                    order" (FRONTEND_WEEK6_READ_FIRST.txt, doc/week6/00-overview.txt,
+                    doc/week6/CHANGES_TO_PREVIOUS_WEEKS.txt); "the 62
+                    permissions" + "(Week 6 added 6 keys: 68)"; the list of
+                    overviews + doc/week6/00-overview.txt. The Week 5 lines
+                    stay.
+    Why           : Task 1 f).
+    Frontend      : no.
+
+1.15 File / module: CLAUDE.md
+    Week          : all weeks
+    Change        : + "## Week 6 progress" (task list, one task per request,
+                    Task 1 done, the 20 decisions, the 7 rules, the owner's
+                    "query id -> 404" decision); "Week 5: not merged into main
+                    yet" -> "merged into main (1cb34b6)" and the old "Next:"
+                    line replaced; "Frontend change files" ->
+                    doc/FRONTEND_WEEK6_READ_FIRST.txt; "Changes to previous
+                    weeks" -> doc/week6/CHANGES_TO_PREVIOUS_WEEKS.txt; the
+                    reports module, COST_FIELDS (10), the 68 keys, the
+                    week6_permissions migration, the unit test list, and the
+                    design decision "query id -> 404" now covers the reports.
+    Why           : Task 1 g) + keep CLAUDE.md true.
+    Frontend      : no.

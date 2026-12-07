@@ -332,6 +332,9 @@ The key is the text the API will send / receive; P.X is the name in the code
 (code never writes a permission string by hand: always P.X). The group and
 the Arabic label are what GET /permissions (Task 3) returns for the roles
 screen, in this order (doc/week5/roles.txt).
+(Week 6 Task 1 added 6 keys = 68: the group التقارير right after الحسابات and
+backup.manage in الإدارة; see doc/week6/00-overview.txt "The 6 new
+permissions". The 62 below did not change.)
 
   البيانات الأساسية (11)
    1. branches.manage            P.BRANCHES_MANAGE              إدارة الفروع
@@ -414,6 +417,10 @@ screen, in this order (doc/week5/roles.txt).
 
 The default roles (DEFAULT_ROLES; the migration INSERTs exactly these)
 ----------------------------------------------------------------------
+(These are the Week 5 counts. Week 6 Task 1, migration week6_permissions,
+appended the new keys: role-admin 66, role-accountant 38, role-sales 10,
+role-storekeeper 10, role-viewer 7; see doc/week6/00-overview.txt "The
+default roles after Week 6 Task 1".)
   id                name           permissions                    old User.role
   role-superadmin   مدير النظام     - (isSuperAdmin: everything)    SUPERADMIN
   role-admin        مدير           60                             ADMIN
@@ -566,7 +573,8 @@ the header totals stay, as the task's table lists only the 8 keys.)
 
 How (src/utils/permissions/cost-fields.interceptor.ts):
   - COST_FIELDS = the 8 keys above. A new cost key in any later week is added
-    HERE; no service removes a cost key by itself (rule 5).
+    HERE; no service removes a cost key by itself (rule 5). (Week 6 Task 1
+    added stockValue and grossMargin = 10 keys: doc/week6/00-overview.txt.)
   - stripCost(value) returns a COPY without those keys. It walks plain
     objects and arrays only; a Prisma Decimal, a Date, a Buffer / a
     StreamableFile and every other class instance is returned as is. The

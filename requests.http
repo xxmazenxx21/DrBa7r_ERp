@@ -2,7 +2,7 @@
 
 ### 0. Login (admin / admin123 is created on an empty database; there is no signup since Week 5 Task 2)
 # -> 201 { "message": "Logged in successfully", "data": { "access_token", "user": { id, username, branchId,
-#    role: { id, name, isSuperAdmin }, permissions: [...sorted; the system administrator gets all 62] } } }
+#    role: { id, name, isSuperAdmin }, permissions: [...sorted; the system administrator gets all 68 (62 in Week 5)] } } }
 # The token holds { sub, username } only and lasts JWT_EXPIRES_IN (default 12h).
 # @name login
 POST {{baseUrl}}/auth/login
@@ -1142,7 +1142,7 @@ Authorization: Bearer {{w4token}}
 #              15,050.40 = 15,050.40 · Maadi brush 73 (11 movements) ·
 #              integrity ok true (11 documents with entries) · net profit 146.14.
 
-### W5-0 Login as admin -> 201, data.access_token (@w5token), user.role.isSuperAdmin true, 62 permissions
+### W5-0 Login as admin -> 201, data.access_token (@w5token), user.role.isSuperAdmin true, 68 permissions (62 before Week 6 Task 1)
 # @name w5login
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -1173,7 +1173,7 @@ Authorization: Bearer {{w5token}}
 GET {{baseUrl}}/roles
 Authorization: Bearer {{w5token}}
 
-### W5-3 User mona on role-accountant (محاسب: 33 keys with branches.all and cost.view, so no branch needed) -> 201, roleId "role-accountant", role.name "محاسب", branchId null
+### W5-3 User mona on role-accountant (محاسب: 38 keys since Week 6 Task 1, 33 before, with branches.all and cost.view, so no branch needed) -> 201, roleId "role-accountant", role.name "محاسب", branchId null
 # @name w5mona
 POST {{baseUrl}}/users
 Content-Type: application/json
@@ -1185,7 +1185,7 @@ Authorization: Bearer {{w5token}}
   "roleId": "role-accountant"
 }
 
-### W5-4 User karim on role-sales (بياع: 9 keys, no branches.all, no cost.view) in Maadi -> 201, role.name "بياع", branchId = Maadi
+### W5-4 User karim on role-sales (بياع: 10 keys since Week 6 Task 1, 9 before; no branches.all, no cost.view) in Maadi -> 201, role.name "بياع", branchId = Maadi
 # @name w5karimUser
 POST {{baseUrl}}/users
 Content-Type: application/json
@@ -1198,7 +1198,7 @@ Authorization: Bearer {{w5token}}
   "branchId": "{{w2branch.response.body.$.data.id}}"
 }
 
-### W5-5 karim logs in -> 201, token (@w5karim), user.role.isSuperAdmin false, 9 permissions, branchId = Maadi
+### W5-5 karim logs in -> 201, token (@w5karim), user.role.isSuperAdmin false, 10 permissions (9 before Week 6 Task 1: + dashboard.view), branchId = Maadi
 # @name w5karimLogin
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -1283,7 +1283,7 @@ Authorization: Bearer {{w5karim}}
   ]
 }
 
-### W5-12a mona logs in -> 201, token (@w5mona), user.role.name "محاسب", 33 permissions
+### W5-12a mona logs in -> 201, token (@w5mona), user.role.name "محاسب", 38 permissions (33 before Week 6 Task 1)
 # @name w5monaLogin
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -3494,8 +3494,8 @@ Content-Type: application/json
 ### 1) The roles screen
 ### ---------------------------------------------------------------------
 
-### The 62 permissions grouped (the checkboxes) -> 200, 8 groups in display order:
-### البيانات الأساسية (11), المخزن (2), المشتريات (10), المبيعات (10), حركة المخزن (7), الحسابات (15), الإدارة (5), خاصة (2)
+### The 68 permissions grouped (the checkboxes) -> 200, 9 groups in display order (62 / 8 groups before Week 6 Task 1):
+### البيانات الأساسية (11), المخزن (2), المشتريات (10), المبيعات (10), حركة المخزن (7), الحسابات (15), التقارير (5), الإدارة (6), خاصة (2)
 GET {{baseUrl}}/permissions
 Authorization: Bearer {{ex5token}}
 
@@ -3503,7 +3503,7 @@ Authorization: Bearer {{ex5token}}
 GET {{baseUrl}}/roles
 Authorization: Bearer {{ex5token}}
 
-### New role "بياع أول" = the 9 keys of بياع + sales-invoices.cancel (one key sent twice) -> 201,
+### New role "بياع أول" = the 9 Week 5 keys of بياع (not dashboard.view) + sales-invoices.cancel (one key sent twice) -> 201,
 ### permissions stored without the duplicate and sorted (10 keys), isSuperAdmin false, usersCount 0
 # @name ex5role
 POST {{baseUrl}}/roles

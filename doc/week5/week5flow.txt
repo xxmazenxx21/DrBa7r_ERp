@@ -51,7 +51,7 @@ Weeks 1 - 4 built the business (master data, purchasing, sales, stock,
 accounting) for ONE kind of user who could do everything. Week 5 makes the
 system safe for a real company with many people:
   - permissions (الصلاحيات): every user has a role (دور); the role says which
-    of the 62 actions he may do. The server refuses the rest (403),
+    of the 62 actions (68 since Week 6) he may do. The server refuses the rest (403),
   - roles screen (شاشة الأدوار): the admin creates / edits roles with
     checkboxes; users get a role (users screen),
   - branch scope (نطاق الفرع): a user of one branch sees and changes only his
@@ -97,7 +97,8 @@ Role and permission (الدور والصلاحية)
   - A permission (صلاحية) is a fixed KEY in the code, e.g.
     "sales-invoices.post" = ترحيل فواتير البيع. There are exactly 62, in 8
     groups (GET /permissions gives them with Arabic labels; the list is in
-    section 3). Nobody can invent a new one from the UI.
+    section 3). Week 6 Task 1 added 6 more: 68 in 9 groups (the new group
+    "التقارير" + backup.manage in "الإدارة": doc/week6/00-overview.txt). Nobody can invent a new one from the UI.
   - A role (دور) is a row in the database: a name + a list of keys.
     The admin edits roles on the roles screen.
   - A user (مستخدم) has exactly ONE role (roleId). He can do exactly what his
@@ -107,23 +108,26 @@ Role and permission (الدور والصلاحية)
     request: change a role's permissions and its users get the change on
     their next request; delete a user and his token stops working at once.
     The token itself only holds { sub (user id), username }.
-  - The 6 default roles (fixed ids):
+  - The 6 default roles (fixed ids; the counts since Week 6 Task 1, the Week 5
+    count in brackets):
       role-superadmin  مدير النظام   everything (isSuperAdmin)
-      role-admin       مدير          60 keys (all but users.manage, roles.manage)
-      role-accountant  محاسب         33 keys (accounts, vouchers, reports, every
+      role-admin       مدير          66 keys [60] (all but users.manage, roles.manage)
+      role-accountant  محاسب         38 keys [33] (accounts, vouchers, reports, every
                                      document READ-only, cost.view, audit.view,
-                                     branches.all)
-      role-sales       بياع          9 keys (products / stock view, customers,
+                                     branches.all; + the Week 6 reports and
+                                     dashboard.view)
+      role-sales       بياع          10 keys [9] (products / stock view, customers,
                                      sales quotations, sales invoices create +
-                                     post; NOT cancel)
-      role-storekeeper أمين مخزن      8 keys (products / stock view, transfers,
-                                     counts)
-      role-viewer      عرض فقط        6 keys (view products, stock, customers,
-                                     suppliers, purchase and sales invoices)
+                                     post; NOT cancel; + dashboard.view)
+      role-storekeeper أمين مخزن      10 keys [8] (products / stock view, transfers,
+                                     counts; + reports.stock, dashboard.view)
+      role-viewer      عرض فقط        7 keys [6] (view products, stock, customers,
+                                     suppliers, purchase and sales invoices;
+                                     + dashboard.view)
 
 The system administrator (مدير النظام, isSuperAdmin)
   - The role role-superadmin has isSuperAdmin: true. Its users pass EVERY
-    permission and the branch scope; its login answer lists all 62 keys.
+    permission and the branch scope; its login answer lists all 68 keys (62 in Week 5).
   - It can't be edited or deleted (400), at least ONE active user must keep
     it (400 "At least one active super admin is required"), and only a
     system administrator may give it or change a user who has it (403).
@@ -247,7 +251,7 @@ In Week 5:
   Token (التوكن / الجلسة)            the access_token of the login; 12 hours
   Role (الدور)                      AppRole: id, name, description, isSuperAdmin,
                                     permissions (keys), usersCount
-  Permission (الصلاحية)              one of the 62 fixed keys, e.g. sales-invoices.post
+  Permission (الصلاحية)              one of the 68 fixed keys (62 in Week 5), e.g. sales-invoices.post
   System administrator (مدير النظام)  the role with isSuperAdmin: passes everything
   Scoped user (مستخدم مقيد بفرع)       no branches.all: works on user.branchId only
   Branch scope (نطاق الفرع)           the rule above
@@ -270,7 +274,10 @@ In Week 5:
   Preview (معاينة)                     POST /import/<type>?dryRun=true: checks only
   Import (استيراد)                     the same request without dryRun: saves all or nothing
 
-  The 62 permissions (key - Arabic label), by group (GET /permissions):
+  The 62 permissions of Week 5 (key - Arabic label), by group (GET /permissions;
+  since Week 6 Task 1 also the group التقارير after الحسابات: reports.daily,
+  reports.sales, reports.purchases, reports.stock, dashboard.view, and
+  backup.manage in الإدارة = 68, doc/week6/00-overview.txt):
   البيانات الأساسية: branches.manage إدارة الفروع · warehouses.manage إدارة
     المخازن · products.view عرض الأصناف · products.manage إدارة الأصناف ·
     customers.view عرض العملاء · customers.manage إدارة العملاء ·
@@ -381,8 +388,9 @@ Response 201 "Logged in successfully":
   data = { access_token: "eyJhbGciOiJI...",
            user: { id: "<adminId>", username: "admin", branchId: null,
                    role: { id: "role-superadmin", name: "مدير النظام", isSuperAdmin: true },
-                   permissions: [ all 62 keys, A-Z: "accounts.manage", "accounts.view",
-                                  "audit.view", "branches.all", ... "warehouses.manage" ] } }
+                   permissions: [ all 68 keys (62 before Week 6), A-Z: "accounts.manage",
+                                  "accounts.view", "audit.view", "backup.manage", "branches.all",
+                                  ... "warehouses.manage" ] } }
 Keep data.user (the "session user"); show user.role.name in the header.
 Errors: wrong username / password -> 401 { "message": "Invalid credentials",
 "code": "UNAUTHORIZED" } -> "اسم المستخدم أو كلمة المرور غير صحيحة" (it also
@@ -424,11 +432,12 @@ system administrator's role first, then by name:
     isSuperAdmin: true, permissions: [], createdAt, updatedAt,
     deletedAt: null, usersCount: 1 }
   { id: "role-storekeeper", name: "أمين مخزن", isSuperAdmin: false,
-    permissions: [8 keys], usersCount: 0 }
-  { id: "role-sales", name: "بياع", permissions: [9 keys], usersCount: 0 }
-  { id: "role-viewer", name: "عرض فقط", permissions: [6 keys], usersCount: 0 }
-  { id: "role-accountant", name: "محاسب", permissions: [33 keys], usersCount: 0 }
-  { id: "role-admin", name: "مدير", permissions: [60 keys], usersCount: 0 }
+    permissions: [10 keys], usersCount: 0 }
+  { id: "role-sales", name: "بياع", permissions: [10 keys], usersCount: 0 }
+  { id: "role-viewer", name: "عرض فقط", permissions: [7 keys], usersCount: 0 }
+  { id: "role-accountant", name: "محاسب", permissions: [38 keys], usersCount: 0 }
+  { id: "role-admin", name: "مدير", permissions: [66 keys], usersCount: 0 }
+(Since Week 6 Task 1; in Week 5: 8 / 9 / 6 / 33 / 60 keys.)
 The system administrator's permissions array is EMPTY on purpose: it passes
 everything (show "كل الصلاحيات", no edit / delete buttons).
 usersCount = active users with that role (عدد المستخدمين).
@@ -470,10 +479,12 @@ STEP W5-5 - karim logs in
 Response 201: data.access_token (<karimToken>),
   data.user = { id: "<karimId>", username: "karim", branchId: "<maadiBranchId>",
                 role: { id: "role-sales", name: "بياع", isSuperAdmin: false },
-                permissions: ["customers.manage", "customers.view", "products.view",
-                              "sales-invoices.create", "sales-invoices.post",
-                              "sales-invoices.view", "sales-quotations.create",
-                              "sales-quotations.view", "stock.view"] }
+                permissions: ["customers.manage", "customers.view", "dashboard.view",
+                              "products.view", "sales-invoices.create",
+                              "sales-invoices.post", "sales-invoices.view",
+                              "sales-quotations.create", "sales-quotations.view",
+                              "stock.view"] }
+  (10 keys since Week 6 Task 1; in Week 5 the same list without dashboard.view = 9.)
 For the frontend: scoped = true (no branches.all), canViewCost = false (no
 cost.view). His menu: products, stock, customers, sales quotations, sales
 invoices. No "إلغاء" button on invoices (no sales-invoices.cancel).
@@ -576,7 +587,7 @@ STEP W5-12 - mona logs in and opens karim's invoice (she sees the cost)
 ---------------------------------------------------------------------
   POST /auth/login  { "username": "mona", "password": "mona1234" }
 Response 201: <monaToken>; user.role { id: "role-accountant", name: "محاسب" },
-branchId null, 33 permissions (cost.view, branches.all, audit.view among them).
+branchId null, 38 permissions (33 before Week 6 Task 1; cost.view, branches.all, audit.view among them).
   GET /sales-invoices/<invoiceId>        Token: mona
 Response 200 "Sales invoice returned successfully": the invoice WITH
   totalCost: "256.36", grossProfit: "85.64",
@@ -870,7 +881,7 @@ PASSWORD_CHANGE 1, DELETE 1).
   ---------------------------------------  ------------------------------  -------------------------
   the session user (menu, buttons)         GET /auth/me                    any logged-in user
   role (users screen)                      GET /roles (value id, text name) roles.manage OR users.manage
-  permissions checkboxes (roles screen)    GET /permissions (8 groups)     roles.manage
+  permissions checkboxes (roles screen)    GET /permissions (9 groups)     roles.manage
   branch (users, documents, audit filter)  GET /branch                     any logged-in user
   warehouse (documents, import opening)    GET /inventory[?branchId=]      any logged-in user
   employee (users screen)                  GET /employees                  employees.view OR users.manage
@@ -960,7 +971,7 @@ to show names on old documents).
                     dateFrom=01-12-2026 -> 400 field dateFrom.
   GET /roles        plain array (no pagination), system administrator first,
                     then by name; each + usersCount.
-  GET /permissions  [ { group, items: [ { key, label } ] } ], 8 groups, 62 keys.
+  GET /permissions  [ { group, items: [ { key, label } ] } ], 9 groups, 68 keys (8 / 62 before Week 6).
   GET /users        plain array (Week 1 list); each with roleId + role { id, name, isSuperAdmin }.
   The document / stock / voucher / entry lists of Weeks 2 - 4: unchanged
   shape; for a scoped user only his branch (smaller meta.total); without

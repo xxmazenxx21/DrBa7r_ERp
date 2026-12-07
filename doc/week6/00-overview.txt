@@ -1,0 +1,291 @@
+ERP API - Week 6 Overview (Reports, dashboard, delivery: التقارير ولوحة المؤشرات والتسليم)
+=======================================================================================
+
+>>> Frontend: read doc/FRONTEND_WEEK6_READ_FIRST.txt first (everything new or
+>>> changed in Week 6, updated with every task), then this file.
+>>> Every change to an earlier week's module / doc is logged in
+>>> doc/week6/CHANGES_TO_PREVIOUS_WEEKS.txt.
+
+The Week 6 files (more come with the tasks):
+  doc/FRONTEND_WEEK6_READ_FIRST.txt         what changed (PART 0) and the new screens
+  doc/week6/00-overview.txt                 this file: decisions, rules, modules by task,
+                                            the 6 new permissions, the default roles
+  doc/week6/CHANGES_TO_PREVIOUS_WEEKS.txt   every change to Weeks 1 - 5
+  doc/week5/permissions.txt                 who may call EVERY endpoint (generated from the
+                                            code; it stays in doc/week5 and lists all weeks)
+
+Week 6 is the LAST week: the REPORTS (التقارير) and the DASHBOARD (لوحة
+المؤشرات), then the delivery: automated tests of the whole story (e2e), the
+BACKUP (النسخ الاحتياطي), the INSTALLATION on Windows (التسطيب) and the
+UPDATE with one command (التحديث). After it: maintenance, and additions when
+a client asks. Everything in doc/week1 ... doc/week5 still applies
+({ message, data }, errors with "code" + "field", the permissions and the
+branch scope of Week 5, the hidden cost keys, the journal).
+
+The task list is doc/week6/Week_6_Tasks.pdf (11 tasks, one per request).
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+
+Where we are: Task 1 done
+-------------------------
+Task 1 (setup) added the permissions and the shared report rules. No new
+endpoint, and every old answer is the same except the permission lists:
+  - src/utils/permissions/permissions.ts: 6 new keys (62 -> 68), a new group
+    "التقارير" right after "الحسابات" (5 keys) and backup.manage in
+    "الإدارة". The default roles get the new keys (see below).
+  - Migration week6_permissions (data only): appends each new key to the
+    default roles that should have it, ONLY where it is missing. Nothing is
+    removed or re-ordered, so a role the client edited on the roles screen
+    keeps its edit and only gains the new keys.
+  - COST_FIELDS (the hidden cost keys of Week 5 Task 5) + stockValue (قيمة
+    المخزون) and grossMargin (نسبة الربح) = 10 keys. Side effect on an old
+    screen: GET /accounts/integrity INVENTORY_VALUE has a stockValue key, now
+    hidden from a user without cost.view (FRONTEND PART 0 entry 0.3).
+  - New module src/reports (ReportsModule, registered in AppModule, no
+    controller yet) with the shared rules of every report in
+    src/reports/report-query.ts: ReportPeriodDto + reportPeriod(),
+    reportBranch(), spreadByWeight(), margin() (see "The shared report rules"
+    below). Unit tests: src/reports/report-query.spec.ts.
+  - Changes for the frontend: doc/FRONTEND_WEEK6_READ_FIRST.txt PART 0
+    entries 0.1 - 0.3.
+
+
+The Week 6 story
+----------------
+It continues the same story right after W5-24. The owner sets a reorder level
+of 80 on the brush and adds سارة (a saleswoman, Nasr City). Then he opens the
+daily report of Maadi (30 November and 1 December), the sales by user and by
+month, the purchases, the stock value and the reorder list. منى prints the
+income statement, the balance sheet, the VAT report and the debts' aging.
+سارة opens the Dashboard and sees her branch only. At the end: a backup, the
+installation and an update. The numbers the reports must give (Tasks 3 - 7):
+  Daily Maadi 30/11: 9,900.00 + 300.00 - 1,289.00 = 8,911.00
+  Sales by user: 1,368.00 + 342.00 = 1,710.00
+  Income statement: November 81.86, all 146.14
+  Balance sheet 13,315.54 = 239.40 + 13,076.14 · VAT November 2.52
+  Aging Al-Shifa 859.52 = 779.76 (0-30) + 79.76 (31-60)
+  Trial balance still 15,050.40 = 15,050.40
+
+
+The 20 decisions of Week 6 (approved by the owner on 2026-12-07)
+----------------------------------------------------------------
+Don't change them without asking the owner.
+   1. Last week: reports + Dashboard + e2e + backup + installation + update.
+      After it: maintenance, and additions when a client asks.
+   2. Permissions: 6 new (68): reports.daily, reports.sales,
+      reports.purchases, reports.stock, dashboard.view, backup.manage. The
+      financial statements, the VAT report and the aging are under the old
+      reports.accounts.
+   3. Default roles: مدير 66 · محاسب 38 · بياع 10 · أمين مخزن 10 · عرض فقط 7.
+      The migration only ADDS keys.
+   4. Rules of every report: POSTED documents only · on the document date ·
+      in the base currency · before tax, unless the key's name has "WithTax".
+   5. Where the numbers come from: the financial statements, the cash, the
+      VAT and the aging from the journal entries; the sales, the purchases
+      and the stock from the documents. Both must agree.
+   6. The invoice (header) discount is spread over the lines by lineTotal;
+      the rounding goes on the last line.
+   7. Branch scope: the daily report, sales, purchases, stock and the
+      Dashboard follow the branch scope (another branch -> 403). The
+      accounting reports have no scope (like the trial balance).
+   8. Daily report: sales + the cash of every cash account + the profit +
+      today's credit + the documents. Without a branch = the whole company.
+   9. Sales and purchases: ONE endpoint per kind with a groupBy. No pages.
+  10. Stock: the value + the reorder level (per warehouse) + the expiry
+      ("estimated", تقديري).
+  11. Financial statements: the income statement for a period, the balance
+      sheet at a date, on the chart of accounts. No year closing.
+  12. Aging: oldest first (a return is taken off its own invoice); the age
+      counts from dueDate, else the invoice date; 0-30 / 31-60 / 61-90 / 90+.
+  13. VAT: from the entries (2102 and 1105); the base and the documents from
+      the invoices.
+  14. Dashboard: ONE endpoint, every part with its own permission, and
+      ?date=.
+  15. Printing and Excel are done in the frontend. The backend answers JSON
+      only.
+  16. e2e: Jest + supertest, a test database that is wiped, a fixed clock
+      2026-12-07 inside the tests only, and npm run test:e2e.
+  17. Backup: inside the system every day, with pg_dump; 30 days + one per
+      month for a year; a copy in an outside folder; and a button. Restore
+      with a script.
+  18. Update: a zip + ONE command: backup -> replace -> migrations ->
+      /health -> automatic rollback on failure. Version 1.0.0.
+  19. Installation: a normal Windows install: PostgreSQL 17 as a service +
+      the system as a service. Docker is for development.
+  20. First system administrator: the installer asks for the name and the
+      password, and makes a random JWT_SECRET.
+
+Changes made while the tasks were written (they override "Simple Week 6"):
+  - Tasks 9 and 10 swapped: the installation is Task 9, the update Task 10
+    (an update can't be tried without an installation to update).
+  - PostgreSQL 17, not 16 (the same as docker-compose.yml's postgres:17-alpine;
+    the backup needs a pg_dump of the same version).
+  - Income statement: the gross profit is called grossIncome, not
+    grossProfit (grossProfit is a cost key: the interceptor would remove it
+    for anyone without cost.view).
+  - The 403 of the reports is Week 5's message "You can only work on your
+    own branch" (field branchId). No new message.
+  - Only two old expected numbers change: W5-0 (the system administrator's
+    login: 62 -> 68 permissions) and W5-5 (karim: 9 -> 10, the salesman got
+    dashboard.view); Task 1 changes and logs them (and every other line that
+    states a default role's count, see CHANGES_TO_PREVIOUS_WEEKS.txt).
+  - W6-20 (the backup) runs in the e2e only with E2E_BACKUP=1 (a machine
+    with pg_dump 17); in requests.http it runs normally on Docker.
+  - Frontend: until we know what it is built with, the system serves a
+    static folder on its own port (FRONTEND_DIR, WEB_PORT). If it turns out
+    to be Next.js with a server, Task 9 stops and asks.
+
+Owner decision during Task 1 (for every Week 6 report and the Dashboard): an
+id in the QUERY (branchId, warehouseId, customerId, supplierId, productId,
+categoryId, userId) that doesn't exist or is deleted -> 404 NOT_FOUND, the
+same way GET /accounts/:id/ledger?branchId does it ("Branch with id X not
+found"). Wherever Week_6_Tasks.pdf says "400 DOES_NOT_EXIST" for a query id,
+read 404 NOT_FOUND.
+
+
+The 7 rules of Week 6 (on top of the 7 rules of Week 5)
+-------------------------------------------------------
+  1. Reports only READ: no create / update / delete, no AuditService.log, no
+     new table for the reports.
+  2. Every endpoint has its permission (P.X). The branch-scoped reports go
+     through reportBranch() only. The accounting reports have no scope, like
+     the trial balance.
+  3. A counted document = POSTED only, on its own document date. A counted
+     line = countedLine() of src/journal/balances.ts; no other definition
+     anywhere.
+  4. Money in the base currency with the same m2(x × rate) as the journal
+     entries (a return at its invoice's rate). Before tax unless the key's
+     name has "WithTax". The rounding goes on the last line.
+  5. Cost keys only by their names: totalCost, grossProfit, grossMargin,
+     avgCost, stockValue (all in COST_FIELDS). Never use one of these names
+     for a number that is not a cost.
+  6. "Today" comes from the clock only (src/utils/clock.ts -> cairoDate and
+     todayDate, Task 2). No new Date() for a business date, no CURRENT_DATE
+     or now() in the reports' SQL.
+  7. The old numbers don't change. npm run test:e2e green after every task
+     (from Task 2); never change an expected number to make a test pass.
+     The four big tests must end exactly as before: the brush 218 @ 10.6818,
+     Maadi 145, then 97, then 73, the trial balance 12,730.52 then
+     15,050.40, integrity ok.
+
+
+The modules by task
+-------------------
+  #   Task                              Modules and files                                Migration
+  1   setup                             permissions.ts · COST_FIELDS · src/reports      week6_permissions
+                                        (new) · report-query.ts                          (data only)
+  2   the e2e tests (the most           src/utils/clock.ts · src/app.setup.ts ·          -
+      important task)                   main.ts · numbering · test/e2e/*
+  3   the daily report                  reports · start of test/e2e/steps/week6.ts       -
+  4   sales, purchases and profits      reports                                          -
+  5   stock reports                     reports                                          -
+  6   financial statements and VAT      reports · balances.ts (optional dateFrom)        -
+  7   aging and the Dashboard           reports · dashboard (new)                        -
+  8   backup and /health                system (new) · Dockerfile ·                      -
+                                        docker-compose.yml · scripts/restore.sh
+  9   installation on Windows           installer/*.ps1 · scripts/start.js · main.ts     -
+                                        (frontend) · doc/INSTALL_AR.md ·
+                                        scripts/release.ps1
+  10  update with one command + 1.0.0   scripts/update.sh · installer/update.ps1 ·       -
+                                        package.json · doc/OPERATIONS_AR.md ·
+                                        CHANGELOG.md
+  11  docs + the big test               test/e2e/steps/week6.ts · requests.http ·        -
+                                        week6flow.txt · CLAUDE.md
+
+The 15 new endpoints (170 + 15 = 185; doc/week5/permissions.txt is
+regenerated with every task):
+  Endpoint                          Permission         Branch scope   Task
+  GET  /reports/daily               reports.daily      yes            3
+  GET  /reports/sales               reports.sales      yes            4
+  GET  /reports/purchases           reports.purchases  yes            4
+  GET  /reports/stock-value         reports.stock      yes            5
+  GET  /reports/reorder             reports.stock      yes            5
+  GET  /reports/expiry              reports.stock      yes            5
+  GET  /reports/income-statement    reports.accounts   no             6
+  GET  /reports/balance-sheet       reports.accounts   no             6
+  GET  /reports/vat                 reports.accounts   no             6
+  GET  /reports/aging               reports.accounts   no             7
+  GET  /dashboard                   dashboard.view     yes            7
+  GET  /health                      @Public()          -              8
+  GET  /system/status               backup.manage      -              8
+  GET  /system/backups              backup.manage      -              8
+  POST /system/backups              backup.manage      -              8
+
+
+The 6 new permissions (src/utils/permissions/permissions.ts)
+------------------------------------------------------------
+  Key                 P.X                  Group      Arabic label
+  reports.daily       P.REPORTS_DAILY      التقارير   التقرير اليومي (وأرصدة الفلوس في الـ Dashboard)
+  reports.sales       P.REPORTS_SALES      التقارير   تقارير المبيعات والأرباح
+  reports.purchases   P.REPORTS_PURCHASES  التقارير   تقارير المشتريات
+  reports.stock       P.REPORTS_STOCK      التقارير   تقارير المخزن
+  dashboard.view      P.DASHBOARD_VIEW     التقارير   لوحة المؤشرات
+  backup.manage       P.BACKUP_MANAGE      الإدارة    النسخ الاحتياطي
+
+The old keys, labels and groups did not change (reports.accounts stays in
+"الحسابات" with its old label). GET /permissions now answers 68 keys in 9
+groups, in this order: البيانات الأساسية (11), المخزن (2), المشتريات (10),
+المبيعات (10), حركة المخزن (7), الحسابات (15), التقارير (5), الإدارة (6),
+خاصة (2). The 62 keys of Week 5 with their labels: doc/week5/00-overview.txt
+"The 62 permissions".
+
+
+The default roles after Week 6 Task 1
+-------------------------------------
+  Role id           Name         Week 5   Week 6   Keys added by week6_permissions
+  role-superadmin   مدير النظام  -        -        none (isSuperAdmin passes everything; its list stays [];
+                                                   its login / GET /auth/me lists all 68)
+  role-admin        مدير         60       66       all 6 (the same rule: every key except
+                                                   users.manage and roles.manage)
+  role-accountant   محاسب        33       38       reports.daily reports.sales reports.purchases
+                                                   reports.stock dashboard.view
+  role-sales        بياع         9        10       dashboard.view
+  role-storekeeper  أمين مخزن    8        10       reports.stock dashboard.view
+  role-viewer       عرض فقط      6        7        dashboard.view
+
+The migration (prisma/migrations/20261207100000_week6_permissions) has ONE
+statement per key, e.g.
+  UPDATE "AppRole" SET permissions = array_append(permissions, 'reports.daily')
+   WHERE id IN ('role-admin', 'role-accountant') AND NOT ('reports.daily' = ANY(permissions));
+A new database ends with exactly DEFAULT_ROLES (permissions.spec.ts checks
+week5_setup + week6_permissions against the code). A role the client created
+on the roles screen gets nothing: give it the new keys from the screen.
+
+
+The shared report rules (src/reports/report-query.ts, Task 1)
+------------------------------------------------------------
+  ReportPeriodDto     ?dateFrom&dateTo, both optional, YYYY-MM-DD, inclusive (the
+                      DOCUMENT date). Another format -> 400 VALIDATION_FAILED on
+                      the field. No dates = from the first day to the last thing
+                      there is. The query DTO of each report extends it.
+  reportPeriod(q)     converts them to @db.Date; dateFrom after dateTo ->
+                      400 { "statusCode": 400, "message": "dateTo must be on or after dateFrom",
+                            "error": "Bad Request", "code": "BAD_REQUEST", "field": "dateTo" }
+                      (the same day is fine).
+  reportBranch(db, user, branchId?)
+                      the branch of a branch-scoped report (null = the whole company):
+                        - a user with branches.all (or the system administrator):
+                          ?branchId, or null without it;
+                        - any other user: no ?branchId or his own -> his branch;
+                          another branch -> 403 { "message": "You can only work on your own branch",
+                          "code": "FORBIDDEN", "field": "branchId" } (Week 5's text);
+                          a user with no branch -> 403 "Your user is not linked to a branch";
+                        - a ?branchId that doesn't exist or is deleted -> 404 NOT_FOUND
+                          "Branch with id X not found" (like the ledger; owner decision).
+                          A scoped user asking for another branch gets the 403 first.
+  spreadByWeight(total, weights)
+                      spreads an amount over lines by weight: each line
+                      m2(total × w ÷ Σw), the LAST takes the remainder, so the sum
+                      is exactly total; Σw = 0 -> everything on the last line.
+                      e.g. 855 over 600 / 300 -> 570.00 / 285.00.
+  margin(profit, sales)
+                      m2(profit ÷ sales × 100) as a string ("25.04"); "0.00" when
+                      sales is 0. Its response key is grossMargin (a cost key).
+
+Hidden cost keys (Week 5 Task 5, rule 5): COST_FIELDS = costPrice, unitCost,
+totalCost, avgCostAfter, avgCost, stockUnitCost, lineCost, grossProfit +
+(Week 6) stockValue, grossMargin. A user whose role lacks cost.view never
+gets these keys, in any report either.

@@ -8,7 +8,7 @@ http://localhost:3000   (the backend runs on your machine with Docker, see READM
 What this is
 ------------
 The roles screen: the owner makes a ROLE (a name + a set of permissions),
-ticks its permissions from the list of 62 (grouped, Arabic labels), and
+ticks its permissions from the list of 68 (62 in Week 5; grouped, Arabic labels), and
 gives it to users (POST / PATCH /users with "roleId", doc/week1/users.txt).
 A user has exactly ONE role and only that role's permissions (no per-user
 exceptions, decision 3). A changed role applies to its users on their NEXT
@@ -65,7 +65,7 @@ Role object (what "data" contains)
   "name": "بياع أول",
   "description": "بياع يقدر يلغي فاتورة",   <-- or null
   "isSuperAdmin": false,
-  "permissions": [                       <-- keys of the 62 (GET /permissions). A role saved by this API has
+  "permissions": [                       <-- keys of the 68 (GET /permissions). A role saved by this API has
     "customers.manage", "customers.view", "products.view",   them without duplicates, sorted A-Z; the 6
     "sales-invoices.cancel", "sales-invoices.create",        default roles keep the display order of the
     "sales-invoices.post", "sales-invoices.view",            migration until someone edits them.
@@ -83,11 +83,14 @@ Role object (what "data" contains)
 ---------------------------------------------------------
 Method: GET
 URL: /permissions
-Description: The 62 permissions grouped, in display order: 8 groups
+Description: The 68 permissions grouped, in display order: 9 groups
   البيانات الأساسية (11), المخزن (2), المشتريات (10), المبيعات (10),
-  حركة المخزن (7), الحسابات (15), الإدارة (5), خاصة (2).
+  حركة المخزن (7), الحسابات (15), التقارير (5), الإدارة (6), خاصة (2).
+  (Week 5: 62 in 8 groups; Week 6 Task 1 added the group التقارير and
+  backup.manage in الإدارة.)
   Fixed in code: the same answer every time (the keys and labels are also in
-  doc/week5/00-overview.txt "The 62 permissions").
+  doc/week5/00-overview.txt "The 62 permissions" + doc/week6/00-overview.txt
+  "The 6 new permissions").
 
 Success Response (200):
 {
@@ -188,7 +191,7 @@ Success Response (201):
 { "message": "Role created successfully", "data": { ...role object, "isSuperAdmin": false, "usersCount": 0 } }
 
 Error Cases:
-- A key that is not one of the 62 (N = its index in the array, from 0) -> 400
+- A key that is not one of the 68 (N = its index in the array, from 0) -> 400
     { "statusCode": 400, "message": "permissions.1 is not a known permission", "error": "Bad Request", "code": "BAD_REQUEST", "field": "permissions.1" }
 - permissions missing / not an array / an element not a string -> 400 VALIDATION_FAILED, field "permissions"
 - name missing / empty / longer than 50 -> 400 VALIDATION_FAILED, field "name"

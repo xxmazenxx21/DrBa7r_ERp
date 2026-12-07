@@ -10,19 +10,48 @@ import {
 
 // Unit tests for the cost interceptor (no DB, Week 5 Task 5).
 describe('stripCost', () => {
-  it('has the 8 cost keys of the task', () => {
+  it('has the 10 cost keys (8 of Week 5 + stockValue and grossMargin of Week 6)', () => {
     expect([...COST_FIELDS].sort()).toEqual(
       [
         'avgCost',
         'avgCostAfter',
         'costPrice',
+        'grossMargin',
         'grossProfit',
         'lineCost',
         'stockUnitCost',
+        'stockValue',
         'totalCost',
         'unitCost',
       ].sort(),
     );
+  });
+
+  it('removes the Week 6 keys stockValue and grossMargin and keeps the sales numbers', () => {
+    const body = {
+      message: 'ok',
+      data: {
+        rows: [
+          { name: 'فرشة', quantity: '73', stockValue: '779.77' },
+          { userId: 'u1', netSales: '1368.00', grossMargin: '25.04' },
+        ],
+        totals: {
+          stockValue: '2966.13',
+          grossMargin: '25.04',
+          sales: '1710.00',
+        },
+      },
+    };
+    expect(stripCost(body)).toEqual({
+      message: 'ok',
+      data: {
+        rows: [
+          { name: 'فرشة', quantity: '73' },
+          { userId: 'u1', netSales: '1368.00' },
+        ],
+        totals: { sales: '1710.00' },
+      },
+    });
   });
 
   it('removes a nested cost key and keeps the rest (lineCost gone, unitPrice kept)', () => {
@@ -38,7 +67,7 @@ describe('stripCost', () => {
     expect('lineCost' in out.data.items[0].lines[0]).toBe(false); // dropped, not null
   });
 
-  it('removes every one of the 8 keys at any depth, in objects and arrays', () => {
+  it('removes every one of the 10 keys at any depth, in objects and arrays', () => {
     const costs = Object.fromEntries([...COST_FIELDS].map((k) => [k, '1']));
     const out = stripCost({
       ...costs,

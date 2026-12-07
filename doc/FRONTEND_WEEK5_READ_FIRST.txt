@@ -96,7 +96,8 @@ onwards.
                                         "sales-invoices.view", "sales-quotations.create",
                                         "sales-quotations.view", "stock.view"] } } }
             user.role is an OBJECT now (was a string). permissions are sorted A-Z;
-            the system administrator (isSuperAdmin: true) gets ALL 62 keys. The
+            the system administrator (isSuperAdmin: true) gets ALL the keys (62;
+            68 since Week 6: doc/FRONTEND_WEEK6_READ_FIRST.txt PART 0). The
             token holds only { sub, username } (no role inside any more).
     You must: store data.user; show user.role.name (Arabic) in the header; use
             user.permissions to show / hide menus and buttons (PART 2). Don't
@@ -461,7 +462,7 @@ PART 2 - PERMISSIONS: WHO MAY CALL WHAT (Task 2)
   full table, generated from the code: doc/week5/permissions.txt (method,
   path, permission, and which default role passes).
 - The system administrator (role-superadmin, isSuperAdmin: true) passes
-  everything; its login / GET /auth/me answer lists all 62 keys.
+  everything; its login / GET /auth/me answer lists all 62 keys (68 since Week 6).
 - Any logged-in user may read the dropdowns: GET /branch, /inventory,
   /categories, /item-unit, /currency (lists and one), and GET /auth/me.
 - How to hide a button: show it only when its key is in user.permissions.
@@ -497,7 +498,7 @@ The roles screen (شاشة الأدوار) - show it when user.permissions has r
       name (اسم الدور, required, max 50), description (الوصف, optional, max 250),
       the permissions as CHECKBOXES PER GROUP from GET /permissions:
         data = [ { "group": "البيانات الأساسية", "items": [ { "key": "branches.manage",
-                   "label": "إدارة الفروع" }, ... ] }, ... 8 groups ... ]
+                   "label": "إدارة الفروع" }, ... ] }, ... 8 groups (9 since Week 6) ... ]
       -> one box per group (heading = group), one checkbox per item (text =
       label, value = key); a "select all" per group is handy. Edit: tick the
       keys of the role's "permissions".

@@ -203,6 +203,9 @@ changed to 4 cartons (779.76) and posted (SI-2026-000003).
                                in total. difference = ledger - stock value (2 decimals); ok while the
                                TOTAL difference is under 1.00 (rounding cents only).
                                details { warehouses: [{ warehouseId, name, ledger, stockValue, difference }], total: { ledger, stockValue, difference } }
+                               (Since Week 6 Task 1 stockValue is a hidden cost key: a user whose role
+                               lacks cost.view gets only { warehouseId, name, ledger, difference } /
+                               { ledger, difference }. doc/FRONTEND_WEEK6_READ_FIRST.txt PART 0 entry 0.3.)
    Example -> "ok": true:
      ENTRIES_BALANCED        { "unbalanced": 0, "entries": [] }
      LEDGER_BALANCED         { "totalDebit": "19163.22", "totalCredit": "19163.22", "difference": "0.00" }

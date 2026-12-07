@@ -21,7 +21,7 @@ export type AuthUserRow = Prisma.UserGetPayload<{
   select: typeof authUserSelect;
 }>;
 
-/** The 62 keys in display order (a super admin's list in the login answer). */
+/** All the keys (68 since Week 6) in display order (a super admin's list in the login answer). */
 const ALL_KEYS: PermissionKey[] = PERMISSIONS.map((p) => p.key);
 const KNOWN_KEYS = new Set<string>(ALL_KEYS);
 
@@ -52,7 +52,7 @@ export function toAuthUser(row: AuthUserRow): AuthUser {
 /**
  * The "user" object of POST /auth/login, POST /users/login and GET /auth/me:
  * { id, username, branchId, role: { id, name, isSuperAdmin }, permissions }.
- * permissions are sorted; a super admin gets all 62 (it passes every check),
+ * permissions are sorted; a super admin gets all of them (68; it passes every check),
  * so the frontend can hide buttons with ONE rule: "is the key in the list?".
  */
 export function authUserView(user: AuthUser) {

@@ -16,6 +16,10 @@ import type { AuthRequest } from '../../guards/auth.guard';
  *   avgCostAfter, avgCost              transfer header, purchase invoice / return lines
  *   stockUnitCost, lineCost            sales / purchase invoice lines, sales return lines
  *   grossProfit                        GET /sales-invoices/:id
+ *   stockValue                         (Week 6 Task 1) the stock value (قيمة المخزون) of the
+ *                                      reports; also GET /accounts/integrity INVENTORY_VALUE
+ *   grossMargin                        (Week 6 Task 1) the profit margin % (نسبة الربح) of the reports
+ * Never use one of these names for a value that is not a cost (it would vanish).
  */
 export const COST_FIELDS: ReadonlySet<string> = new Set([
   'costPrice',
@@ -26,6 +30,8 @@ export const COST_FIELDS: ReadonlySet<string> = new Set([
   'stockUnitCost',
   'lineCost',
   'grossProfit',
+  'stockValue',
+  'grossMargin',
 ]);
 
 /** `{}` / `Object.create(null)` only: a class instance (Decimal, Date, Buffer, StreamableFile …) is not. */

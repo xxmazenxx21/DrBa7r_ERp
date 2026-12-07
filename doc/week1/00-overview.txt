@@ -37,7 +37,7 @@ Send the token on every request:
     Authorization: Bearer <access_token>
 
 Since Week 5 Task 2 every endpoint needs a PERMISSION of the user's role
-(roles and the 62 permissions: doc/week5/00-overview.txt; the permission of
+(roles and the 68 permissions: doc/week5/00-overview.txt + doc/week6/00-overview.txt; the permission of
 every endpoint: doc/week5/permissions.txt). The dropdowns (branches,
 warehouses, categories, units, currencies) are open to any logged-in user.
 The system administrator (role-superadmin, the "admin" user) passes every

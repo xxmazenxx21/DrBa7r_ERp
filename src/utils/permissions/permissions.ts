@@ -1,10 +1,12 @@
 /**
  * Week 5: THE list of permissions (الصلاحيات) and the 6 default roles.
  *
- * - A permission is a fixed string key in code (62 of them). A role (AppRole table) is a set of keys,
- *   edited from the roles screen; there are no per-user exceptions (decision 3).
+ * - A permission is a fixed string key in code (62 in Week 5, 68 since Week 6 Task 1). A role
+ *   (AppRole table) is a set of keys, edited from the roles screen; there are no per-user
+ *   exceptions (decision 3).
  * - Never write a permission string by hand outside this file: always `P.X`.
- * - The migration `week5_setup` INSERTs exactly `DEFAULT_ROLES` (fixed ids, same permission arrays);
+ * - The migration `week5_setup` INSERTs the Week 5 roles, then `week6_permissions` appends the
+ *   6 Week 6 keys (only where missing): together they give exactly `DEFAULT_ROLES`;
  *   `permissions.spec.ts` checks that the SQL and this file agree.
  * - `role-superadmin` has `isSuperAdmin: true` and passes every check, so its `permissions` stay [].
  */
@@ -76,12 +78,20 @@ export const P = {
   PAYMENT_VOUCHERS_CANCEL: 'payment-vouchers.cancel',
   REPORTS_ACCOUNTS: 'reports.accounts',
 
-  // الإدارة (5)
+  // التقارير (5, Week 6 Task 1)
+  REPORTS_DAILY: 'reports.daily',
+  REPORTS_SALES: 'reports.sales',
+  REPORTS_PURCHASES: 'reports.purchases',
+  REPORTS_STOCK: 'reports.stock',
+  DASHBOARD_VIEW: 'dashboard.view',
+
+  // الإدارة (6)
   USERS_MANAGE: 'users.manage',
   ROLES_MANAGE: 'roles.manage',
   SETTINGS_MANAGE: 'settings.manage',
   AUDIT_VIEW: 'audit.view',
   IMPORT_RUN: 'import.run',
+  BACKUP_MANAGE: 'backup.manage', // Week 6 Task 1
 
   // خاصة (2)
   COST_VIEW: 'cost.view',
@@ -103,11 +113,12 @@ const G = {
   SALES: 'المبيعات',
   STOCK_MOVES: 'حركة المخزن',
   ACCOUNTS: 'الحسابات',
+  REPORTS: 'التقارير', // Week 6 Task 1
   ADMIN: 'الإدارة',
   SPECIAL: 'خاصة',
 } as const;
 
-/** The 62 permissions, in display order (GET /permissions in Task 3 groups them in this order). */
+/** The 68 permissions, in display order (GET /permissions groups them in this order). */
 export const PERMISSIONS: PermissionInfo[] = [
   { key: P.BRANCHES_MANAGE, group: G.MASTER, label: 'إدارة الفروع' },
   { key: P.WAREHOUSES_MANAGE, group: G.MASTER, label: 'إدارة المخازن' },
@@ -278,11 +289,23 @@ export const PERMISSIONS: PermissionInfo[] = [
     label: 'التقارير المحاسبية (كشوف الحساب وميزان المراجعة)',
   },
 
+  // Week 6 Task 1: the report permissions (reports.accounts stays in G.ACCOUNTS)
+  {
+    key: P.REPORTS_DAILY,
+    group: G.REPORTS,
+    label: 'التقرير اليومي (وأرصدة الفلوس في الـ Dashboard)',
+  },
+  { key: P.REPORTS_SALES, group: G.REPORTS, label: 'تقارير المبيعات والأرباح' },
+  { key: P.REPORTS_PURCHASES, group: G.REPORTS, label: 'تقارير المشتريات' },
+  { key: P.REPORTS_STOCK, group: G.REPORTS, label: 'تقارير المخزن' },
+  { key: P.DASHBOARD_VIEW, group: G.REPORTS, label: 'لوحة المؤشرات' },
+
   { key: P.USERS_MANAGE, group: G.ADMIN, label: 'إدارة المستخدمين' },
   { key: P.ROLES_MANAGE, group: G.ADMIN, label: 'إدارة الأدوار والصلاحيات' },
   { key: P.SETTINGS_MANAGE, group: G.ADMIN, label: 'إدارة إعدادات الشركة' },
   { key: P.AUDIT_VIEW, group: G.ADMIN, label: 'عرض سجل العمليات' },
   { key: P.IMPORT_RUN, group: G.ADMIN, label: 'الاستيراد من Excel' },
+  { key: P.BACKUP_MANAGE, group: G.ADMIN, label: 'النسخ الاحتياطي' },
 
   { key: P.COST_VIEW, group: G.SPECIAL, label: 'عرض التكلفة والربح' },
   {
@@ -299,7 +322,11 @@ export interface DefaultRole {
   permissions: PermissionKey[];
 }
 
-/** The 6 default roles (fixed ids). The migration `week5_setup` INSERTs exactly these. */
+/**
+ * The 6 default roles (fixed ids). The migration `week5_setup` INSERTs them with their Week 5
+ * keys; `week6_permissions` appends the Week 6 keys (each at the END of its list below, in the
+ * order of that migration, so a new database stores exactly these arrays).
+ */
 export const DEFAULT_ROLES: DefaultRole[] = [
   // مدير النظام: passes everything, so no list (decision 4)
   {
@@ -309,7 +336,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     permissions: [],
   },
 
-  // مدير: all 62 except users.manage and roles.manage (60)
+  // مدير: every key except users.manage and roles.manage (Week 5: 60 of 62, Week 6: 66 of 68)
   {
     id: 'role-admin',
     name: 'مدير',
@@ -319,7 +346,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     ),
   },
 
-  // محاسب: 7 + 8 + 2 + 12 + 4 = 33
+  // محاسب: 7 + 8 + 2 + 12 + 4 = 33 (Week 5) + 5 report keys (Week 6) = 38
   {
     id: 'role-accountant',
     name: 'محاسب',
@@ -359,10 +386,16 @@ export const DEFAULT_ROLES: DefaultRole[] = [
       P.COST_VIEW,
       P.AUDIT_VIEW,
       P.BRANCHES_ALL,
+      // Week 6 Task 1
+      P.REPORTS_DAILY,
+      P.REPORTS_SALES,
+      P.REPORTS_PURCHASES,
+      P.REPORTS_STOCK,
+      P.DASHBOARD_VIEW,
     ],
   },
 
-  // بياع (9)
+  // بياع: 9 (Week 5) + dashboard.view (Week 6) = 10
   {
     id: 'role-sales',
     name: 'بياع',
@@ -377,10 +410,11 @@ export const DEFAULT_ROLES: DefaultRole[] = [
       P.SALES_INVOICES_VIEW,
       P.SALES_INVOICES_CREATE,
       P.SALES_INVOICES_POST,
+      P.DASHBOARD_VIEW, // Week 6 Task 1
     ],
   },
 
-  // أمين مخزن (8)
+  // أمين مخزن: 8 (Week 5) + reports.stock + dashboard.view (Week 6) = 10
   {
     id: 'role-storekeeper',
     name: 'أمين مخزن',
@@ -394,10 +428,13 @@ export const DEFAULT_ROLES: DefaultRole[] = [
       P.STOCK_COUNTS_VIEW,
       P.STOCK_COUNTS_CREATE,
       P.STOCK_COUNTS_POST,
+      // Week 6 Task 1
+      P.REPORTS_STOCK,
+      P.DASHBOARD_VIEW,
     ],
   },
 
-  // عرض فقط (6)
+  // عرض فقط: 6 (Week 5) + dashboard.view (Week 6) = 7
   {
     id: 'role-viewer',
     name: 'عرض فقط',
@@ -409,6 +446,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
       P.SUPPLIERS_VIEW,
       P.PURCHASE_INVOICES_VIEW,
       P.SALES_INVOICES_VIEW,
+      P.DASHBOARD_VIEW, // Week 6 Task 1
     ],
   },
 ];
