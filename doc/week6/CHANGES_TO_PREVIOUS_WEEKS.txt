@@ -23,7 +23,7 @@ Every Week 6 task updates this file in the same commit. The Week 4 and Week 5
 files (doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt,
 doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt) stay as they are.
 
-Last update: Week 6 Task 5 (commit "week6 task 5: stock reports - value, reorder, estimated expiry").
+Last update: Week 6 Task 4 fix (commit "week6 task 4 fix: report filters accept soft-deleted ids").
 
 
 =====================================================================
@@ -436,4 +436,38 @@ steps unchanged and green, + W6-0 ... W6-10.)
                     expiry-allocation.ts), npm test's spec list, Week 6
                     progress: Task 5 done.
     Why           : keep CLAUDE.md true.
+    Frontend      : no.
+
+
+=====================================================================
+Task 4 fix - report filters accept soft-deleted ids
+=====================================================================
+(Owner decision after Task 5. Only Week 6 code changed; no endpoint added:
+doc/week5/permissions.txt unchanged, 176 endpoints.)
+
+F.1 File / module : src/reports/report-query.ts, src/reports/reports.service.ts
+    Week          : Week 6 (Tasks 4 and 5)
+    Change        : BEFORE: every query id (customerId, supplierId, productId,
+                    categoryId, userId, warehouseId) went through
+                    assertQueryId: missing OR deleted -> 404.
+                    AFTER:  userId / customerId / supplierId / productId /
+                    categoryId go through the new assertHistoryId: a deleted
+                    row is accepted (its history), 404 only for an id that
+                    never existed. branchId (reportBranch) and warehouseId
+                    (assertQueryId) unchanged: active only.
+    Why           : reports look at the past; a filter on something deleted
+                    later must still work (e.g. the sales of karim, deleted
+                    in W5-22a).
+    Frontend      : yes, a Week 6 screen only (not an old one, so no PART 0
+                    entry): FRONTEND PART 1 "the shared rules", PART 3 and
+                    PART 4 "Errors".
+
+F.2 File / module : CLAUDE.md, requests.http
+    Week          : all weeks
+    Change        : the owner decision rewritten (Week 6 progress, the
+                    reports module, the design decisions); + W6-6b in the e2e
+                    (test/e2e/steps/week6.ts) and its sample in "WEEK 6 - MORE
+                    EXAMPLES" part 2 (the sales of karim -> 200, 342.00 /
+                    256.36 / 85.64). No old request changed.
+    Why           : keep CLAUDE.md true; the owner asked for the sample.
     Frontend      : no.

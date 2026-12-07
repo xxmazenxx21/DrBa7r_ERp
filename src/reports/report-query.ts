@@ -120,9 +120,11 @@ export interface SoftDeleteReader {
 }
 
 /**
- * An id in a report's QUERY (customerId, productId, warehouseId ...) must be
- * an active row: missing or deleted -> 404 NOT_FOUND "<Entity> with id X
- * not found" (owner decision of Task 1, like ?branchId of the ledger).
+ * An id in a report's QUERY that must be an ACTIVE row (warehouseId; the
+ * branch goes through reportBranch()): missing or deleted -> 404 NOT_FOUND
+ * "<Entity> with id X not found" (owner decision of Task 1, like ?branchId
+ * of the ledger). A warehouse / branch with data can't be deleted. The
+ * filters on the past (userId, customerId ...) use assertHistoryId instead.
  * Nothing to check when the id isn't sent.
  */
 export async function assertQueryId(
@@ -135,6 +137,32 @@ export async function assertQueryId(
     where: { id, deletedAt: null },
     select: { id: true },
   });
+  if (!row) throw new NotFoundException(`${entity} with id ${id} not found`);
+}
+
+/** The part of a Prisma model delegate assertHistoryId uses (deleted rows too). */
+export interface AnyRowReader {
+  findFirst(args: {
+    where: { id: string };
+    select: { id: true };
+  }): PromiseLike<{ id: string } | null>;
+}
+
+/**
+ * An id in a report's QUERY that filters the PAST (userId, customerId,
+ * supplierId, productId, categoryId): a report looks back, so a row deleted
+ * later is accepted and its history is shown (Task 4 fix, owner decision).
+ * Only an id that NEVER existed -> 404 NOT_FOUND "<Entity> with id X not
+ * found". (branchId / warehouseId stay active-only: reportBranch() /
+ * assertQueryId.) Nothing to check when the id isn't sent.
+ */
+export async function assertHistoryId(
+  model: AnyRowReader,
+  entity: string,
+  id?: string | null,
+): Promise<void> {
+  if (!id) return;
+  const row = await model.findFirst({ where: { id }, select: { id: true } });
   if (!row) throw new NotFoundException(`${entity} with id ${id} not found`);
 }
 

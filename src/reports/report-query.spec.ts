@@ -4,6 +4,8 @@ import { validateSync } from 'class-validator';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { AuthUser } from '../guards/auth.guard';
 import {
+  assertHistoryId,
+  assertQueryId,
   type BranchReader,
   margin,
   ReportPeriodDto,
@@ -232,5 +234,44 @@ describe('ReportPeriodDto', () => {
       dateFrom: null,
       dateTo: new Date('2026-12-01'),
     });
+  });
+});
+
+describe('query ids (Task 4 fix): assertQueryId (active only) and assertHistoryId (deleted rows too)', () => {
+  // a fake model: "live" is active, "gone" is soft-deleted
+  const rows = [
+    { id: 'live', deletedAt: null },
+    { id: 'gone', deletedAt: new Date('2026-12-02') },
+  ];
+  const model = {
+    findFirst: ({ where }: { where: { id: string; deletedAt?: null } }) =>
+      Promise.resolve(
+        rows.find(
+          (r) =>
+            r.id === where.id &&
+            (!('deletedAt' in where) || r.deletedAt === null),
+        ) ?? null,
+      ),
+  };
+
+  it('assertQueryId (warehouseId): a deleted row -> 404, like a missing one', async () => {
+    await expect(assertQueryId(model, 'Warehouse', 'live')).resolves.toBe(
+      undefined,
+    );
+    await expect(assertQueryId(model, 'Warehouse', 'gone')).rejects.toThrow(
+      'Warehouse with id gone not found',
+    );
+  });
+
+  it('assertHistoryId (userId, customerId ...): a deleted row is accepted (its history); an id that never existed -> 404', async () => {
+    await expect(assertHistoryId(model, 'User', 'gone')).resolves.toBe(
+      undefined,
+    );
+    const e = await errorOf(assertHistoryId(model, 'User', 'never'));
+    expect(e).toBeInstanceOf(NotFoundException);
+    expect(e.message).toBe('User with id never not found');
+    await expect(assertHistoryId(model, 'User', undefined)).resolves.toBe(
+      undefined,
+    );
   });
 });

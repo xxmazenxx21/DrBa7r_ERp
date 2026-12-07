@@ -15,6 +15,7 @@ import { m2 } from '../journal/document-entries';
 import { countedLine, money } from '../journal/balances';
 import { returnRate, toBase } from '../journal/document-entries';
 import {
+  assertHistoryId,
   assertQueryId,
   margin,
   reportBranch,
@@ -421,10 +422,10 @@ export class ReportsService {
   async sales(query: SalesReportQueryDto, user: AuthUser) {
     const period = reportPeriod(query);
     const branchId = await reportBranch(this.prisma, user, query.branchId);
-    await assertQueryId(this.prisma.customer, 'Customer', query.customerId);
-    await assertQueryId(this.prisma.product, 'Product', query.productId);
-    await assertQueryId(this.prisma.categories, 'Category', query.categoryId);
-    await assertQueryId(this.prisma.user, 'User', query.userId);
+    await assertHistoryId(this.prisma.customer, 'Customer', query.customerId);
+    await assertHistoryId(this.prisma.product, 'Product', query.productId);
+    await assertHistoryId(this.prisma.categories, 'Category', query.categoryId);
+    await assertHistoryId(this.prisma.user, 'User', query.userId);
 
     const lines = lineFilter(query.productId, query.categoryId);
     const head = {
@@ -564,9 +565,9 @@ export class ReportsService {
   async purchases(query: PurchasesReportQueryDto, user: AuthUser) {
     const period = reportPeriod(query);
     const branchId = await reportBranch(this.prisma, user, query.branchId);
-    await assertQueryId(this.prisma.supplier, 'Supplier', query.supplierId);
-    await assertQueryId(this.prisma.product, 'Product', query.productId);
-    await assertQueryId(this.prisma.categories, 'Category', query.categoryId);
+    await assertHistoryId(this.prisma.supplier, 'Supplier', query.supplierId);
+    await assertHistoryId(this.prisma.product, 'Product', query.productId);
+    await assertHistoryId(this.prisma.categories, 'Category', query.categoryId);
 
     const lines = lineFilter(query.productId, query.categoryId);
     const head = {
@@ -736,7 +737,7 @@ export class ReportsService {
    */
   async stockValue(query: StockValueQueryDto, user: AuthUser) {
     const where = await this.stockScope(user, query);
-    await assertQueryId(this.prisma.categories, 'Category', query.categoryId);
+    await assertHistoryId(this.prisma.categories, 'Category', query.categoryId);
     const stock = await this.prisma.productInventory.findMany({
       where: {
         ...where,

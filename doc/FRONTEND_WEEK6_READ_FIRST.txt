@@ -4,7 +4,11 @@ FRONTEND - READ THIS FIRST (Week 6 backend changes: reports, dashboard, delivery
 >>> This file is updated with every Week 6 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 6 Task 5 (the stock reports, تقارير المخزن): THREE new
+Last update: Week 6 Task 4 fix (report filters accept a DELETED user,
+customer, supplier, product or category: its history is shown; 404 only for
+an id that never existed). See PART 1 "the shared rules" and PART 3 "Errors".
+
+Before that, Week 6 Task 5 (the stock reports, تقارير المخزن): THREE new
 endpoints, GET /reports/stock-value, GET /reports/reorder and
 GET /reports/expiry (PART 4). No old screen changes (no PART 0 entry).
 
@@ -148,8 +152,14 @@ The shared rules of every report (Task 1, for the screens of Tasks 3 - 7):
             "error": "Forbidden", "code": "FORBIDDEN", "field": "branchId" }
       -> "مسموحلك تشتغل على فرعك بس" (the same message as Week 5)
     A branchId that doesn't exist or is deleted -> 404 NOT_FOUND
-    ("Branch with id X not found") -> "الفرع غير موجود". Any other id in a
-    report's query (warehouseId, customerId ...) that doesn't exist -> 404 too.
+    ("Branch with id X not found") -> "الفرع غير موجود". The same for a
+    warehouseId (a branch / warehouse with data can't be deleted).
+  - The other ids of a report's query look at the PAST (Task 4 fix):
+    userId, customerId, supplierId, productId, categoryId. A DELETED one is
+    accepted and its history is shown (e.g. the sales of a deleted user);
+    only an id that never existed -> 404 NOT_FOUND ("User with id X not
+    found"). So a filter dropdown may also offer deleted users / customers
+    ... if you want the old ones to be searchable.
   - Every amount is a string with 2 decimals, in the base currency, before
     tax unless the key's name has "WithTax".
 
@@ -372,14 +382,15 @@ Errors:
       -> "اختار تجميع حسب"
   - a date not YYYY-MM-DD / dateFrom after dateTo: as in PART 1.
   - another branch for a scoped user: 403 field branchId (PART 1).
-  - an id that doesn't exist or is deleted (branchId, customerId, supplierId,
-    productId, categoryId, userId):
+  - a branchId that doesn't exist or is deleted, or a customerId /
+    supplierId / productId / categoryId / userId that NEVER existed:
       404 { "statusCode": 404, "message": "Customer with id nope not found",
             "error": "Not Found", "code": "NOT_FOUND", "field": null }
       (Branch / Customer / Supplier / Product / Category / User with id X not found)
       -> "العنصر المختار غير موجود"
-    Note: a DELETED user / product / customer still has its old rows when you
-    group (e.g. karim above), but filtering on its id answers 404.
+    A DELETED user / customer / supplier / product / category is accepted
+    (Task 4 fix): e.g. ?groupBy=user&userId=<karim, deleted in W5-22a> ->
+    200, one row karim 342.00 (cost 256.36, profit 85.64).
 
 
 =====================================================================
@@ -497,8 +508,9 @@ Errors of the 3 reports:
       403 { "statusCode": 403, "message": "You can only work on your own branch",
             "error": "Forbidden", "code": "FORBIDDEN", "field": "warehouseId" }
       -> "مسموحلك تشتغل على مخازن فرعك بس"
-  - an id that doesn't exist or is deleted: 404 NOT_FOUND
-      "Warehouse with id X not found" / "Branch ..." / "Category ..."
+  - a warehouseId / branchId that doesn't exist or is deleted, or a
+    categoryId that never existed (a deleted category is accepted): 404
+      NOT_FOUND "Warehouse with id X not found" / "Branch ..." / "Category ..."
       -> "العنصر المختار غير موجود"
   - days out of 1 - 365 or not a whole number:
       400 { "statusCode": 400, "message": [ "days must not be less than 1" ],

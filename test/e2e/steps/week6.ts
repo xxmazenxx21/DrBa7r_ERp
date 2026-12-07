@@ -306,6 +306,21 @@ export function week6(): void {
     expect(cents(tb['2102'][1])).toBe(cents(t.taxValue));
   });
 
+  it('W6-6b Sales of karim (a user deleted in W5-22a: a report filter accepts a deleted id, Task 4 fix) -> 200, one row karim 342.00 / cost 256.36 / profit 85.64', async () => {
+    const res = await api().get(
+      `/reports/sales?groupBy=user&userId=${ctx.w5karimUser}`,
+      ctx.w6token,
+    );
+    expectStatus(res, 200);
+    const d = res.body.data;
+    expect(d.filters.userId).toBe(ctx.w5karimUser);
+    const rows = list(d.rows);
+    expect(
+      rows.map((r) => [r.key, r.name, r.netSales, r.totalCost, r.grossProfit]),
+    ).toEqual([[ctx.w5karimUser, 'karim', '342.00', '256.36', '85.64']]);
+    expect([d.totals.invoicesCount, d.totals.netSales]).toEqual([1, '342.00']);
+  });
+
   it('W6-7 Sales by month -> 200; 2026-11: 2 invoices / 1 return, 1539.00 - 171.00 = 1368.00, tax 191.52, 1559.52, cost 1025.46, profit 342.54, 25.04 · 2026-12: 1 / 0, 342.00, 47.88, 389.88, 256.36, 85.64, 25.04', async () => {
     const res = await api().get('/reports/sales?groupBy=month', ctx.w6token);
     expectStatus(res, 200);

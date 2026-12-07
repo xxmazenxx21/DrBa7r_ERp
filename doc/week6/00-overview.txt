@@ -227,11 +227,15 @@ Changes made while the tasks were written (they override "Simple Week 6"):
     to be Next.js with a server, Task 9 stops and asks.
 
 Owner decision during Task 1 (for every Week 6 report and the Dashboard): an
-id in the QUERY (branchId, warehouseId, customerId, supplierId, productId,
-categoryId, userId) that doesn't exist or is deleted -> 404 NOT_FOUND, the
-same way GET /accounts/:id/ledger?branchId does it ("Branch with id X not
-found"). Wherever Week_6_Tasks.pdf says "400 DOES_NOT_EXIST" for a query id,
-read 404 NOT_FOUND.
+id in the QUERY answers 404 NOT_FOUND, never 400 DOES_NOT_EXIST, the same way
+GET /accounts/:id/ledger?branchId does it ("Branch with id X not found").
+Wherever Week_6_Tasks.pdf says "400 DOES_NOT_EXIST" for a query id, read 404.
+Refined by the owner after Task 5 ("Task 4 fix"): reports look at the past,
+so the filters userId, customerId, supplierId, productId and categoryId
+ACCEPT a soft-deleted id (its history is shown) and answer 404 only for an id
+that never existed (assertHistoryId); branchId and warehouseId stay active
+only (reportBranch / assertQueryId: a branch / warehouse with data can't be
+deleted).
 
 
 The 7 rules of Week 6 (on top of the 7 rules of Week 5)
