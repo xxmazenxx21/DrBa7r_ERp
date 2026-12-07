@@ -10,6 +10,7 @@ import {
   StockValueQueryDto,
 } from './dto/stock-report-query.dto';
 import {
+  AgingReportQueryDto,
   BalanceSheetQueryDto,
   IncomeStatementQueryDto,
   VatReportQueryDto,
@@ -100,5 +101,12 @@ export class ReportsController {
   @Permissions(P.REPORTS_ACCOUNTS)
   vat(@Query() query: VatReportQueryDto) {
     return this.accountingReports.vat(query);
+  }
+
+  // أعمار الديون (Task 7; reports.accounts, NOT branch-scoped)
+  @Get('aging')
+  @Permissions(P.REPORTS_ACCOUNTS)
+  aging(@Query() query: AgingReportQueryDto) {
+    return this.accountingReports.aging(query);
   }
 }

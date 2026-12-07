@@ -74,16 +74,18 @@ export function countedLine(
 
 /**
  * The balances of many customers with ONE groupBy (for GET /customer).
- * A customer with no line -> 0.
+ * A customer with no line -> 0. `filter` (optional, since Week 6 Task 7:
+ * the aging report's asOf) limits the entry dates; the old calls pass none.
  */
 export async function customerBalances(
   db: Db,
   ids: string[],
+  filter: EntryFilter = {},
 ): Promise<Map<string, Decimal>> {
   const rows = await db.journalLine.groupBy({
     by: ['customerId'],
     where: {
-      ...countedLine(),
+      ...countedLine(filter),
       customerId: { in: ids },
       account: { systemKey: SystemAccount.CUSTOMERS },
     },
@@ -103,15 +105,16 @@ export async function customerBalance(db: Db, id: string): Promise<Decimal> {
   return (await customerBalances(db, [id])).get(id)!;
 }
 
-/** The balances of many suppliers with ONE groupBy (for GET /supplier). */
+/** The balances of many suppliers with ONE groupBy (for GET /supplier; `filter` as customerBalances). */
 export async function supplierBalances(
   db: Db,
   ids: string[],
+  filter: EntryFilter = {},
 ): Promise<Map<string, Decimal>> {
   const rows = await db.journalLine.groupBy({
     by: ['supplierId'],
     where: {
-      ...countedLine(),
+      ...countedLine(filter),
       supplierId: { in: ids },
       account: { systemKey: SystemAccount.SUPPLIERS },
     },

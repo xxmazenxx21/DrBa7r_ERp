@@ -29,7 +29,7 @@ Base URL
 http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
 
 
-Where we are: Tasks 1 - 6 done
+Where we are: Tasks 1 - 7 done
 ------------------------------
 Task 1 (setup) added the permissions and the shared report rules. No new
 endpoint, and every old answer is the same except the permission lists:
@@ -163,6 +163,25 @@ since this task; the old calls are unchanged):
   - Checked in the e2e: W6-12 netProfit 146.14 = W5-23, W6-13 every account =
     the trial balance.
   - Answers and keys: FRONTEND PART 5.
+
+Task 7 (aging and the Dashboard) adds 2 endpoints:
+  - GET /reports/aging?type&asOf&customerId&supplierId (reports.accounts,
+    NOT branch-scoped; AccountingReportsService.aging): the lines of 1103 /
+    2101 with their party, entry POSTED and not a reversal, up to asOf; net
+    per entry per party; ageParty() (src/reports/aging-allocation.ts, pure,
+    unit tests aging-allocation.spec.ts): a debt dated by its invoice's
+    dueDate else the entry date, a return first settles its own invoice,
+    the rest FIFO (date, reference), buckets 0-30 / 31-60 / 61-90 / 90+,
+    advance. Every row's balance is checked against customerBalances /
+    supplierBalances up to asOf (they take an optional date filter since
+    this task); a difference -> 500 (a bug).
+  - GET /dashboard?date&branchId (dashboard.view, branch through
+    reportBranch(); new module src/dashboard): today / month / topProducts
+    / salesChart (30 points) from ReportsService.salesTrade() (the SAME code
+    as the sales report), profit only with cost.view, money only with
+    reports.daily (accountTotals up to date, the line's branch), lowStock
+    only with stock.view (ReportsService.reorderRows(), the reorder report).
+  - Answers and keys: FRONTEND PART 6.
 
 
 The Week 6 story

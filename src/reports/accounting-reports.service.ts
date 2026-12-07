@@ -1,7 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../../generated/prisma/client.js';
-import { AccountType, DocumentStatus } from '../../generated/prisma/enums.js';
+import {
+  AccountType,
+  DocumentStatus,
+  JournalSource,
+} from '../../generated/prisma/enums.js';
 import { ok } from '../utils/response/response';
 import { cairoDate } from '../utils/document/document-lines';
 import {
@@ -10,14 +14,19 @@ import {
 } from '../utils/accounting/system-accounts';
 import {
   accountTotals,
+  countedLine,
+  customerBalances,
   money,
   natureOf,
   signed,
+  supplierBalances,
   type Totals,
 } from '../journal/balances';
 import { returnRate, toBase } from '../journal/document-entries';
-import { assertQueryId, reportPeriod } from './report-query';
+import { assertHistoryId, assertQueryId, reportPeriod } from './report-query';
+import { ageParty, type AgingItem, type AgingResult } from './aging-allocation';
 import {
+  AgingReportQueryDto,
   BalanceSheetQueryDto,
   IncomeStatementQueryDto,
   VatReportQueryDto,
@@ -95,7 +104,7 @@ function profitOf(chart: ChartAccount[], totals: Map<string, Totals>) {
 
 /**
  * The accounting reports of Week 6 (التقارير المحاسبية): Task 6 income
- * statement, balance sheet, VAT. NOT branch-scoped (like the trial balance:
+ * statement, balance sheet, VAT; Task 7 aging. NOT branch-scoped (like the trial balance:
  * reports.accounts). Every journal number comes from accountTotals() /
  * countedLine() of src/journal/balances.ts (rule 3: no other balance
  * definition). Reads only.
@@ -380,6 +389,208 @@ export class AccountingReportsService {
       })),
       matchesLedger:
         salesTax.equals(outputTax) && purchasesTax.equals(inputTax),
+    });
+  }
+
+  // ------------------------------------------------------------ aging (Task 7)
+
+  /**
+   * GET /reports/aging?type&asOf&customerId&supplierId (أعمار الديون,
+   * decision 12). NOT branch-scoped. 3 queries in all, none per party:
+   *   1. the lines of the control account (CUSTOMERS 1103 / SUPPLIERS 2101)
+   *      with their party, entry POSTED and isReversal false (a cancelled
+   *      entry and its reversal are both left out: they cancel each other),
+   *      entryDate <= asOf (= the counted lines of balances.ts up to asOf,
+   *      minus those pairs);
+   *   2. the invoices / returns of those entries (dueDate; the invoice of a
+   *      return) and the parties' code / name;
+   *   3. the parties' balances up to asOf (customerBalances /
+   *      supplierBalances, ONE groupBy): every row's balance must equal it,
+   *      else 500 (a bug, never a wrong report).
+   * Net per entry per party (customer debit - credit, supplier credit -
+   * debit; 0 dropped, e.g. a CASH invoice), reference = sourceCode, then
+   * ageParty() (aging-allocation.ts, pure). A party with balance 0 and no
+   * advance is not listed. Rows: largest balance first, then code.
+   */
+  async aging(query: AgingReportQueryDto) {
+    const asOf = query.asOf ?? ymdOf(cairoDate());
+    const customers = query.type === 'customers';
+    await assertHistoryId(this.prisma.customer, 'Customer', query.customerId);
+    await assertHistoryId(this.prisma.supplier, 'Supplier', query.supplierId);
+
+    const lines = await this.prisma.journalLine.findMany({
+      where: {
+        AND: [
+          countedLine({ dateTo: asOf }),
+          {
+            journalEntry: {
+              status: DocumentStatus.POSTED,
+              isReversal: false,
+            },
+          },
+        ],
+        account: {
+          systemKey: customers
+            ? SystemAccount.CUSTOMERS
+            : SystemAccount.SUPPLIERS,
+        },
+        ...(customers
+          ? { customerId: query.customerId ?? { not: null } }
+          : { supplierId: query.supplierId ?? { not: null } }),
+        ...(customers && query.supplierId && { supplierId: query.supplierId }),
+        ...(!customers && query.customerId && { customerId: query.customerId }),
+      },
+      select: {
+        debit: true,
+        credit: true,
+        customerId: true,
+        supplierId: true,
+        journalEntry: {
+          select: {
+            id: true,
+            code: true,
+            entryDate: true,
+            sourceType: true,
+            sourceId: true,
+            sourceCode: true,
+          },
+        },
+      },
+    });
+
+    // the net of every entry per party
+    type Net = {
+      partyId: string;
+      entry: (typeof lines)[number]['journalEntry'];
+      amount: Decimal;
+    };
+    const nets = new Map<string, Net>();
+    for (const l of lines) {
+      const partyId = (customers ? l.customerId : l.supplierId)!;
+      const key = `${partyId}:${l.journalEntry.id}`;
+      const amount = customers
+        ? l.debit.minus(l.credit)
+        : l.credit.minus(l.debit);
+      const net = nets.get(key);
+      if (net) net.amount = net.amount.plus(amount);
+      else nets.set(key, { partyId, entry: l.journalEntry, amount });
+    }
+    const kept = [...nets.values()].filter((n) => !n.amount.isZero());
+    const partyIds = [...new Set(kept.map((n) => n.partyId))];
+    const idsOf = (type: JournalSource) => [
+      ...new Set(
+        kept
+          .filter((n) => n.entry.sourceType === type && n.entry.sourceId)
+          .map((n) => n.entry.sourceId!),
+      ),
+    ];
+
+    // the debts' dueDate, the returns' invoice, the parties, their balances
+    const select = { id: true, code: true, name: true } as const;
+    const [invoices, returns, parties, balances] = customers
+      ? await Promise.all([
+          this.prisma.salesInvoice.findMany({
+            where: { id: { in: idsOf(JournalSource.SI) } },
+            select: { id: true, dueDate: true },
+          }),
+          this.prisma.salesReturn
+            .findMany({
+              where: { id: { in: idsOf(JournalSource.SR) } },
+              select: { id: true, salesInvoiceId: true },
+            })
+            .then((r) =>
+              r.map((x) => ({ id: x.id, invoiceId: x.salesInvoiceId })),
+            ),
+          this.prisma.customer.findMany({
+            where: { id: { in: partyIds } },
+            select,
+          }),
+          customerBalances(this.prisma, partyIds, { dateTo: asOf }),
+        ])
+      : await Promise.all([
+          this.prisma.purchaseInvoice.findMany({
+            where: { id: { in: idsOf(JournalSource.PI) } },
+            select: { id: true, dueDate: true },
+          }),
+          this.prisma.purchaseReturn
+            .findMany({
+              where: { id: { in: idsOf(JournalSource.PR) } },
+              select: { id: true, purchaseInvoiceId: true },
+            })
+            .then((r) =>
+              r.map((x) => ({ id: x.id, invoiceId: x.purchaseInvoiceId })),
+            ),
+          this.prisma.supplier.findMany({
+            where: { id: { in: partyIds } },
+            select,
+          }),
+          supplierBalances(this.prisma, partyIds, { dateTo: asOf }),
+        ]);
+    const dueDate = new Map(invoices.map((i) => [i.id, i.dueDate]));
+    const invoiceOfReturn = new Map(returns.map((r) => [r.id, r.invoiceId]));
+    const invoiceType = customers ? JournalSource.SI : JournalSource.PI;
+    const returnType = customers ? JournalSource.SR : JournalSource.PR;
+
+    const itemsOf = new Map<string, AgingItem[]>();
+    for (const n of kept) {
+      const e = n.entry;
+      const invoiceId = e.sourceType === invoiceType ? e.sourceId : null;
+      const returnId = e.sourceType === returnType ? e.sourceId : null;
+      const item: AgingItem = {
+        ref: e.sourceCode ?? e.code,
+        // a debt is dated by its invoice's dueDate when it has one
+        date: (invoiceId && dueDate.get(invoiceId)) || e.entryDate,
+        amount: n.amount,
+        invoiceId,
+        settles: returnId ? (invoiceOfReturn.get(returnId) ?? null) : null,
+      };
+      const list = itemsOf.get(n.partyId);
+      if (list) list.push(item);
+      else itemsOf.set(n.partyId, [item]);
+    }
+
+    const asOfDate = new Date(`${asOf}T00:00:00.000Z`);
+    const rows: (AgingResult & { party: (typeof parties)[number] })[] = [];
+    for (const party of parties) {
+      const r = ageParty(itemsOf.get(party.id) ?? [], asOfDate);
+      const ledger = balances.get(party.id) ?? ZERO;
+      if (!r.balance.equals(ledger)) {
+        throw new InternalServerErrorException(
+          `Aging of ${party.code} is ${money(r.balance)} but its balance is ${money(ledger)}`,
+        );
+      }
+      if (r.balance.isZero() && r.advance.isZero()) continue;
+      rows.push({ ...r, party });
+    }
+    rows.sort(
+      (a, b) =>
+        b.balance.comparedTo(a.balance) ||
+        a.party.code.localeCompare(b.party.code),
+    );
+
+    const KEYS = [
+      'balance',
+      'd0_30',
+      'd31_60',
+      'd61_90',
+      'over90',
+      'advance',
+    ] as const;
+    const totals = Object.fromEntries(
+      KEYS.map((k) => [k, money(rows.reduce((s, r) => s.plus(r[k]), ZERO))]),
+    );
+    return ok('Aging report returned successfully', {
+      type: query.type,
+      asOf,
+      rows: rows.map((r) => ({
+        partyId: r.party.id,
+        code: r.party.code,
+        name: r.party.name,
+        ...Object.fromEntries(KEYS.map((k) => [k, money(r[k])])),
+        oldestDocument: r.oldestDocument,
+        oldestDays: r.oldestDays,
+      })),
+      totals,
     });
   }
 }

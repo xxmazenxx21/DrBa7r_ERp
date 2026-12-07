@@ -110,7 +110,8 @@ export interface TradeRow extends TradeSums {
   name: string | null;
 }
 
-const emptySums = (): TradeSums => ({
+/** Sums with nothing in them (also the Dashboard's empty day). */
+export const emptySums = (): TradeSums => ({
   invoices: new Set(),
   returns: new Set(),
   quantity: ZERO,

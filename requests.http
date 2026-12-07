@@ -1462,8 +1462,8 @@ Authorization: Bearer {{w5token}}
 # Nasr City only, no cost.view, no reports.*, has dashboard.view) and
 # @w6mona (mona, محاسب: reports.accounts, from W6-11).
 # The steps come task by task (Task 3: W6-0 ... W6-5, Task 4: W6-6 ... W6-8,
-# Task 5: W6-9, W6-9b, W6-10, Task 6: W6-11 ... W6-14); the expected result
-# is in the comment above
+# Task 5: W6-9, W6-9b, W6-10, Task 6: W6-11 ... W6-14, Task 7: W6-15 ...
+# W6-18); the expected result is in the comment above
 # each request. The same steps are checked by npm run test:e2e
 # (test/e2e/steps/week6.ts).
 
@@ -1606,6 +1606,33 @@ Authorization: Bearer {{w6mona}}
 # @name w6vat
 GET {{baseUrl}}/reports/vat?dateFrom=2026-11-01&dateTo=2026-11-30
 Authorization: Bearer {{w6mona}}
+
+### W6-15 Aging of the customers (أعمار الديون) asOf 2026-12-28 -> 200; one row صيدلية الشفاء: balance 859.52 · d0_30 779.76 (SI-2026-000003, 28 days) · d31_60 79.76 (SI-2026-000001: 974.70 - 400 paid = 574.70, its return 194.94 -> 379.76, the voucher 300 on the oldest -> 79.76, 31 days) · d61_90 0.00 · over90 0.00 · advance 0.00 · oldestDocument SI-2026-000001 · oldestDays 31; SI-2026-000004 nets 0 (cash). The balance = her statement's closingBalance (W4-19: 859.52)
+# @name w6aging
+GET {{baseUrl}}/reports/aging?type=customers&asOf=2026-12-28
+Authorization: Bearer {{w6mona}}
+
+### W6-15b Aging of the suppliers asOf 2026-12-28 -> 200, rows [] (النيل 0.00), totals all 0.00
+GET {{baseUrl}}/reports/aging?type=suppliers&asOf=2026-12-28
+Authorization: Bearer {{w6mona}}
+
+### W6-16 Dashboard of the admin, date 2026-12-01 -> 200; branch null; today 1 · netSales 342.00 · totalWithTax 389.88 · returnsAmount 0.00; month 2026-12-01 -> 2026-12-01 342.00; topProducts [فرشة 24 342.00]; salesChart 30 points from 2026-11-02 (27/11 684.00, 30/11 684.00, 1/12 342.00, the rest 0.00; sum 1710.00); profit today 85.64 · month 85.64; money 1101 9300.88, cashTotal 9300.88, receivables 859.52, payables 0.00; lowStock count 2
+# @name w6dashboard
+GET {{baseUrl}}/dashboard?date=2026-12-01
+Authorization: Bearer {{w6token}}
+
+### W6-17 Dashboard of sara, date 2026-12-01 -> 200; branch فرع مدينة نصر; today 0 · 0.00 · 0.00 · 0.00; month 0.00; topProducts []; salesChart 30 points all 0.00; NO profit and NO money keys (no cost.view, no reports.daily); lowStock count 1 (فرشة Nasr City 24 / 80 / 56)
+# @name w6saraDashboard
+GET {{baseUrl}}/dashboard?date=2026-12-01
+Authorization: Bearer {{w6sara}}
+
+### W6-18 sara asks for the Maadi dashboard -> 403 FORBIDDEN "You can only work on your own branch", field branchId
+GET {{baseUrl}}/dashboard?branchId={{w2branch.response.body.$.data.id}}
+Authorization: Bearer {{w6sara}}
+
+### W6-18b sara asks for the sales by user -> 403 FORBIDDEN "You do not have permission to do this" (no reports.sales)
+GET {{baseUrl}}/reports/sales?groupBy=user
+Authorization: Bearer {{w6sara}}
 
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after the four big tests; same data)
@@ -4764,3 +4791,23 @@ Authorization: Bearer {{ex6token}}
 ### sara (بياع: no reports.accounts) -> 403 FORBIDDEN "You do not have permission to do this"
 GET {{baseUrl}}/reports/balance-sheet
 Authorization: Bearer {{w6sara}}
+
+### ---------------------------------------------------------------------
+### 5) Aging and Dashboard (Task 7)
+### ---------------------------------------------------------------------
+
+### Aging with type=foo -> 400 VALIDATION_FAILED, field type ("type must be one of the following values: customers, suppliers")
+GET {{baseUrl}}/reports/aging?type=foo
+Authorization: Bearer {{ex6token}}
+
+### Aging of صيدلية الشفاء only, asOf today (2026-12-07 in the e2e) -> 200; balance 859.52, all of it in d0_30 (SI-2026-000003 7 days, SI-2026-000001 10 days), oldestDocument SI-2026-000001
+GET {{baseUrl}}/reports/aging?type=customers&customerId={{w3customer.response.body.$.data.id}}
+Authorization: Bearer {{ex6token}}
+
+### Dashboard without a date = today -> 200; date = today; (on 2026-12-07: today 0 invoices, month 2026-12-01 -> 2026-12-07 342.00, profit month 85.64, cashTotal 9300.88, receivables 859.52, lowStock 2)
+GET {{baseUrl}}/dashboard
+Authorization: Bearer {{ex6token}}
+
+### mona's dashboard (محاسب: cost.view, reports.daily and stock.view) -> 200 with profit, money and lowStock, every branch (branches.all)
+GET {{baseUrl}}/dashboard?date=2026-12-01
+Authorization: Bearer {{w6mona}}

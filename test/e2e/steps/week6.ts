@@ -8,7 +8,7 @@
  * The steps are added task by task (Task 3: W6-0 ... W6-5, Task 4: W6-6 ...
  * W6-8, Task 5: W6-9, W6-9b, W6-10).
  */
-import { expectStatus, id, Json, list, text } from '../app';
+import { expectError, expectStatus, id, Json, list, text } from '../app';
 import { api, ctx } from '../context';
 import { stripCost } from '../../../src/utils/permissions/cost-fields.interceptor';
 
@@ -639,5 +639,171 @@ export function week6(): void {
       '1350.00',
       true,
     ]);
+  });
+
+  it('W6-15 Aging of the customers asOf 2026-12-28 -> 200; one row صيدلية الشفاء: balance 859.52 = d0_30 779.76 (SI-2026-000003, 28 days) + d31_60 79.76 (what is left of SI-2026-000001 after its return and the voucher, 31 days) · d61_90 0.00 · over90 0.00 · advance 0.00 · oldest SI-2026-000001 31 days; = her statement closingBalance 859.52; suppliers -> rows [] (النيل 0)', async () => {
+    const res = await api().get(
+      '/reports/aging?type=customers&asOf=2026-12-28',
+      ctx.w6mona,
+    );
+    expectStatus(res, 200);
+    expect(res.body.message).toBe('Aging report returned successfully');
+    const d = res.body.data;
+    expect([d.type, d.asOf]).toEqual(['customers', '2026-12-28']);
+    const rows = list(d.rows);
+    expect(rows).toHaveLength(1);
+    const buckets = {
+      balance: '859.52',
+      d0_30: '779.76',
+      d31_60: '79.76',
+      d61_90: '0.00',
+      over90: '0.00',
+      advance: '0.00',
+    };
+    expect(rows[0]).toEqual({
+      partyId: ctx.w3customer,
+      code: rows[0].code,
+      name: 'صيدلية الشفاء',
+      ...buckets,
+      oldestDocument: 'SI-2026-000001',
+      oldestDays: 31,
+    });
+    expect(d.totals).toEqual(buckets);
+
+    // the aging balance = her statement's closingBalance
+    const statement = await api().get(
+      `/customer/${ctx.w3customer}/statement`,
+      ctx.w6mona,
+    );
+    expectStatus(statement, 200);
+    expect(statement.body.data.closingBalance).toBe('859.52');
+    expect(rows[0].balance).toBe(statement.body.data.closingBalance);
+
+    const suppliers = await api().get(
+      '/reports/aging?type=suppliers&asOf=2026-12-28',
+      ctx.w6mona,
+    );
+    expectStatus(suppliers, 200);
+    expect(suppliers.body.data.type).toBe('suppliers');
+    expect(suppliers.body.data.rows).toEqual([]);
+    expect(suppliers.body.data.totals.balance).toBe('0.00');
+  });
+
+  it('W6-16 Dashboard of the admin, date 2026-12-01 -> 200; today 1 · 342.00 · 389.88 · returns 0.00; month 2026-12-01 -> 2026-12-01 342.00; topProducts الفرشة 24 342.00; salesChart 30 points from 2026-11-02 (27/11 684.00, 30/11 684.00, 1/12 342.00, the rest 0.00; sum 1710.00); profit today 85.64 · month 85.64; money 1101 9300.88, cashTotal 9300.88, receivables 859.52, payables 0.00; lowStock count 2', async () => {
+    const res = await api().get('/dashboard?date=2026-12-01', ctx.w6token);
+    expectStatus(res, 200);
+    expect(res.body.message).toBe('Dashboard returned successfully');
+    const d = res.body.data;
+    expect([d.date, d.branch]).toEqual(['2026-12-01', null]);
+    expect(d.today).toEqual({
+      invoicesCount: 1,
+      netSales: '342.00',
+      totalWithTax: '389.88',
+      returnsAmount: '0.00',
+    });
+    expect(d.month).toEqual({
+      from: '2026-12-01',
+      to: '2026-12-01',
+      netSales: '342.00',
+    });
+    expect(d.topProducts).toEqual([
+      {
+        productId: ctx.w2brush,
+        name: 'فرشة',
+        quantity: '24',
+        netSales: '342.00',
+      },
+    ]);
+    const chart = list(d.salesChart);
+    expect(chart).toHaveLength(30);
+    expect([chart[0].date, chart[29].date]).toEqual([
+      '2026-11-02',
+      '2026-12-01',
+    ]);
+    expect(
+      chart
+        .filter((p) => p.netSales !== '0.00')
+        .map((p) => [p.date, p.netSales]),
+    ).toEqual([
+      ['2026-11-27', '684.00'],
+      ['2026-11-30', '684.00'],
+      ['2026-12-01', '342.00'],
+    ]);
+    expect(chart.reduce((sum, p) => sum + cents(p.netSales), 0)).toBe(171000);
+    expect(d.profit).toEqual({
+      today: { grossProfit: '85.64' },
+      month: { grossProfit: '85.64' },
+    });
+    expect(d.money).toEqual({
+      cash: [
+        {
+          accountId: 'acc-1101',
+          code: '1101',
+          name: 'الخزنة الرئيسية',
+          balance: '9300.88',
+        },
+      ],
+      cashTotal: '9300.88',
+      receivables: '859.52',
+      payables: '0.00',
+    });
+    expect(d.lowStock.count).toBe(2);
+    expect(
+      list(d.lowStock.items).map((i) => [
+        i.productName,
+        i.warehouseName,
+        i.quantity,
+        i.reorderLimit,
+        i.shortage,
+      ]),
+    ).toEqual([
+      ['فرشة', 'مخزن مدينة نصر', '24', '80', '56'],
+      ['فرشة', 'مخزن المعادي', '73', '80', '7'],
+    ]);
+  });
+
+  it('W6-17 Dashboard of sara (Nasr City), date 2026-12-01 -> 200; branch Nasr City; today 0 · 0.00 · 0.00 · 0.00; month 0.00; topProducts []; salesChart 30 points all 0.00; NO profit (no cost.view) and NO money (no reports.daily) keys; lowStock count 1 (فرشة Nasr City 24)', async () => {
+    const res = await api().get('/dashboard?date=2026-12-01', ctx.w6sara);
+    expectStatus(res, 200);
+    const d = res.body.data;
+    expect(d.branch.id).toBe(ctx.w3nasrBranch);
+    expect(d.today).toEqual({
+      invoicesCount: 0,
+      netSales: '0.00',
+      totalWithTax: '0.00',
+      returnsAmount: '0.00',
+    });
+    expect(d.month).toEqual({
+      from: '2026-12-01',
+      to: '2026-12-01',
+      netSales: '0.00',
+    });
+    expect(d.topProducts).toEqual([]);
+    const chart = list(d.salesChart);
+    expect(chart).toHaveLength(30);
+    expect(chart.every((p) => p.netSales === '0.00')).toBe(true);
+    expect(d).not.toHaveProperty('profit');
+    expect(d).not.toHaveProperty('money');
+    expect(d.lowStock.count).toBe(1);
+    expect(
+      list(d.lowStock.items).map((i) => [
+        i.productName,
+        i.warehouseName,
+        i.quantity,
+        i.shortage,
+      ]),
+    ).toEqual([['فرشة', 'مخزن مدينة نصر', '24', '56']]);
+  });
+
+  it('W6-18 sara: GET /dashboard?branchId=<Maadi> -> 403 FORBIDDEN field branchId; GET /reports/sales?groupBy=user -> 403 FORBIDDEN (no reports.sales)', async () => {
+    const other = await api().get(
+      `/dashboard?branchId=${ctx.w2branch}`,
+      ctx.w6sara,
+    );
+    expectError(other, 403, 'FORBIDDEN', 'branchId');
+    expect(other.body.message).toBe('You can only work on your own branch');
+    const sales = await api().get('/reports/sales?groupBy=user', ctx.w6sara);
+    expectError(sales, 403, 'FORBIDDEN', null);
+    expect(sales.body.message).toBe('You do not have permission to do this');
   });
 }

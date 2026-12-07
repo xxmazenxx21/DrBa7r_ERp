@@ -29,6 +29,7 @@ import {
   type TradeDoc,
   type TradeGroupBy,
   type TradeLine,
+  type TradeRow,
   type TradeSums,
 } from './trade-grouping';
 import { allocateExpiry, daysBetween } from './expiry-allocation';
@@ -169,6 +170,16 @@ function lineFilter(productId?: string, categoryId?: string) {
 }
 
 /** The order of the daily report's document list (then by code). */
+/** The checked filters of the sales computation (salesTrade). */
+export interface SalesFilter {
+  period: ReportPeriod;
+  branchId: string | null; // from reportBranch(): null = every branch
+  customerId?: string;
+  productId?: string;
+  categoryId?: string;
+  userId?: string;
+}
+
 const DOC_TYPES = ['SI', 'SR', 'PI', 'PR', 'RV', 'PV'] as const;
 type DocType = (typeof DOC_TYPES)[number];
 
@@ -427,6 +438,43 @@ export class ReportsService {
     await assertHistoryId(this.prisma.categories, 'Category', query.categoryId);
     await assertHistoryId(this.prisma.user, 'User', query.userId);
 
+    const { rows, totals } = await this.salesTrade(
+      { ...query, period, branchId },
+      query.groupBy,
+    );
+    const withQuantity = hasQuantity(query.groupBy);
+    return ok('Sales report returned successfully', {
+      filters: {
+        groupBy: query.groupBy,
+        dateFrom: query.dateFrom ?? null,
+        dateTo: query.dateTo ?? null,
+        branchId,
+        customerId: query.customerId ?? null,
+        productId: query.productId ?? null,
+        categoryId: query.categoryId ?? null,
+        userId: query.userId ?? null,
+      },
+      rows: rows.map((r) => ({
+        key: r.key,
+        code: r.code,
+        name: r.name,
+        ...salesSums(r, withQuantity),
+      })),
+      totals: salesSums(totals, false),
+    });
+  }
+
+  /**
+   * The computation of the sales report, ALREADY CHECKED (period, branch
+   * from reportBranch(), ids): the rows and totals of groupTrade(). Shared
+   * with the Dashboard (Task 7), so the sales rules live in one place.
+   */
+  async salesTrade(
+    filter: SalesFilter,
+    groupBy: TradeGroupBy,
+  ): Promise<{ rows: TradeRow[]; totals: TradeSums }> {
+    const { period, branchId } = filter;
+    const query = filter;
     const lines = lineFilter(query.productId, query.categoryId);
     const head = {
       status: DocumentStatus.POSTED,
@@ -532,27 +580,7 @@ export class ReportsService {
       ),
     ];
 
-    const { rows, totals } = groupTrade(docs, query.groupBy, lines.keep);
-    const withQuantity = hasQuantity(query.groupBy);
-    return ok('Sales report returned successfully', {
-      filters: {
-        groupBy: query.groupBy,
-        dateFrom: query.dateFrom ?? null,
-        dateTo: query.dateTo ?? null,
-        branchId,
-        customerId: query.customerId ?? null,
-        productId: query.productId ?? null,
-        categoryId: query.categoryId ?? null,
-        userId: query.userId ?? null,
-      },
-      rows: rows.map((r) => ({
-        key: r.key,
-        code: r.code,
-        name: r.name,
-        ...salesSums(r, withQuantity),
-      })),
-      totals: salesSums(totals, false),
-    });
+    return groupTrade(docs, groupBy, lines.keep);
   }
 
   /**
@@ -814,7 +842,19 @@ export class ReportsService {
    * here on the loaded rows).
    */
   async reorder(query: ReorderReportQueryDto, user: AuthUser) {
-    const where = await this.stockScope(user, query);
+    const rows = await this.reorderRows(await this.stockScope(user, query));
+    return ok('Reorder report returned successfully', {
+      rows,
+      count: rows.length,
+    });
+  }
+
+  /**
+   * The rows of the reorder report for a scope ALREADY CHECKED (stockScope()
+   * or { deletedAt: null, inventory: { branchId } }). Shared with the
+   * Dashboard's lowStock (Task 7).
+   */
+  async reorderRows(where: Prisma.ProductInventoryWhereInput) {
     const stock = await this.prisma.productInventory.findMany({
       where: {
         ...where,
@@ -851,15 +891,12 @@ export class ReportsService {
       }))
       // largest shortage first; the same shortage keeps the warehouse / code order
       .sort((a, b) => b.shortage.comparedTo(a.shortage));
-    return ok('Reorder report returned successfully', {
-      rows: rows.map((r) => ({
-        ...r,
-        quantity: r.quantity.toString(),
-        reorderLimit: r.reorderLimit.toString(),
-        shortage: r.shortage.toString(),
-      })),
-      count: rows.length,
-    });
+    return rows.map((r) => ({
+      ...r,
+      quantity: r.quantity.toString(),
+      reorderLimit: r.reorderLimit.toString(),
+      shortage: r.shortage.toString(),
+    }));
   }
 
   /**
@@ -1066,8 +1103,9 @@ function docView(
 const hasQuantity = (groupBy: TradeGroupBy) =>
   groupBy === 'product' || groupBy === 'category';
 
-/** The sales keys of a row / the totals (the last 3 are cost keys). */
-function salesSums(s: TradeSums, withQuantity: boolean) {
+/** The sales keys of a row / the totals (the last 3 are cost keys). Shared
+ * with the Dashboard. */
+export function salesSums(s: TradeSums, withQuantity: boolean) {
   const netSales = netOf(s);
   const tax = s.invoicesTax.minus(s.returnsTax);
   const totalCost = s.invoicesCost.minus(s.returnsCost);

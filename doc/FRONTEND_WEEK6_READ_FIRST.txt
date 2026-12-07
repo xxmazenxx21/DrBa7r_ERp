@@ -4,7 +4,11 @@ FRONTEND - READ THIS FIRST (Week 6 backend changes: reports, dashboard, delivery
 >>> This file is updated with every Week 6 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 6 Task 6 (the financial statements and VAT, القوائم
+Last update: Week 6 Task 7 (the debts' aging and the Dashboard, أعمار
+الديون ولوحة المتابعة): TWO new endpoints, GET /reports/aging and
+GET /dashboard (PART 6). No old screen changed (no PART 0 entry).
+
+Before that, Week 6 Task 6 (the financial statements and VAT, القوائم
 المالية والضريبة): THREE new endpoints, GET /reports/income-statement,
 GET /reports/balance-sheet and GET /reports/vat (PART 5). No old screen
 changed (no PART 0 entry).
@@ -36,8 +40,8 @@ they will open: PART 1.
 
 Changes to screens you already built (Weeks 1 - 5): PART 0 - check it first.
 The new permissions: PART 1. The daily report: PART 2. Sales and purchases:
-PART 3. Stock: PART 4. Financial statements and VAT: PART 5. (The aging, the
-Dashboard and the backup screen come with Tasks 7 - 8, each in its own PART.)
+PART 3. Stock: PART 4. Financial statements and VAT: PART 5. Aging and the
+Dashboard: PART 6. (The backup screen comes with Task 8 in its own PART.)
 The whole Week 6 plan (decisions, rules, modules by task, the 6 new
 permissions, the default roles, the 15 new endpoints):
 doc/week6/00-overview.txt. Who may call every endpoint:
@@ -142,7 +146,7 @@ old key reports.accounts (Tasks 6 - 7). An endpoint doesn't exist before its
 task (404); open so far: GET /reports/daily (Task 3), GET /reports/sales and
 GET /reports/purchases (Task 4), GET /reports/stock-value, /reorder and
 /expiry (Task 5), GET /reports/income-statement, /balance-sheet and /vat
-(Task 6).
+(Task 6), GET /reports/aging and GET /dashboard (Task 7).
 
 The shared rules of every report (Task 1, for the screens of Tasks 3 - 7):
   - ?dateFrom / ?dateTo: optional, YYYY-MM-DD, inclusive, on the document
@@ -657,3 +661,131 @@ Errors of the 3 reports:
   - includeZero not true / false: 400 VALIDATION_FAILED field includeZero.
   - a branchId (income statement) that doesn't exist or is deleted:
       404 NOT_FOUND "Branch with id X not found" -> "الفرع غير موجود"
+
+
+=====================================================================
+PART 6 - AGING AND THE DASHBOARD (أعمار الديون ولوحة المتابعة, Task 7)
+=====================================================================
+
+---------------------------------------------------------------------
+6.1 Debts' aging (أعمار الديون)
+---------------------------------------------------------------------
+Access: reports.accounts (مدير, محاسب). NOT branch-scoped (like the trial
+balance and PART 5): the whole company.
+Request: GET /reports/aging?type&asOf&customerId&supplierId
+  type        النوع       REQUIRED: customers (العملاء) | suppliers (الموردين)
+  asOf        في تاريخ    optional YYYY-MM-DD, default today (Cairo)
+  customerId  العميل      optional, with type=customers
+  supplierId  المورد      optional, with type=suppliers (the other type's id
+                          gives rows [])
+
+Answer 200 (W6-15, type=customers, asOf=2026-12-28):
+{ "message": "Aging report returned successfully",
+  "data": {
+    "type": "customers", "asOf": "2026-12-28",
+    "rows": [
+      { "partyId": "...", "code": "CUS-...",       // العميل / المورد
+        "name": "صيدلية الشفاء",
+        "balance": "859.52",                      // الرصيد (= كشف الحساب في نفس التاريخ)
+        "d0_30": "779.76",                        // من 0 لـ 30 يوم
+        "d31_60": "79.76",                        // من 31 لـ 60 يوم
+        "d61_90": "0.00",                         // من 61 لـ 90 يوم
+        "over90": "0.00",                         // أكتر من 90 يوم
+        "advance": "0.00",                        // مدفوع مقدم
+        "oldestDocument": "SI-2026-000001",       // أقدم مستند لسه عليه فلوس
+        "oldestDays": 31 } ],                     // عمره بالأيام
+    "totals": { "balance": "859.52", "d0_30": "779.76", "d31_60": "79.76",
+                "d61_90": "0.00", "over90": "0.00", "advance": "0.00" } } }  // الإجمالي
+  How it is computed (from the journal entries, like the statement):
+  - every invoice is a debt, dated by its due date (تاريخ الاستحقاق) when it
+    has one, else by its date; an opening balance is a debt too;
+  - a return first settles ITS OWN invoice; every other payment (a voucher,
+    what was paid with the invoice, what a return has left) settles the
+    OLDEST debts first;
+  - what is left of each debt goes to its column by age = asOf - its date;
+    a due date after asOf counts in 0-30;
+  - payments bigger than the debts -> "advance" (مدفوع مقدم) and the columns
+    are 0; balance = the columns - advance = the party's balance in its
+    statement up to asOf (checked by the server on every row).
+  - A party with balance 0 and no advance is not listed. Rows: the largest
+    balance first. Suppliers: the same, with what WE owe.
+  - oldestDocument / oldestDays are null when nothing is left to pay.
+  Errors: no type / another value -> 400 VALIDATION_FAILED field type
+    ("type must be one of the following values: customers, suppliers")
+    -> "اختار عملاء أو موردين"; asOf not a real date -> 400 field asOf; a
+    customerId / supplierId that never existed -> 404 NOT_FOUND (a deleted
+    one is accepted); no reports.accounts -> 403.
+
+---------------------------------------------------------------------
+6.2 The Dashboard (لوحة المتابعة)
+---------------------------------------------------------------------
+Access: dashboard.view (every default role has it). Branch-scoped through
+the shared rule (PART 1): a user without branches.all sees HIS branch;
+another branchId -> 403 field branchId.
+Request: GET /dashboard?date&branchId
+  date      اليوم   optional YYYY-MM-DD, default today (Cairo)
+  branchId  الفرع   optional (none = the whole company / your branch)
+
+EVERY BLOCK HAS ITS OWN PERMISSION. A block the user may not see is NOT in
+the answer at all (the key is missing): draw only the blocks that are there.
+  block        needs                      what
+  today        dashboard.view             مبيعات النهارده
+  month        dashboard.view             مبيعات الشهر (من أول الشهر لحد date)
+  topProducts  dashboard.view             أكتر 5 أصناف مبيعًا في الشهر
+  salesChart   dashboard.view             رسم آخر 30 يوم
+  profit       cost.view                  مجمل الربح (النهارده والشهر)
+  money        reports.daily              الخزن والفلوس اللي لينا واللي علينا
+  lowStock     stock.view                 الأصناف اللي وصلت لحد الطلب
+(The system administrator sees every block.)
+
+Answer 200 (W6-16, the admin, date=2026-12-01):
+{ "message": "Dashboard returned successfully",
+  "data": {
+    "date": "2026-12-01",                       // اليوم
+    "branch": null,                             // الفرع (null = كل الفروع) or { id, code, name }
+    "today": {                                  // النهارده
+      "invoicesCount": 1,                       // عدد الفواتير
+      "netSales": "342.00",                     // صافي المبيعات (قبل الضريبة، بعد المرتجع)
+      "totalWithTax": "389.88",                 // بالضريبة
+      "returnsAmount": "0.00" },                // المرتجعات
+    "month": { "from": "2026-12-01", "to": "2026-12-01",   // الشهر: من / إلى
+               "netSales": "342.00" },                     // صافي مبيعات الشهر
+    "topProducts": [                            // أكتر الأصناف مبيعًا (الشهر، أول 5)
+      { "productId": "...", "name": "فرشة",     // الصنف
+        "quantity": "24",                       // الكمية (بالوحدة الأساسية)
+        "netSales": "342.00" } ],               // صافي المبيعات
+    "salesChart": [                             // آخر 30 يوم (30 نقطة دايمًا، الأيام الفاضية 0.00)
+      { "date": "2026-11-02", "netSales": "0.00" }, ...,
+      { "date": "2026-11-27", "netSales": "684.00" }, ...,
+      { "date": "2026-11-30", "netSales": "684.00" },
+      { "date": "2026-12-01", "netSales": "342.00" } ],
+    "profit": {                                 // 🔒 cost.view: مجمل الربح
+      "today": { "grossProfit": "85.64" },
+      "month": { "grossProfit": "85.64" } },
+    "money": {                                  // reports.daily: الفلوس (لحد آخر اليوم)
+      "cash": [ { "accountId": "acc-1101", "code": "1101",
+                  "name": "الخزنة الرئيسية", "balance": "9300.88" } ],   // رصيد كل خزنة
+      "cashTotal": "9300.88",                   // إجمالي الخزن
+      "receivables": "859.52",                  // لينا عند العملاء
+      "payables": "0.00" },                     // علينا للموردين
+    "lowStock": {                               // stock.view: حد الطلب (الرصيد الحالي، مش في date)
+      "count": 2,                               // عدد الأصناف
+      "items": [                                // أول 10
+        { "productName": "فرشة", "warehouseName": "مخزن مدينة نصر",
+          "quantity": "24", "reorderLimit": "80", "shortage": "56" },
+        { "productName": "فرشة", "warehouseName": "مخزن المعادي",
+          "quantity": "73", "reorderLimit": "80", "shortage": "7" } ] } } }
+  - The sales numbers follow the sales report (PART 3): posted documents on
+    their own date, base currency, before tax, returns subtracted.
+  - money: the cash accounts that have entries, by the line's branch when a
+    branch is chosen; receivables / payables = the customers' / suppliers'
+    accounts (1103 / 2101) of that branch's entry lines.
+  - W6-17: sara (بياع, Nasr City) on the same day gets branch = فرع مدينة
+    نصر, today 0 / "0.00", month "0.00", topProducts [], 30 points of
+    "0.00", lowStock count 1, and NO "profit" and NO "money" keys.
+  - A red "the last backup is old" warning comes with Task 8 (backup):
+    leave a place for it at the top of the Dashboard.
+  Errors: another branch for a scoped user -> 403 FORBIDDEN field branchId
+    "You can only work on your own branch" -> "مسموحلك تشتغل على فرعك بس";
+    a branchId that doesn't exist -> 404; date not a real day -> 400 field
+    date; no dashboard.view -> 403.

@@ -16,5 +16,6 @@ import { AccountingReportsService } from './accounting-reports.service';
   imports: [PrismaModule],
   controllers: [ReportsController],
   providers: [ReportsService, AccountingReportsService],
+  exports: [ReportsService], // the Dashboard (Task 7) reuses its sales / reorder code
 })
 export class ReportsModule {}

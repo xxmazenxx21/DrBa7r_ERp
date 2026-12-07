@@ -23,7 +23,7 @@ Every Week 6 task updates this file in the same commit. The Week 4 and Week 5
 files (doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt,
 doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt) stay as they are.
 
-Last update: Week 6 Task 6 (commit "week6 task 6: income statement, balance sheet, VAT report").
+Last update: Week 6 Task 7 (commit "week6 task 7: aging report and dashboard").
 
 
 =====================================================================
@@ -514,5 +514,54 @@ unchanged and green, + W6-11 ... W6-14.)
     Week          : all weeks
     Change        : the reports module (Task 6), balances.ts accountTotals
                     dateFrom, Week 6 progress: Task 6 done.
+    Why           : keep CLAUDE.md true.
+    Frontend      : no.
+
+
+=====================================================================
+Task 7 - aging report and dashboard
+=====================================================================
+(Two new endpoints: doc/week5/permissions.txt regenerated, 179 -> 181
+endpoints. No old answer or rule changed; npm run test:e2e: every old step
+unchanged and green, + W6-15 ... W6-18.)
+
+7.1 File / module : src/journal/balances.ts (customerBalances, supplierBalances)
+    Week          : Week 4 (Task 8)
+    Change        : BEFORE: customerBalances(db, ids) / supplierBalances(db, ids).
+                    AFTER:  an optional third parameter `filter` (EntryFilter:
+                    dateFrom / dateTo / before) passed to countedLine(). The
+                    old calls (GET /customer, GET /supplier, customerBalance /
+                    supplierBalance) pass none: same query, same numbers.
+    Why           : Task 7: the aging checks every row against the party's
+                    balance up to asOf.
+    Frontend      : no.
+
+7.2 File / module : src/app.module.ts
+    Week          : Week 1
+    Change        : + DashboardModule in the imports (after ReportsModule).
+    Why           : the new module of Task 7.
+    Frontend      : no (a new endpoint, PART 6).
+
+7.3 File / module : scripts/list-permissions.js
+    Week          : Week 5 (Task 2)
+    Change        : ORDER + 'reports', 'dashboard' (at the end), so the two
+                    Week 6 controllers keep a fixed place in
+                    doc/week5/permissions.txt.
+    Why           : a stable table.
+    Frontend      : no.
+
+7.4 File / module : requests.http
+    Week          : Weeks 2 - 5
+    Change        : + W6-15, W6-15b, W6-16, W6-17, W6-18, W6-18b in "WEEK 6 -
+                    THE BIG TEST"; part 5 of "WEEK 6 - MORE EXAMPLES". No old
+                    request or comment changed.
+    Why           : Task 7 4).
+    Frontend      : no.
+
+7.5 File / module : CLAUDE.md
+    Week          : all weeks
+    Change        : the reports module (aging), the dashboard module,
+                    balances.ts, npm test's spec list, Week 6 progress: Task 7
+                    done.
     Why           : keep CLAUDE.md true.
     Frontend      : no.

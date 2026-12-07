@@ -1,4 +1,10 @@
-import { IsBoolean, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import {
+  IsBoolean,
+  IsIn,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+} from 'class-validator';
 import { ToBoolean } from '../../utils/validation/boolean';
 import { IsReportDate, ReportPeriodDto } from '../report-query';
 
@@ -39,3 +45,31 @@ export class BalanceSheetQueryDto {
 
 /** GET /reports/vat?dateFrom&dateTo */
 export class VatReportQueryDto extends ReportPeriodDto {}
+
+export const AGING_TYPES = ['customers', 'suppliers'] as const;
+export type AgingType = (typeof AGING_TYPES)[number];
+
+/** GET /reports/aging?type&asOf&customerId&supplierId (Task 7) */
+export class AgingReportQueryDto {
+  // required: customers (أعمار ديون العملاء) | suppliers (الموردين)
+  @IsIn(AGING_TYPES)
+  type!: AgingType;
+
+  // the lines up to this date and the ages counted from it; none = today
+  @IsOptional()
+  @IsReportDate('asOf')
+  asOf?: string;
+
+  // one customer / supplier only (a deleted one is accepted: its history;
+  // an id that never existed -> 404). Each filters the lines of the control
+  // account, so the other type's id gives rows [].
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  customerId?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  supplierId?: string;
+}
