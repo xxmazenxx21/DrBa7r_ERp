@@ -3,6 +3,11 @@ import { ReportsService } from './reports.service';
 import { DailyReportQueryDto } from './dto/daily-report-query.dto';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
 import { PurchasesReportQueryDto } from './dto/purchases-report-query.dto';
+import {
+  ExpiryReportQueryDto,
+  ReorderReportQueryDto,
+  StockValueQueryDto,
+} from './dto/stock-report-query.dto';
 import { Permissions } from '../decorators/permissions.decorator';
 import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
@@ -38,5 +43,32 @@ export class ReportsController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.reportsService.purchases(query, user);
+  }
+
+  // قيمة المخزون (Task 5)
+  @Get('stock-value')
+  @Permissions(P.REPORTS_STOCK)
+  stockValue(
+    @Query() query: StockValueQueryDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.reportsService.stockValue(query, user);
+  }
+
+  // حد الطلب (Task 5)
+  @Get('reorder')
+  @Permissions(P.REPORTS_STOCK)
+  reorder(
+    @Query() query: ReorderReportQueryDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.reportsService.reorder(query, user);
+  }
+
+  // الصلاحية التقديرية (Task 5)
+  @Get('expiry')
+  @Permissions(P.REPORTS_STOCK)
+  expiry(@Query() query: ExpiryReportQueryDto, @CurrentUser() user: AuthUser) {
+    return this.reportsService.expiry(query, user);
   }
 }

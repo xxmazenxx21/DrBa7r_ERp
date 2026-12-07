@@ -6,7 +6,7 @@
  * Tokens: w6token (admin, مدير النظام), w6sara (sara, بياع, Nasr City only,
  * no cost.view, no reports.*, has dashboard.view).
  * The steps are added task by task (Task 3: W6-0 ... W6-5, Task 4: W6-6 ...
- * W6-8).
+ * W6-8, Task 5: W6-9, W6-9b, W6-10).
  */
 import { expectStatus, id, Json, list, text } from '../app';
 import { api, ctx } from '../context';
@@ -374,5 +374,92 @@ export function week6(): void {
     });
     const tb = await trialBalance();
     expect(cents(tb['1105'][0])).toBe(cents(d.totals.taxValue));
+  });
+
+  it('W6-9 Stock value -> 200; 5 rows: Maadi فرشة 73 x 10.6818 = 779.77, معجون نعناع 40 x 25 = 1000.00, فرشة أطفال 60 x 8 = 480.00, خيط أسنان 30 x 15 = 450.00, Nasr City فرشة 24 x 10.6818 = 256.36; warehouses Maadi 2709.77 · Nasr City 256.36; totals 2966.13 (1104 = 2966.14: the 0.01 of the integrity check)', async () => {
+    const res = await api().get('/reports/stock-value', ctx.w6token);
+    expectStatus(res, 200);
+    expect(res.body.message).toBe('Stock value report returned successfully');
+    const d = res.body.data;
+    const rows = list(d.rows);
+    // by warehouse (Maadi, then Nasr City), then by product code
+    expect(rows.map((r) => r.warehouseId)).toEqual([
+      ctx.w2warehouse,
+      ctx.w2warehouse,
+      ctx.w2warehouse,
+      ctx.w2warehouse,
+      ctx.w3nasr,
+    ]);
+    const maadiCodes = rows.slice(0, 4).map((r) => text(r.productCode));
+    expect(maadiCodes).toEqual([...maadiCodes].sort());
+    const row = (r: Json) => [
+      r.productName,
+      r.quantity,
+      r.avgCost,
+      r.stockValue,
+    ];
+    const byName = (a: unknown[], b: unknown[]) =>
+      String(a[0]).localeCompare(String(b[0]));
+    expect(rows.slice(0, 4).map(row).sort(byName)).toEqual(
+      [
+        ['فرشة', '73', '10.6818', '779.77'],
+        ['معجون نعناع', '40', '25', '1000.00'],
+        ['فرشة أطفال', '60', '8', '480.00'],
+        ['خيط أسنان', '30', '15', '450.00'],
+      ].sort(byName),
+    );
+    expect(row(rows[4])).toEqual(['فرشة', '24', '10.6818', '256.36']);
+    expect([rows[0].branchId, rows[4].branchId]).toEqual([
+      ctx.w2branch,
+      ctx.w3nasrBranch,
+    ]);
+    expect(
+      list(d.warehouses).map((w) => [w.warehouseId, w.stockValue]),
+    ).toEqual([
+      [ctx.w2warehouse, '2709.77'],
+      [ctx.w3nasr, '256.36'],
+    ]);
+    expect(d.totals).toEqual({ stockValue: '2966.13' });
+    // a user without cost.view: the interceptor removes avgCost and stockValue
+    const stripped = stripCost(res.body);
+    expect(Object.keys(list(stripped.data.rows)[0])).not.toContain('avgCost');
+    expect(Object.keys(list(stripped.data.rows)[0])).not.toContain(
+      'stockValue',
+    );
+    expect(stripped.data.totals).toEqual({});
+  });
+
+  it('W6-9b Estimated expiry -> 200; estimated true, days 30, asOf "2026-12-07" (the fixed clock), rows [] and unknownExpiry [] (no item has hasExpiryDate)', async () => {
+    const res = await api().get('/reports/expiry', ctx.w6token);
+    expectStatus(res, 200);
+    expect(res.body.message).toBe('Expiry report returned successfully');
+    expect(res.body.data).toEqual({
+      estimated: true,
+      days: 30,
+      asOf: '2026-12-07',
+      rows: [],
+      unknownExpiry: [],
+    });
+  });
+
+  it('W6-10 Reorder (after W6-1) -> 200; count 2: Nasr City فرشة 24 / 80 / shortage 56 first, then Maadi فرشة 73 / 80 / 7 (the imported items have reorderLimit 0)', async () => {
+    const res = await api().get('/reports/reorder', ctx.w6token);
+    expectStatus(res, 200);
+    expect(res.body.message).toBe('Reorder report returned successfully');
+    const d = res.body.data;
+    expect(d.count).toBe(2);
+    expect(
+      list(d.rows).map((r) => [
+        r.warehouseId,
+        r.productId,
+        r.productName,
+        r.quantity,
+        r.reorderLimit,
+        r.shortage,
+      ]),
+    ).toEqual([
+      [ctx.w3nasr, ctx.w2brush, 'فرشة', '24', '80', '56'],
+      [ctx.w2warehouse, ctx.w2brush, 'فرشة', '73', '80', '7'],
+    ]);
   });
 }

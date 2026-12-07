@@ -3,12 +3,15 @@ import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../../generated/prisma/client.js';
 import {
   DocumentStatus,
+  ItemType,
   PaymentType,
   VoucherType,
 } from '../../generated/prisma/enums.js';
 import type { AuthUser } from '../guards/auth.guard';
 import { ok } from '../utils/response/response';
 import { cairoDate, toDate } from '../utils/document/document-lines';
+import { assertWarehouseInScope } from '../utils/permissions/branch-scope';
+import { m2 } from '../journal/document-entries';
 import { countedLine, money } from '../journal/balances';
 import { returnRate, toBase } from '../journal/document-entries';
 import {
@@ -27,7 +30,13 @@ import {
   type TradeLine,
   type TradeSums,
 } from './trade-grouping';
+import { allocateExpiry, daysBetween } from './expiry-allocation';
 import { DailyReportQueryDto } from './dto/daily-report-query.dto';
+import {
+  ExpiryReportQueryDto,
+  ReorderReportQueryDto,
+  StockValueQueryDto,
+} from './dto/stock-report-query.dto';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
 import { PurchasesReportQueryDto } from './dto/purchases-report-query.dto';
 
@@ -680,6 +689,283 @@ export class ReportsService {
         ...purchasesSums(r, withQuantity),
       })),
       totals: purchasesSums(totals, false),
+    });
+  }
+
+  // ------------------------------------------------------------ stock (Task 5)
+
+  /**
+   * The ProductInventory filter of a stock report: the branch through
+   * reportBranch() (null = every branch), ?warehouseId through
+   * assertWarehouseInScope (another branch -> 403 field warehouseId) then
+   * assertQueryId (missing / deleted -> 404 "Warehouse with id X not found").
+   */
+  private async stockScope(
+    user: AuthUser,
+    query: { branchId?: string; warehouseId?: string },
+  ): Promise<Prisma.ProductInventoryWhereInput> {
+    const branchId = await reportBranch(this.prisma, user, query.branchId);
+    if (query.warehouseId) {
+      await assertWarehouseInScope(
+        this.prisma,
+        user,
+        query.warehouseId,
+        'warehouseId',
+      );
+      await assertQueryId(
+        this.prisma.inventory,
+        'Warehouse',
+        query.warehouseId,
+      );
+    }
+    return {
+      deletedAt: null,
+      ...(branchId && { inventory: { branchId } }),
+      ...(query.warehouseId && { inventoryId: query.warehouseId }),
+    };
+  }
+
+  /**
+   * GET /reports/stock-value?branchId&warehouseId&categoryId (قيمة المخزون):
+   * the CURRENT balance of the active ProductInventory rows with quantity
+   * != 0 of STOCK items; avgCost = costPrice, stockValue = m2(quantity x
+   * costPrice) per row; per warehouse and grand totals = the sums of the
+   * rows. Ordered by warehouse (name) then product code. ONE query.
+   * (1104 in the journal can differ by a rounding cent: the integrity check
+   * shows it, the report doesn't try to fix it.)
+   */
+  async stockValue(query: StockValueQueryDto, user: AuthUser) {
+    const where = await this.stockScope(user, query);
+    await assertQueryId(this.prisma.categories, 'Category', query.categoryId);
+    const stock = await this.prisma.productInventory.findMany({
+      where: {
+        ...where,
+        quantity: { not: 0 },
+        product: {
+          itemType: ItemType.STOCK,
+          ...(query.categoryId && { categoryId: query.categoryId }),
+        },
+      },
+      select: {
+        quantity: true,
+        costPrice: true,
+        inventory: { select: { id: true, name: true, branchId: true } },
+        product: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            category: { select: { name: true } },
+          },
+        },
+      },
+      orderBy: [
+        { inventory: { name: 'asc' } },
+        { inventoryId: 'asc' },
+        { product: { code: 'asc' } },
+      ],
+    });
+
+    const warehouses = new Map<
+      string,
+      { warehouseId: string; warehouseName: string; stockValue: Decimal }
+    >();
+    let total = ZERO;
+    const rows = stock.map((r) => {
+      const value = m2(r.quantity.times(r.costPrice));
+      total = total.plus(value);
+      const w = warehouses.get(r.inventory.id) ?? {
+        warehouseId: r.inventory.id,
+        warehouseName: r.inventory.name,
+        stockValue: ZERO,
+      };
+      w.stockValue = w.stockValue.plus(value);
+      warehouses.set(r.inventory.id, w);
+      return {
+        warehouseId: r.inventory.id,
+        warehouseName: r.inventory.name,
+        branchId: r.inventory.branchId,
+        productId: r.product.id,
+        productCode: r.product.code,
+        productName: r.product.name,
+        categoryName: r.product.category.name,
+        quantity: r.quantity.toString(),
+        avgCost: r.costPrice.toString(),
+        stockValue: money(value),
+      };
+    });
+    return ok('Stock value report returned successfully', {
+      rows,
+      warehouses: [...warehouses.values()].map((w) => ({
+        ...w,
+        stockValue: money(w.stockValue),
+      })),
+      totals: { stockValue: money(total) },
+    });
+  }
+
+  /**
+   * GET /reports/reorder?branchId&warehouseId (حد الطلب): per warehouse, the
+   * active STOCK items with reorderLimit > 0 that have an active
+   * ProductInventory row there with quantity <= reorderLimit; shortage =
+   * reorderLimit - quantity; largest shortage first. ONE query (a column
+   * can't be compared with another in a Prisma where: the "<=" is checked
+   * here on the loaded rows).
+   */
+  async reorder(query: ReorderReportQueryDto, user: AuthUser) {
+    const where = await this.stockScope(user, query);
+    const stock = await this.prisma.productInventory.findMany({
+      where: {
+        ...where,
+        product: {
+          deletedAt: null,
+          itemType: ItemType.STOCK,
+          reorderLimit: { gt: 0 },
+        },
+      },
+      select: {
+        quantity: true,
+        inventory: { select: { id: true, name: true } },
+        product: {
+          select: { id: true, code: true, name: true, reorderLimit: true },
+        },
+      },
+      orderBy: [
+        { inventory: { name: 'asc' } },
+        { inventoryId: 'asc' },
+        { product: { code: 'asc' } },
+      ],
+    });
+    const rows = stock
+      .filter((r) => r.quantity.lte(r.product.reorderLimit))
+      .map((r) => ({
+        warehouseId: r.inventory.id,
+        warehouseName: r.inventory.name,
+        productId: r.product.id,
+        productCode: r.product.code,
+        productName: r.product.name,
+        quantity: r.quantity,
+        reorderLimit: r.product.reorderLimit,
+        shortage: r.product.reorderLimit.minus(r.quantity),
+      }))
+      // largest shortage first; the same shortage keeps the warehouse / code order
+      .sort((a, b) => b.shortage.comparedTo(a.shortage));
+    return ok('Reorder report returned successfully', {
+      rows: rows.map((r) => ({
+        ...r,
+        quantity: r.quantity.toString(),
+        reorderLimit: r.reorderLimit.toString(),
+        shortage: r.shortage.toString(),
+      })),
+      count: rows.length,
+    });
+  }
+
+  /**
+   * GET /reports/expiry?days&branchId (الصلاحية التقديرية): for the active
+   * STOCK items with hasExpiryDate, Q = the current quantity in the scope
+   * (every warehouse of the branch together), given to the POSTED purchase
+   * lines that have an expiryDate, newest first (allocateExpiry, pure); the
+   * rest -> unknownExpiry. rows = the lots that expire on or before today +
+   * days (the expired ones too, daysLeft < 0), by expiry date. today =
+   * cairoDate() (the clock). 3 queries: the quantities (ONE groupBy), the
+   * items, their purchase lines.
+   */
+  async expiry(query: ExpiryReportQueryDto, user: AuthUser) {
+    const days = query.days ?? 30;
+    const branchId = await reportBranch(this.prisma, user, query.branchId);
+    const today = cairoDate();
+    const item = {
+      deletedAt: null,
+      itemType: ItemType.STOCK,
+      hasExpiryDate: true,
+    };
+    const quantities = await this.prisma.productInventory.groupBy({
+      by: ['productId'],
+      where: {
+        deletedAt: null,
+        product: item,
+        ...(branchId && { inventory: { branchId } }),
+      },
+      _sum: { quantity: true },
+    });
+    const qOf = new Map(
+      quantities.map((q) => [q.productId, dec(q._sum.quantity)]),
+    );
+    const ids = [...qOf.keys()];
+    const [products, lines] = await Promise.all([
+      this.prisma.product.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, code: true, name: true },
+        orderBy: { code: 'asc' },
+      }),
+      this.prisma.purchaseInvoiceLine.findMany({
+        where: {
+          productId: { in: ids },
+          expiryDate: { not: null },
+          purchaseInvoice: {
+            status: DocumentStatus.POSTED,
+            deletedAt: null,
+            ...(branchId && { branchId }),
+          },
+        },
+        select: { productId: true, expiryDate: true, baseQuantity: true },
+        orderBy: [
+          { purchaseInvoice: { invoiceDate: 'desc' } },
+          { purchaseInvoice: { code: 'desc' } },
+          { id: 'asc' },
+        ],
+      }),
+    ]);
+
+    const rows: {
+      productId: string;
+      productCode: string;
+      productName: string;
+      expiryDate: Date;
+      daysLeft: number;
+      estimatedQuantity: string;
+    }[] = [];
+    const unknownExpiry: object[] = [];
+    for (const p of products) {
+      const lots = lines
+        .filter((l) => l.productId === p.id)
+        .map((l) => ({
+          expiryDate: l.expiryDate!,
+          baseQuantity: l.baseQuantity,
+        }));
+      const allocation = allocateExpiry(qOf.get(p.id) ?? ZERO, lots);
+      for (const lot of allocation.lots) {
+        const daysLeft = daysBetween(today, lot.expiryDate);
+        if (daysLeft > days) continue; // only what expires within ?days (expired too)
+        rows.push({
+          productId: p.id,
+          productCode: p.code,
+          productName: p.name,
+          expiryDate: lot.expiryDate,
+          daysLeft,
+          estimatedQuantity: lot.quantity.toString(),
+        });
+      }
+      if (allocation.unknown.gt(0)) {
+        unknownExpiry.push({
+          productId: p.id,
+          productName: p.name,
+          quantity: allocation.unknown.toString(),
+        });
+      }
+    }
+    rows.sort(
+      (a, b) =>
+        a.expiryDate.getTime() - b.expiryDate.getTime() ||
+        a.productCode.localeCompare(b.productCode),
+    );
+    return ok('Expiry report returned successfully', {
+      estimated: true,
+      days,
+      asOf: ymdOf(today),
+      rows: rows.map((r) => ({ ...r, expiryDate: ymdOf(r.expiryDate) })),
+      unknownExpiry,
     });
   }
 

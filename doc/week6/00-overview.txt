@@ -29,7 +29,7 @@ Base URL
 http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
 
 
-Where we are: Tasks 1 - 4 done
+Where we are: Tasks 1 - 5 done
 ------------------------------
 Task 1 (setup) added the permissions and the shared report rules. No new
 endpoint, and every old answer is the same except the permission lists:
@@ -121,6 +121,24 @@ Task 4 (the sales and purchases reports) adds 2 endpoints:
   - The sales totals agree with the journal (4101 - 4102 = netSales, 5101 =
     totalCost, 2102 = taxValue; purchases taxValue = 1105): checked in the
     e2e (W6-6, W6-8).
+
+Task 5 (the stock reports) adds 3 endpoints (reports.stock, branch-scoped,
+no period: they read the CURRENT balance, ProductInventory):
+  - GET /reports/stock-value?branchId&warehouseId&categoryId: active rows
+    with quantity != 0 of STOCK items, avgCost = costPrice, stockValue =
+    m2(quantity x costPrice) per row, warehouses / totals = sums of the rows.
+  - GET /reports/reorder?branchId&warehouseId: STOCK items with
+    reorderLimit > 0 and an active row with quantity <= reorderLimit;
+    shortage = reorderLimit - quantity, largest first.
+  - GET /reports/expiry?days&branchId (days 1 - 365, default 30): the
+    ESTIMATED expiry (src/reports/expiry-allocation.ts, pure, unit tests
+    expiry-allocation.spec.ts): Q = the current quantity in the scope, given
+    to the POSTED purchase lines with an expiryDate newest first; the rest ->
+    unknownExpiry; rows = expiryDate <= today + days (today = cairoDate()).
+  - ?warehouseId: assertWarehouseInScope (another branch -> 403 field
+    warehouseId), then missing / deleted -> 404.
+  - Answers and keys: FRONTEND PART 4 (avgCost / stockValue hidden without
+    cost.view).
 
 
 The Week 6 story

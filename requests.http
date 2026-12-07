@@ -1460,9 +1460,10 @@ Authorization: Bearer {{w5token}}
 # w2supplier (النيل).
 # Two tokens so far: @w6token (admin, مدير النظام) and @w6sara (sara, بياع:
 # Nasr City only, no cost.view, no reports.*, has dashboard.view).
-# The steps come task by task (Task 3: W6-0 ... W6-5, Task 4: W6-6 ... W6-8);
-# the expected result is in the comment above each request. The same steps
-# are checked by npm run test:e2e (test/e2e/steps/week6.ts).
+# The steps come task by task (Task 3: W6-0 ... W6-5, Task 4: W6-6 ... W6-8,
+# Task 5: W6-9, W6-9b, W6-10); the expected result is in the comment above
+# each request. The same steps are checked by npm run test:e2e
+# (test/e2e/steps/week6.ts).
 
 ### W6-0 Login as admin -> 201, data.access_token (@w6token), user.role.isSuperAdmin true, 68 permissions
 # @name w6login
@@ -1550,6 +1551,25 @@ Authorization: Bearer {{w6token}}
 ### W6-8 Purchases by supplier -> 200; النيل 1 invoice / 0 returns (PR-2026-000001 is CANCELLED: not counted): 1350.00 - 0.00 = 1350.00, tax 189.00, 1539.00; taxValue = the trial balance 1105 (189.00); no cost keys
 # @name w6purchasesBySupplier
 GET {{baseUrl}}/reports/purchases?groupBy=supplier
+Authorization: Bearer {{w6token}}
+
+### W6-9 Stock value -> 200; 5 rows: Maadi فرشة 73 x 10.6818 = 779.77, معجون نعناع 40 x 25 = 1000.00, فرشة أطفال 60 x 8 = 480.00, خيط أسنان 30 x 15 = 450.00, Nasr City فرشة 24 x 10.6818 = 256.36; warehouses Maadi 2709.77 · Nasr City 256.36; totals 2966.13 (1104 = 2966.14: the 0.01 of the integrity check)
+# Rows by warehouse (مخزن المعادي, then مخزن مدينة نصر), then by product code
+# (the imported items' PRD-... codes are random, so their order can change
+# from one empty database to another). avgCost / stockValue are hidden without
+# cost.view.
+# @name w6stockValue
+GET {{baseUrl}}/reports/stock-value
+Authorization: Bearer {{w6token}}
+
+### W6-9b Estimated expiry -> 200; estimated true, days 30, asOf = today (Cairo), rows [] and unknownExpiry [] (no item has hasExpiryDate)
+# @name w6expiry
+GET {{baseUrl}}/reports/expiry
+Authorization: Bearer {{w6token}}
+
+### W6-10 Reorder (after W6-1) -> 200; count 2: Nasr City فرشة 24 / 80 / shortage 56 first, then Maadi فرشة 73 / 80 / 7 (the imported items have reorderLimit 0)
+# @name w6reorderList
+GET {{baseUrl}}/reports/reorder
 Authorization: Bearer {{w6token}}
 
 ### =====================================================================
@@ -4653,3 +4673,27 @@ Authorization: Bearer {{ex6token}}
 ### Sales by day, 27 - 30 November -> 200: 2026-11-27 (SI-2026-000001 855.00 - SR-2026-000001 171.00 = 684.00) and 2026-11-30 (SI-2026-000003 684.00); totals 1368.00 (= W6-7's November)
 GET {{baseUrl}}/reports/sales?groupBy=day&dateFrom=2026-11-27&dateTo=2026-11-30
 Authorization: Bearer {{ex6token}}
+
+### ---------------------------------------------------------------------
+### 3) Stock reports (Task 5)
+### ---------------------------------------------------------------------
+
+### Stock value of the Nasr City warehouse only -> 200, 1 row: فرشة 24 x 10.6818 = 256.36; warehouses [مخزن مدينة نصر 256.36]; totals 256.36
+GET {{baseUrl}}/reports/stock-value?warehouseId={{w3nasr.response.body.$.data.id}}
+Authorization: Bearer {{ex6token}}
+
+### days=0 -> 400 VALIDATION_FAILED, field days ("days must not be less than 1"; 1 - 365)
+GET {{baseUrl}}/reports/expiry?days=0
+Authorization: Bearer {{ex6token}}
+
+### A warehouseId that doesn't exist -> 404 NOT_FOUND "Warehouse with id nope not found"
+GET {{baseUrl}}/reports/stock-value?warehouseId=nope
+Authorization: Bearer {{ex6token}}
+
+### The reorder list of Nasr City only -> 200, count 1: فرشة 24 / 80 / 56
+GET {{baseUrl}}/reports/reorder?branchId={{w3nasrBranch.response.body.$.data.id}}
+Authorization: Bearer {{ex6token}}
+
+### sara (بياع: no reports.stock) -> 403 FORBIDDEN "You do not have permission to do this"
+GET {{baseUrl}}/reports/reorder
+Authorization: Bearer {{w6sara}}

@@ -23,7 +23,7 @@ Every Week 6 task updates this file in the same commit. The Week 4 and Week 5
 files (doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt,
 doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt) stay as they are.
 
-Last update: Week 6 Task 4 (commit "week6 task 4: sales and purchases reports with groupBy").
+Last update: Week 6 Task 5 (commit "week6 task 5: stock reports - value, reorder, estimated expiry").
 
 
 =====================================================================
@@ -411,5 +411,29 @@ steps unchanged and green, + W6-0 ... W6-8.)
     Change        : the reports module (sales / purchases, trade-grouping.ts,
                     assertQueryId), npm test's spec list, Week 6 progress:
                     Task 4 done.
+    Why           : keep CLAUDE.md true.
+    Frontend      : no.
+
+
+=====================================================================
+Task 5 - stock reports: value, reorder, estimated expiry
+=====================================================================
+(Three new endpoints: doc/week5/permissions.txt regenerated, 173 -> 176
+endpoints. No old code, answer or rule changed; npm run test:e2e: the 103 old
+steps unchanged and green, + W6-0 ... W6-10.)
+
+5.1 File / module : requests.http
+    Week          : Weeks 2 - 5
+    Change        : + W6-9, W6-9b, W6-10 in "WEEK 6 - THE BIG TEST" and
+                    part 3 of "WEEK 6 - MORE EXAMPLES". No old request or
+                    comment changed.
+    Why           : Task 5 3).
+    Frontend      : no.
+
+5.2 File / module : CLAUDE.md
+    Week          : all weeks
+    Change        : the reports module (stock-value / reorder / expiry,
+                    expiry-allocation.ts), npm test's spec list, Week 6
+                    progress: Task 5 done.
     Why           : keep CLAUDE.md true.
     Frontend      : no.

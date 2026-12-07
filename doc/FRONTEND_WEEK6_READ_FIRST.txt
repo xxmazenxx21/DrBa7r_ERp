@@ -4,9 +4,12 @@ FRONTEND - READ THIS FIRST (Week 6 backend changes: reports, dashboard, delivery
 >>> This file is updated with every Week 6 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 6 Task 4 (the sales and purchases reports, تقارير
-المبيعات والمشتريات): TWO new endpoints, GET /reports/sales and
-GET /reports/purchases (PART 3). No old screen changes (no PART 0 entry).
+Last update: Week 6 Task 5 (the stock reports, تقارير المخزن): THREE new
+endpoints, GET /reports/stock-value, GET /reports/reorder and
+GET /reports/expiry (PART 4). No old screen changes (no PART 0 entry).
+
+Before that, Week 6 Task 4 (the sales and purchases reports): GET
+/reports/sales and GET /reports/purchases (PART 3). No old screen changed.
 
 Before that, Week 6 Task 3 (the daily report, التقرير اليومي): ONE new
 endpoint, GET /reports/daily (PART 2). No old screen changed.
@@ -24,8 +27,8 @@ they will open: PART 1.
 
 Changes to screens you already built (Weeks 1 - 5): PART 0 - check it first.
 The new permissions: PART 1. The daily report: PART 2. Sales and purchases:
-PART 3. (The other report screens, the Dashboard and the backup screen come
-with Tasks 5 - 8, each in its own PART.)
+PART 3. Stock: PART 4. (The accounting reports, the Dashboard and the backup
+screen come with Tasks 6 - 8, each in its own PART.)
 The whole Week 6 plan (decisions, rules, modules by task, the 6 new
 permissions, the default roles, the 15 new endpoints):
 doc/week6/00-overview.txt. Who may call every endpoint:
@@ -128,7 +131,8 @@ PART 1 - THE NEW PERMISSIONS (Task 1)
 The income statement, the balance sheet, the VAT report and the aging use the
 old key reports.accounts (Tasks 6 - 7). An endpoint doesn't exist before its
 task (404); open so far: GET /reports/daily (Task 3), GET /reports/sales and
-GET /reports/purchases (Task 4).
+GET /reports/purchases (Task 4), GET /reports/stock-value, /reorder and
+/expiry (Task 5).
 
 The shared rules of every report (Task 1, for the screens of Tasks 3 - 7):
   - ?dateFrom / ?dateTo: optional, YYYY-MM-DD, inclusive, on the document
@@ -376,3 +380,127 @@ Errors:
       -> "العنصر المختار غير موجود"
     Note: a DELETED user / product / customer still has its old rows when you
     group (e.g. karim above), but filtering on its id answers 404.
+
+
+=====================================================================
+PART 4 - STOCK REPORTS (تقارير المخزن, Task 5)
+=====================================================================
+Three reports on the stock AS IT IS NOW (the current balance of every
+warehouse): no dateFrom / dateTo. Only reads.
+Access: reports.stock (default roles: مدير, محاسب, أمين مخزن; the system
+administrator). All three are branch-scoped (a warehouse belongs to a
+branch): a user without branches.all sees HIS branch's warehouses only.
+
+---------------------------------------------------------------------
+4.1 Stock value (قيمة المخزون)
+---------------------------------------------------------------------
+Request: GET /reports/stock-value?branchId&warehouseId&categoryId (all optional)
+  branchId     الفرع
+  warehouseId  المخزن (a warehouse of another branch, for a scoped user ->
+               403 field warehouseId)
+  categoryId   المجموعة
+
+Answer 200 (W6-9):
+{ "message": "Stock value report returned successfully",
+  "data": {
+    "rows": [                                           // صف لكل صنف في كل مخزن
+      { "warehouseId": "...",                           // المخزن
+        "warehouseName": "مخزن المعادي",
+        "branchId": "...",                              // الفرع
+        "productId": "...", "productCode": "PRD-...",   // الصنف
+        "productName": "فرشة",
+        "categoryName": "أدوات العناية",                // المجموعة
+        "quantity": "73",                               // الكمية (بالوحدة الأساسية)
+        "avgCost": "10.6818",                           // 🔒 متوسط التكلفة
+        "stockValue": "779.77" },                       // 🔒 القيمة = الكمية × متوسط التكلفة
+      ... 3 more Maadi rows (معجون نعناع 40 / 25 / 1000.00, فرشة أطفال 60 / 8 / 480.00,
+          خيط أسنان 30 / 15 / 450.00), then
+      { "warehouseName": "مخزن مدينة نصر", "productName": "فرشة",
+        "quantity": "24", "avgCost": "10.6818", "stockValue": "256.36", ... } ],
+    "warehouses": [                                     // إجمالي كل مخزن
+      { "warehouseId": "...", "warehouseName": "مخزن المعادي", "stockValue": "2709.77" },   // 🔒
+      { "warehouseId": "...", "warehouseName": "مخزن مدينة نصر", "stockValue": "256.36" } ],
+    "totals": { "stockValue": "2966.13" } } }           // 🔒 الإجمالي
+  - Rows: every item with stock (quantity not 0) in a warehouse; service
+    items (خدمي) never. Ordered by warehouse name, then product code.
+  - stockValue of a row is rounded to 2 decimals; the warehouse and the
+    grand totals are the sums of the rows. The account 1104 (المخزون) can be
+    0.01 different (2966.14 here): that is the rounding the integrity check
+    (فحص السلامة) already shows; the report doesn't change it.
+  🔒 Without cost.view, avgCost and stockValue are ABSENT everywhere: the
+    rows keep the quantity, "warehouses" keep id and name, and "totals" is
+    {} (an empty object). Show the value columns only when the keys are there.
+
+---------------------------------------------------------------------
+4.2 Reorder list (حد الطلب)
+---------------------------------------------------------------------
+Request: GET /reports/reorder?branchId&warehouseId (both optional)
+
+Answer 200 (W6-10, after the brush's reorderLimit was set to 80):
+{ "message": "Reorder report returned successfully",
+  "data": {
+    "rows": [
+      { "warehouseId": "...", "warehouseName": "مخزن مدينة نصر",   // المخزن
+        "productId": "...", "productCode": "PRD-...",               // الصنف
+        "productName": "فرشة",
+        "quantity": "24",                                           // الكمية الحالية
+        "reorderLimit": "80",                                       // حد الطلب
+        "shortage": "56" },                                         // الناقص = حد الطلب − الكمية
+      { "warehouseName": "مخزن المعادي", "productName": "فرشة",
+        "quantity": "73", "reorderLimit": "80", "shortage": "7", ... } ],
+    "count": 2 } }                                                  // عدد الأصناف اللي محتاجة طلب
+  - An item is listed in a warehouse when its reorderLimit (حد الطلب, on the
+    product screen) is more than 0, it has a stock row in that warehouse,
+    and the quantity there is at or under the limit. The limit is the SAME
+    for every warehouse (it is on the product).
+  - Largest shortage first. No cost key: nothing hidden.
+
+---------------------------------------------------------------------
+4.3 Expiry - ESTIMATED (الصلاحية التقديرية)
+---------------------------------------------------------------------
+Request: GET /reports/expiry?days=30&branchId
+  days      خلال كام يوم   1 - 365, default 30 (else 400 VALIDATION_FAILED field days)
+  branchId  الفرع          optional
+
+Answer 200 (W6-9b: no item uses expiry dates yet, so both lists are empty):
+{ "message": "Expiry report returned successfully",
+  "data": {
+    "estimated": true,                    // تقديري: always true (see below)
+    "days": 30,                           // خلال كام يوم
+    "asOf": "2026-12-07",                 // النهارده (Cairo)
+    "rows": [                             // اللي هيخلص خلال المدة (والمنتهي كمان)
+      { "productId": "...", "productCode": "PRD-...", "productName": "...",
+        "expiryDate": "2026-12-20",       // تاريخ الصلاحية
+        "daysLeft": 13,                   // فاضل كام يوم (سالب = منتهي)
+        "estimatedQuantity": "97" } ],    // الكمية التقديرية
+    "unknownExpiry": [                    // رصيد مش معروف صلاحيته
+      { "productId": "...", "productName": "...", "quantity": "24" } ] } }
+
+What "estimated" (تقديري) means: the stock in a warehouse has NO expiry
+date of its own; only the purchase invoice lines have one. So the report
+ASSUMES the oldest goods were sold first: for every item with "has an
+expiry date" (hasExpiryDate) it takes the quantity there is now (all the
+warehouses of the branch together) and gives it to the posted purchase lines
+that have an expiry date, newest purchase first. Example: bought 50 that
+expire 2027-03-31, later 40 that expire 2027-06-30, and 60 are left -> 40 @
+2027-06-30 and 20 @ 2027-03-31. Whatever the purchases don't cover (an
+opening balance, goods that came by a transfer, more than was bought with a
+date) goes to "unknownExpiry". rows lists only what expires on or before
+today + days, including what has already expired (daysLeft < 0), soonest
+first. Say "تقديري" on the screen.
+
+Errors of the 3 reports:
+  - no reports.stock (e.g. بياع): 403 FORBIDDEN "You do not have permission to do this"
+      -> "مش مسموحلك تشوف التقرير ده"
+  - another branch (branchId) for a scoped user: 403 field branchId (PART 1)
+  - a warehouse of another branch for a scoped user:
+      403 { "statusCode": 403, "message": "You can only work on your own branch",
+            "error": "Forbidden", "code": "FORBIDDEN", "field": "warehouseId" }
+      -> "مسموحلك تشتغل على مخازن فرعك بس"
+  - an id that doesn't exist or is deleted: 404 NOT_FOUND
+      "Warehouse with id X not found" / "Branch ..." / "Category ..."
+      -> "العنصر المختار غير موجود"
+  - days out of 1 - 365 or not a whole number:
+      400 { "statusCode": 400, "message": [ "days must not be less than 1" ],
+            "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "days" }
+      -> "عدد الأيام لازم يكون من 1 لـ 365"
