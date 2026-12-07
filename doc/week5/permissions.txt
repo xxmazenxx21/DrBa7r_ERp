@@ -9,7 +9,7 @@ Access column (exactly ONE per handler, Week 5 rule 1):
   a.b + c.d          @Permissions(...): the role needs ALL the keys listed
   any of: a.b | c.d  @PermissionsAny(...): the role needs AT LEAST ONE of them
   AnyUser            @AnyUser(): any logged-in user (dropdowns, GET /auth/me)
-  Public             @Public(): no token at all (login only)
+  Public             @Public(): no token at all (the two logins + GET /health)
 The system administrator (role-superadmin, isSuperAdmin) passes EVERY row.
 No / bad / expired token, or a deleted user -> 401 UNAUTHORIZED.
 Refused -> 403 { "statusCode": 403, "message": "You do not have permission to do this",
@@ -19,7 +19,7 @@ Last column = which DEFAULT role passes (a role edited later on the roles screen
 may differ): A = role-admin (مدير), C = role-accountant (محاسب),
 S = role-sales (بياع), K = role-storekeeper (أمين مخزن), V = role-viewer (عرض فقط).
 
-Endpoints: 181 (@Permissions 157, @PermissionsAny 7, @AnyUser 15, @Public 2)
+Endpoints: 185 (@Permissions 160, @PermissionsAny 7, @AnyUser 15, @Public 3)
 
 AppController   (src/app.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
@@ -303,3 +303,10 @@ ReportsController   (src/reports/reports.controller.ts)
 DashboardController   (src/dashboard/dashboard.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
   GET     /dashboard                                   dashboard.view                                                             A C S K V
+
+SystemController   (src/system/system.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  GET     /health                                      Public                                                                     A C S K V
+  GET     /system/status                               backup.manage                                                              A . . . .
+  GET     /system/backups                              backup.manage                                                              A . . . .
+  POST    /system/backups                              backup.manage                                                              A . . . .

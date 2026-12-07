@@ -158,6 +158,8 @@ Errors:
   - ?branchId=nope -> 404 { "statusCode": 404, "message": "Branch with id nope not found",
                             "error": "Not Found", "code": "NOT_FOUND", "field": null }
   - without dashboard.view -> 403 FORBIDDEN field null.
-A "the last backup is old" warning comes with Task 8 (backup): leave a place
-for it at the top of the screen.
+The red "the last backup is old" warning at the top of this screen is NOT in
+this answer: the frontend reads GET /system/status (backup.manage only) and
+shows it when backupWarning is true (doc/week6/system.txt,
+FRONTEND_WEEK6_READ_FIRST.txt PART 7.3).
 Checked on every run by npm run test:e2e (W6-16, W6-17, W6-18).

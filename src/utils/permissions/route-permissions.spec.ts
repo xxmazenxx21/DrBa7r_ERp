@@ -116,13 +116,16 @@ describe('route permissions (rule 1: every handler has exactly one)', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('only the two login routes are @Public', () => {
+  // Week 6 Task 8: GET /health (SystemController.health) is the third public
+  // route (the update script and a monitor call it without a token).
+  it('only the two login routes and GET /health are @Public', () => {
     const publicRoutes = routes
       .filter((route) => Reflect.getMetadata(IS_PUBLIC_KEY, route.handler))
       .map((route) => route.name)
       .sort();
     expect(publicRoutes).toEqual([
       'AuthController.login',
+      'SystemController.health',
       'UsersController.login',
     ]);
   });

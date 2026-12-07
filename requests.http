@@ -1463,9 +1463,10 @@ Authorization: Bearer {{w5token}}
 # @w6mona (mona, محاسب: reports.accounts, from W6-11).
 # The steps come task by task (Task 3: W6-0 ... W6-5, Task 4: W6-6 ... W6-8,
 # Task 5: W6-9, W6-9b, W6-10, Task 6: W6-11 ... W6-14, Task 7: W6-15 ...
-# W6-18); the expected result is in the comment above
+# W6-18, Task 8: W6-19, W6-20); the expected result is in the comment above
 # each request. The same steps are checked by npm run test:e2e
-# (test/e2e/steps/week6.ts).
+# (test/e2e/steps/week6.ts; W6-20 only with E2E_BACKUP=1, because it needs
+# pg_dump 17: on Docker the api image has it).
 
 ### W6-0 Login as admin -> 201, data.access_token (@w6token), user.role.isSuperAdmin true, 68 permissions
 # @name w6login
@@ -1633,6 +1634,18 @@ Authorization: Bearer {{w6sara}}
 ### W6-18b sara asks for the sales by user -> 403 FORBIDDEN "You do not have permission to do this" (no reports.sales)
 GET {{baseUrl}}/reports/sales?groupBy=user
 Authorization: Bearer {{w6sara}}
+
+### W6-19 Health check WITHOUT a token -> 200 { "status": "ok", "version": "<package.json version>", "database": "ok" } (bare: no message / data)
+GET {{baseUrl}}/health
+
+### W6-20 Backup now (admin: backup.manage) -> 201 "Backup created successfully", data { fileName "drba7r-YYYY-MM-DD-HHmm.dump" (Cairo time), size (bytes), copyOk null (no BACKUP_COPY_DIR) }; the file is in ./backups (docker compose)
+# @name w6backup
+POST {{baseUrl}}/system/backups
+Authorization: Bearer {{w6token}}
+
+### W6-20b System status -> 200; database "ok", lastBackupFile = the file of W6-20, lastBackupSize = its size, backupCopyOk null, backupDir "/backups", backupCopyDir null, lastError null, backupWarning false
+GET {{baseUrl}}/system/status
+Authorization: Bearer {{w6token}}
 
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after the four big tests; same data)
@@ -4811,3 +4824,22 @@ Authorization: Bearer {{ex6token}}
 ### mona's dashboard (محاسب: cost.view, reports.daily and stock.view) -> 200 with profit, money and lowStock, every branch (branches.all)
 GET {{baseUrl}}/dashboard?date=2026-12-01
 Authorization: Bearer {{w6mona}}
+
+### ---------------------------------------------------------------------
+### 6) Backups and system status (Task 8)
+### ---------------------------------------------------------------------
+
+### The backup files of BACKUP_DIR, newest first -> 200; [ { fileName, size, createdAt, inCopyDir } ] (W6-20's file first)
+GET {{baseUrl}}/system/backups
+Authorization: Bearer {{ex6token}}
+
+### sara (بياع: no backup.manage) -> 403 FORBIDDEN "You do not have permission to do this"
+GET {{baseUrl}}/system/status
+Authorization: Bearer {{w6sara}}
+
+### The status without a token -> 401 UNAUTHORIZED (only GET /health is public)
+GET {{baseUrl}}/system/status
+
+### /health with any token or none -> 200 (it never reads the token)
+GET {{baseUrl}}/health
+Authorization: Bearer {{w6sara}}

@@ -56,3 +56,6 @@ pids
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 /generated/prisma
+
+# Backups (Week 6 Task 8: BACKUP_DIR of docker compose / local dev)
+backups/

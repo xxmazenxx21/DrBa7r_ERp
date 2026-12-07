@@ -63,6 +63,9 @@ Every successful response, in every module, is exactly:
     login                      -> data = { access_token, user: { id, username, branchId,
                                   role: { id, name, isSuperAdmin }, permissions } }
                                   (see auth.txt; GET /auth/me returns the same "user")
+    The ONE exception (Week 6 Task 8): GET /health (no token, for scripts and
+    monitors, not for the screens) answers bare { "status", "version",
+    "database" } (doc/week6/system.txt section 3).
 
 Example:
 {

@@ -1,10 +1,10 @@
 DrBa7r ERP - WEEK 6 FLOW (reports / التقارير, dashboard / لوحة المتابعة), start to finish
 =====================================================================================
 
->>> THIS FILE COVERS TASKS 1 - 7 (W6-0 ... W6-18). The backup and /health
->>> (Task 8), the installation on Windows (Task 9), the update with one
->>> command (Task 10) and the last steps of the big test (Task 11) come
->>> later and will be ADDED to this file.
+>>> THIS FILE COVERS TASKS 1 - 8 (W6-0 ... W6-20). The installation on
+>>> Windows (Task 9), the update with one command (Task 10) and the last
+>>> steps of the big test (Task 11) come later and will be ADDED to this
+>>> file.
 
 This file is SELF-CONTAINED: you can understand and build the Week 6 report
 screens and the Dashboard from it alone, even if you have never built a
@@ -13,8 +13,10 @@ label next to it, e.g. Daily report (التقرير اليومي). Every request
 rule and error below was checked against the backend code, and every answer
 in section 5 is a REAL answer: an empty database, then requests.http from
 W2-0 to W6-18 (the Week 2, 3, 4, 5 and 6 big tests) over HTTP against
-docker compose, on 2026-12-07. The same steps pass in npm run test:e2e
-(test/e2e/steps/week6.ts, the fixed clock 2026-12-07).
+docker compose, on 2026-12-07; W6-19 / W6-20 (the backup) against the api
+image of Task 8 (pg_dump 17) on the same data, on 2026-12-08. The same steps
+pass in npm run test:e2e (test/e2e/steps/week6.ts, the fixed clock
+2026-12-07; W6-20 only with E2E_BACKUP=1).
 
 Two readers:
   - the frontend developer (paste this file into a Claude chat and ask), and
@@ -23,7 +25,8 @@ Two readers:
 
 The module docs (every key, every error): doc/week6/reports.txt (daily,
 sales, purchases, stock), doc/week6/accounting-reports.txt (income
-statement, balance sheet, VAT, aging), doc/week6/dashboard.txt. What
+statement, balance sheet, VAT, aging), doc/week6/dashboard.txt,
+doc/week6/system.txt (backups, system status, /health). What
 changed on old screens: doc/FRONTEND_WEEK6_READ_FIRST.txt PART 0.
 
 Backend: run it locally with Docker (git pull origin main, then
@@ -64,8 +67,11 @@ Week 6 READS it back for the people who run the company:
   - 6 new permissions (68 in all) and the default roles updated (Task 1),
   - automated tests of the whole story: npm run test:e2e (Task 2; nothing
     for the frontend),
-  - later (Tasks 8 - 11, added here when done): backup, /health,
-    installation, update.
+  - backups (النسخ الاحتياطي, Task 8): a backup of the database every day
+    by itself, a second copy, the old ones deleted; ONE admin screen (the
+    state, the list, "backup now") and a red warning on the Dashboard when
+    the last backup is old; GET /health for scripts,
+  - later (Tasks 9 - 11, added here when done): installation, update.
 No old number changed: the trial balance is still 15,050.40 = 15,050.40,
 Maadi 73 brushes, integrity ok. Printing and Excel export are done in the
 FRONTEND (decision 15): the backend answers JSON only.
@@ -158,6 +164,12 @@ Ids in the query
   advance (مدفوع مقدم)              payments bigger than the debts
   Dashboard (لوحة المتابعة)          GET /dashboard: today, month, top 5, 30-day chart,
                                     profit, money, lowStock
+  Backup (نسخة احتياطية)            a file drba7r-YYYY-MM-DD-HHmm.dump (Cairo time) =
+                                    the whole database (pg_dump)
+  Second copy (النسخة التانية)        the same file in another folder (OneDrive, a USB disk)
+  backupWarning (تحذير الباك أب)     true = no backup, the last one older than 48 hours,
+                                    or the second copy failed
+  Restore (استرجاع)                  put a backup back: a script, by hand (not on a screen)
   receivables (لينا عند العملاء)      1103 balance
   payables (علينا للموردين)          2101 balance
   🔒 = a hidden cost key (absent without cost.view)
@@ -166,7 +178,7 @@ Ids in the query
     التقارير: reports.daily التقرير اليومي (وأرصدة الفلوس في الـ Dashboard) ·
       reports.sales تقارير المبيعات والأرباح · reports.purchases تقارير
       المشتريات · reports.stock تقارير المخزن · dashboard.view لوحة المؤشرات
-    الإدارة: backup.manage النسخ الاحتياطي (used from Task 8)
+    الإدارة: backup.manage النسخ الاحتياطي (the backup screen, Task 8)
   The accounting reports use the old reports.accounts (الحسابات).
   Default roles: مدير 66 keys (every report) · محاسب 38 (every report) ·
   بياع 10 (dashboard.view only) · أمين مخزن 10 (reports.stock +
@@ -204,8 +216,12 @@ The 20 decisions (approved by the owner on 2026-12-07)
  15. Printing and Excel in the frontend; the backend answers JSON only.
  16. e2e: Jest + supertest, a wiped test database, a fixed clock (nothing
      for the UI).
- 17 - 20. Backup, update, installation, first administrator (Tasks 8 - 10,
-     added to this file later).
+ 17. Backup: inside the system every day (pg_dump), 30 days + the first of
+     each month for a year, a copy in an outside folder, a button; restore
+     with a script. UI: one screen (state, list, button) + the Dashboard
+     warning, only for backup.manage (section 11.10).
+ 18 - 20. Update, installation, first administrator (Tasks 9 - 10, added to
+     this file later).
 
 The 7 rules of Week 6 (the UI relies on them)
   1. Reports only READ (opening a report never changes anything).
@@ -221,7 +237,7 @@ The 7 rules of Week 6 (the UI relies on them)
 
 
 =====================================================================
-5. THE FULL FLOW, STEP BY STEP (W6-0 ... W6-18)
+5. THE FULL FLOW, STEP BY STEP (W6-0 ... W6-20)
 =====================================================================
 These are exactly the requests of requests.http, section "WEEK 6 - THE BIG
 TEST", right after "WEEK 5 - THE BIG TEST" on the same database (EMPTY before
@@ -571,6 +587,46 @@ STEP W6-18 / W6-18b - What sara may not do
   -> 403 { "statusCode": 403, "message": "You do not have permission to do this",
            "error": "Forbidden", "code": "FORBIDDEN", "field": null }
 
+---------------------------------------------------------------------
+STEP W6-19 - Is the system alive? (GET /health, Task 8)
+---------------------------------------------------------------------
+  GET /health   (NO token)
+Response 200: { "status": "ok", "version": "0.0.1", "database": "ok" }
+  - The only answer of the API WITHOUT { message, data }: a plain health
+    check for the update script (Task 10) and a monitor, not for a screen.
+  - version = package.json ("1.0.0" from Task 10).
+  - The database stopped -> 503 { "status": "error", "version": "0.0.1",
+    "database": "down" } (tried: it answers in under 5 seconds).
+
+---------------------------------------------------------------------
+STEP W6-20 / W6-20b - Backup now, then the system status (Task 8)
+---------------------------------------------------------------------
+  POST /system/backups   (admin; no body; backup.manage)
+Response 201:
+  { "message": "Backup created successfully",
+    "data": { "fileName": "drba7r-2026-12-08-0148.dump", "size": 161305, "copyOk": null } }
+  - The file is now in ./backups of the project (docker compose mounts it as
+    /backups). Its name is the Cairo time of the backup; size in bytes (a
+    number). copyOk null = no second folder is set (docker compose sets
+    none); true / false when BACKUP_COPY_DIR is set.
+  - What happened: pg_dump wrote drba7r-….dump.partial, pg_restore --list
+    read it back, then it was renamed; the old backups past 30 days / 12
+    months were deleted; backup-status.json was written.
+  GET /system/status   (admin)
+Response 200:
+  { "message": "System status returned successfully",
+    "data": { "version": "0.0.1", "database": "ok",
+              "lastBackupAt": "2026-12-07T23:48:18.805Z",
+              "lastBackupFile": "drba7r-2026-12-08-0148.dump", "lastBackupSize": 161305,
+              "backupCopyOk": null, "backupDir": "/backups", "backupCopyDir": null,
+              "lastError": null, "backupWarning": false } }
+  - lastBackupAt is UTC (23:48 UTC = 01:48 Cairo, the file name).
+  - backupWarning false: a good backup less than 48 hours old, no failed copy.
+  - The API also took one by itself 1 minute after it started (that day had
+    no backup yet): the list shows both.
+  - In the e2e (E2E_BACKUP=1) BACKUP_DIR is a temp folder: backupDir is that
+    folder and the list has exactly the one file.
+
 5.1 More examples ("WEEK 6 - MORE EXAMPLES", the same data; real answers)
 ---------------------------------------------------------------------
   daily ?date=2026-11-30 (no branch) -> the W6-4 numbers, branch null
@@ -590,6 +646,20 @@ STEP W6-18 / W6-18b - What sara may not do
     -> 859.52 all in d0_30, oldestDays 10
   dashboard (no date, 2026-12-07) -> today 0, month 12-01 -> 12-07 342.00, profit month 85.64
   mona's dashboard 2026-12-01 -> every block, the same numbers as W6-16
+  GET /system/backups -> the backup files newest first, e.g. (a run with a
+    second folder set):
+    [ { "fileName": "drba7r-2026-12-08-0144.dump", "size": 161258,
+        "createdAt": "2026-12-07T23:44:02.691Z", "inCopyDir": true },
+      { "fileName": "drba7r-2026-12-08-0143.dump", "size": 161233,
+        "createdAt": "2026-12-07T23:43:39.068Z", "inCopyDir": true } ]
+  sara GET /system/status -> 403 FORBIDDEN; no token -> 401; GET /health
+    with any token or none -> 200
+  Tried on Docker with a second folder (BACKUP_COPY_DIR): copyOk true,
+    inCopyDir true; two clicks at the same moment -> one 201, one 409
+    INVALID_STATUS "A backup is already running"; a wrong PG_BIN_DIR -> 500
+    BACKUP_FAILED "Backup failed" and lastError "pg_dump failed: spawn
+    /nope/bin/pg_dump ENOENT" (the last good backup kept, no .partial left);
+    433 old fake backups -> the last 30 days + 11 first-of-month files kept.
 
 Dates (why some numbers depend on the day you run requests.http)
   A document entry is dated by the DOCUMENT (invoiceDate ...). But a manual
@@ -649,6 +719,9 @@ The screen flow of every report: choose filters -> "عرض" -> table + totals
   - days not 1 - 365 -> 400 field days; includeZero not true / false -> 400 field includeZero
   - an unknown query key -> 400 "property X should not exist"
   - the aging cross-check fails -> 500 INTERNAL_ERROR (a bug: report it)
+  - backup now while one is running -> 409 INVALID_STATUS "A backup is
+    already running"; the backup failed -> 500 BACKUP_FAILED "Backup failed"
+    (the reason in GET /system/status lastError)
 
 
 =====================================================================
@@ -712,6 +785,14 @@ The screen flow of every report: choose filters -> "عرض" -> table + totals
     grossMargin, avgCost, stockValue (+ costPrice, unitCost, avgCostAfter,
     stockUnitCost, lineCost) are deleted at every depth for a user without
     cost.view. An object can become {} (stock-value totals).
+9.9 Backup: 1 minute after start, then every hour, when the backup folder
+    has no file of today (Cairo): pg_dump -> .partial -> pg_restore --list ->
+    rename -> the copy (a failed copy is not a failed backup) -> retention
+    in both folders (the last 30 days + the first of each of the last 12
+    months, the newest always kept; only files named like a backup) ->
+    backup-status.json. One at a time. backupWarning = no good backup, or
+    older than 48 hours, or the copy failed. Restore = scripts/restore.sh
+    (Docker) / restore.ps1 (Windows): never from the screen.
 
 
 =====================================================================
@@ -728,6 +809,7 @@ The screen flow of every report: choose filters -> "عرض" -> table + totals
   aging rows    balance desc, then code
   Dashboard     topProducts by netSales desc (5), salesChart by date (30),
                 lowStock items by shortage desc (10)
+  backups       GET /system/backups: the files newest first (by name = by time)
 
 
 =====================================================================
@@ -744,7 +826,7 @@ sara (بياع: Dashboard only, Nasr City, no cost).
      and Excel export in the browser (decision 15).
 11.3 Dashboard: cards today / month, top 5 table, a 30-point chart, and the
      profit / money / lowStock cards only when their key is in the answer.
-     Leave a place at the top for the backup warning (Task 8).
+     The red backup warning at the top: 11.10.
 11.4 Daily report: 4 cards + cash table per account (expandable lines) +
      newCredit + documents (click -> the document).
 11.5 Sales report: groupBy selector (7 values), the filters, the table, the
@@ -759,6 +841,25 @@ sara (بياع: Dashboard only, Nasr City, no cost).
      and totals; includeZero as a checkbox.
 11.9 Aging: type customers / suppliers, asOf, the 4 buckets + advance, the
      totals row; click a row -> the statement up to asOf.
+11.10 Backup screen (النسخ الاحتياطي), only when user.permissions has
+     "backup.manage" (or isSuperAdmin), in the admin menu:
+     - top: GET /system/status -> آخر نسخة (lastBackupAt in Cairo time +
+       "منذ X ساعة"), الحجم (lastBackupSize in KB / MB), النسخة التانية
+       (backupCopyOk true تمام / false فشلت / null مش متظبطة), فولدر النسخ
+       (backupDir), and a red box "آخر خطأ: <lastError>" when it is not null;
+     - the button "نسخة احتياطية دلوقتي" -> POST /system/backups: disable it
+       + a spinner until the answer; 201 -> "اتعملت نسخة احتياطية:
+       <fileName>" (copyOk false -> add "بس النسخة التانية فشلت"); 409 ->
+       "فيه نسخة احتياطية شغالة دلوقتي، استنى لما تخلص"; 500 BACKUP_FAILED
+       -> "النسخة الاحتياطية فشلت. بلّغ الدعم الفني"; then reload the state
+       and the list;
+     - the list: GET /system/backups -> الملف · الوقت · الحجم · في النسخة
+       التانية (✓ / ✗). No download / delete / restore buttons.
+     - The Dashboard warning: for a backup.manage user, call GET
+       /system/status when the Dashboard opens; backupWarning true -> a red
+       bar at the top "⚠ آخر نسخة احتياطية قديمة أو فشلت. افتح شاشة النسخ
+       الاحتياطي." linking to this screen. Other users: never call it.
+     - GET /health is NOT for a screen.
 
 
 =====================================================================
@@ -771,6 +872,8 @@ The exact BEFORE / AFTER is in doc/FRONTEND_WEEK6_READ_FIRST.txt PART 0:
     "التقارير" (0.2).
   - Integrity check: INVENTORY_VALUE's stockValue is a hidden cost key now
     (0.3).
+  Task 8 (backups) changed nothing old for the frontend (new endpoints
+  only, a new error code BACKUP_FAILED).
   Nothing else in Weeks 1 - 5 changed: every old request gives the same
   status and body as before Week 6 (npm run test:e2e checks the four old
   big tests on every task).

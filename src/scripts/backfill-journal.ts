@@ -12,6 +12,9 @@ import { JournalBackfillService } from '../journal/journal-backfill.service';
  * still 0 so the API starts. Only a crash (e.g. no database) exits with 1.
  */
 async function main() {
+  // This short script loads the whole AppModule: no automatic backup timers
+  // in it (Week 6 Task 8; the API started right after it takes the backups).
+  process.env.BACKUP_AUTO = 'false';
   const app = await NestFactory.createApplicationContext(AppModule, {
     logger: ['error', 'warn', 'log'],
   });

@@ -6,8 +6,12 @@
  *   - NODE_ENV=test + APP_FIXED_NOW: the fixed clock (src/utils/clock.ts),
  *     "today" is 2026-12-07 10:00 Cairo time inside the tests only.
  *   - JWT_SECRET: a secret for the tests only.
+ *   - BACKUP_DIR: a new temp folder (Week 6 Task 8), never the real backups;
+ *     no second copy. The automatic backup is always off when NODE_ENV=test.
  */
 import { config } from 'dotenv';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 config({ quiet: true });
 
@@ -24,3 +28,8 @@ process.env.DATABASE_URL = testUrl;
 process.env.APP_FIXED_NOW = '2026-12-07T10:00:00+02:00';
 process.env.JWT_SECRET = 'e2e-test-secret-not-for-production';
 process.env.JWT_EXPIRES_IN = '12h';
+process.env.BACKUP_DIR = join(
+  tmpdir(),
+  `drba7r-e2e-backups-${process.pid}-${Date.now()}`,
+);
+delete process.env.BACKUP_COPY_DIR;

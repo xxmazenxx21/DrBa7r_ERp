@@ -110,6 +110,18 @@ docker compose up -d --build
 
 `-v` deletes the database volume. On the next start the tables are created again (migrations) and the `admin` / `admin123` user is created again.
 
+### 7. Backups and restore
+
+The API takes a backup of the database **by itself** every day (1 minute after it starts, then every hour if today's backup is missing) into **`./backups`** of the project folder: `drba7r-YYYY-MM-DD-HHmm.dump` (Cairo time; ignored by git). It keeps the last 30 days + the first backup of each of the last 12 months. The admin sees them in the backup screen (`GET /system/status`, `GET / POST /system/backups`, permission `backup.manage`); `GET /health` (no token) says whether the API and its database answer. Details: [`doc/week6/system.txt`](doc/week6/system.txt).
+
+To put a backup back (it **replaces the whole database**; it asks you to type `YES` and first saves the current database as `backups/safety-before-restore-….dump`):
+
+```bash
+scripts/restore.sh backups/drba7r-2026-12-08-0300.dump
+```
+
+Then open `GET /accounts/integrity` as the admin: it must say `"ok": true`.
+
 ### Everyday commands
 
 | What                                  | Command                                                            |
@@ -181,8 +193,8 @@ Host: localhost   Port: 5433   User: erp   Password: erp_password   Database: er
 >    [`doc/FRONTEND_WEEK6_READ_FIRST.txt`](doc/FRONTEND_WEEK6_READ_FIRST.txt): what is new / changed in Week 6 (updated with every Week 6 task; PART 0 = changes to screens you already built)
 >    [`doc/week6/00-overview.txt`](doc/week6/00-overview.txt): the Week 6 plan: the 20 decisions, the 7 rules, modules by task, the 6 new permissions (68 in all) and the default roles, the shared report rules
 >    ([`doc/week6/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week6/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 6 makes to Week 1–5 modules and docs, task by task)
->    [`doc/week6/week6flow.txt`](doc/week6/week6flow.txt): the whole Week 6 flow so far (a reports primer, W6-0 … W6-18 step by step with the real answers; backup / install / update are added with Tasks 8 - 11): read it after PART 0
->    Module docs: [`doc/week6/reports.txt`](doc/week6/reports.txt) (the shared report rules, daily, sales, purchases, stock value / reorder / expiry), [`doc/week6/accounting-reports.txt`](doc/week6/accounting-reports.txt) (income statement, balance sheet, VAT, aging), [`doc/week6/dashboard.txt`](doc/week6/dashboard.txt) (the Dashboard blocks and their permissions)
+>    [`doc/week6/week6flow.txt`](doc/week6/week6flow.txt): the whole Week 6 flow so far (a reports primer, W6-0 … W6-20 step by step with the real answers, the backup; install / update are added with Tasks 9 - 11): read it after PART 0
+>    Module docs: [`doc/week6/reports.txt`](doc/week6/reports.txt) (the shared report rules, daily, sales, purchases, stock value / reorder / expiry), [`doc/week6/accounting-reports.txt`](doc/week6/accounting-reports.txt) (income statement, balance sheet, VAT, aging), [`doc/week6/dashboard.txt`](doc/week6/dashboard.txt) (the Dashboard blocks and their permissions), [`doc/week6/system.txt`](doc/week6/system.txt) (backups, system status, `/health`, restore)
 > 1. [`doc/FRONTEND_WEEK5_READ_FIRST.txt`](doc/FRONTEND_WEEK5_READ_FIRST.txt): what is new / changed in Week 5 (permissions, audit log, settings, import; updated with every Week 5 task)
 > 2. [`doc/week5/week5flow.txt`](doc/week5/week5flow.txt): the whole Week 5 flow (a primer on permissions, roles, branch scope, hidden cost, the audit log, settings, barcode, import; the big test step by step with the real answers) in one file
 > 3. [`doc/week5/00-overview.txt`](doc/week5/00-overview.txt): the Week 5 plan: decisions, rules, modules by task, the 62 permissions with their Arabic labels and the default roles (Week 6 added 6 keys: 68)
@@ -227,6 +239,8 @@ npm run start:dev         # http://localhost:3000, auto-reload
 
 Running without Docker doesn't create the admin user automatically. Run `node scripts/seed-admin.js` once, after the migrations.
 
-Tests: `npm test` (unit tests, no database) and `npm run test:e2e` (the four big tests of `requests.http`, W2-0 … W5-24, with one command, ~5 s). The e2e needs a TEST database: `docker compose up -d db` and `DATABASE_URL_TEST=postgresql://erp:erp_password@localhost:5433/drba7r_test?schema=public` in `.env` (see `.env.example`); every run deletes and re-creates that database (its name must end with `_test`) and uses a fixed clock (2026-12-07). Both must pass before every merge into `main` and before any update goes to a client.
+Tests: `npm test` (unit tests, no database) and `npm run test:e2e` (the big tests of `requests.http`, W2-0 … W6-20, with one command, ~6 s; W6-20, a real backup, only with `E2E_BACKUP=1` on a machine whose `pg_dump` is version 17, else it is skipped). The e2e needs a TEST database: `docker compose up -d db` and `DATABASE_URL_TEST=postgresql://erp:erp_password@localhost:5433/drba7r_test?schema=public` in `.env` (see `.env.example`); every run deletes and re-creates that database (its name must end with `_test`) and uses a fixed clock (2026-12-07). Both must pass before every merge into `main` and before any update goes to a client.
+
+Backups without Docker: `BACKUP_DIR` (default `./backups`), `BACKUP_COPY_DIR`, `BACKUP_KEEP_DAYS`, `BACKUP_KEEP_MONTHS`, `PG_BIN_DIR` (pg_dump / pg_restore **17**, else from the PATH) and `BACKUP_AUTO` in `.env` (see `.env.example`).
 
 Retroactive journal entries (Week 4 Task 6): `npm run build && npm run backfill:journal` writes the entries that old documents, stock movements and opening balances are missing (Docker runs it on every start; running it again creates nothing). Details: `doc/week4/00-overview.txt` "The retroactive entries (backfill)".

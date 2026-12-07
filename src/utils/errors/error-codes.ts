@@ -22,6 +22,9 @@ export const ErrorCode = {
   // (without it the status fallback would give BAD_REQUEST):
   UNBALANCED_ENTRY: 'UNBALANCED_ENTRY', // 400: a journal entry whose debits != credits (or < 2 lines, a line not debit OR credit)
   CREDIT_LIMIT_EXCEEDED: 'CREDIT_LIMIT_EXCEEDED', // 400: a credit sale would take the customer over its creditLimit
+  // Week 6 Task 8 (backup). 500, ALWAYS thrown with errorBody(...) (without it
+  // the status fallback would give INTERNAL_ERROR):
+  BACKUP_FAILED: 'BACKUP_FAILED', // 500: pg_dump / pg_restore --list / the file failed (details in the log + lastError)
 } as const;
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 

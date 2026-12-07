@@ -1,0 +1,173 @@
+System API Documentation (الباك أب وحالة النظام) - Week 6 Task 8
+==============================================================
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+What this is
+------------
+The system takes a backup of the WHOLE database by itself every day
+(pg_dump), keeps a second copy in another folder (OneDrive / Google Drive /
+a USB disk) and deletes the old ones. The admin screen shows the backup
+state, the list of backup files and a "backup now" (نسخة احتياطية دلوقتي)
+button. GET /health tells a script or a monitor that the system and its
+database answer. Restoring a backup is NOT an endpoint: it is a script run by
+hand (scripts/restore.sh on Docker, restore.ps1 on Windows with Task 9),
+section 6.
+Code: src/system (SystemController, BackupService; the pure parts in
+backup-files.ts with their unit tests backup-files.spec.ts). Decision 17. No
+new table: the state is a file, backup-status.json, in the backup folder.
+
+Authentication & access
+-----------------------
+  GET  /health          @Public(): NO token (the update script of Task 10, a
+                        monitor). The third public route, after the two logins.
+  GET  /system/status   backup.manage
+  GET  /system/backups  backup.manage
+  POST /system/backups  backup.manage
+  backup.manage (النسخ الاحتياطي, group الإدارة): of the default roles only
+  role-admin (مدير) has it; the system administrator (مدير النظام) passes
+  everything. 401 no / bad token; 403 FORBIDDEN field null without it.
+  Not branch-scoped. A backup writes no audit line (it changes no data; owner
+  decision, Task 8).
+
+1) Settings (.env, see .env.example)
+------------------------------------
+  variable            default        meaning
+  BACKUP_DIR          ./backups      the folder of the backups (relative = from where the API runs)
+  BACKUP_COPY_DIR     (empty)        the folder of the second copy; empty = no second copy
+  BACKUP_KEEP_DAYS    30             keep every backup of the last N days (a whole number >= 1)
+  BACKUP_KEEP_MONTHS  12             + the FIRST backup of each of the last N months (>= 0)
+  PG_BIN_DIR          (empty = PATH) the folder of pg_dump / pg_restore (Windows:
+                                     C:\Program Files\PostgreSQL\17\bin)
+  BACKUP_AUTO         true           the automatic backup; ALWAYS off when NODE_ENV=test
+  A value that can't be read (BACKUP_KEEP_DAYS=abc) -> its default + a warning
+  in the log. pg_dump / pg_restore must be version 17, like the server (an
+  older pg_dump refuses a newer server).
+  docker compose: BACKUP_DIR=/backups = ./backups of the project (bind mount),
+  so the files are on your machine; the other variables are not passed (the
+  defaults apply, no second copy). The api image installs postgresql-client-17
+  from apt.postgresql.org.
+
+2) The backup (BackupService)
+-----------------------------
+  When: 1 minute after the API starts, then every hour: if BACKUP_DIR has no
+    backup file of TODAY's Cairo date, take one. So one a day, and a machine
+    that was off at night takes it when it is turned on.
+  The file: drba7r-YYYY-MM-DD-HHmm.dump, Cairo time (drba7r-2026-12-08-0143.dump).
+    A second backup in the same minute replaces the first.
+  How: pg_dump --format=custom --no-owner through execFile (no shell), the
+    connection = DATABASE_URL without the password (it goes in PGPASSWORD, so
+    it is never on a command line, in the log or in lastError) and without
+    ?schema=. It writes <name>.partial, checks it with pg_restore --list,
+    and only then renames it to the final name (a failed backup never leaves a
+    file that looks good; the .partial is deleted).
+  The copy: to BACKUP_COPY_DIR (via .partial + rename too). A failed copy is
+    NOT a failed backup: copyOk false (+ a warning in the log).
+  Retention (الاحتفاظ), in BOTH folders, only on files named like a backup
+    (anything else in the folder is never touched): keep every backup of the
+    last 30 days (today and the 29 days before) + the first backup of each of
+    the last 12 months (this month and the 11 before); the newest backup is
+    always kept; the rest is deleted. Example, one backup a day since
+    2025-10-01, today 2026-12-08: 30 daily (2026-11-09 ... 2026-12-08) + 11
+    monthly (2026-01-01 ... 2026-11-01) are kept.
+  The state: backup-status.json in BACKUP_DIR:
+    { "lastBackupAt": "2026-12-07T23:43:38.885Z", "lastFile": "drba7r-2026-12-08-0143.dump",
+      "size": 161233, "copyOk": true, "lastError": null, "lastErrorAt": null }
+    A good backup writes the first four and clears lastError / lastErrorAt; a
+    failure writes only lastError / lastErrorAt (the last good backup stays).
+  ONE backup at a time: a second "backup now" while one runs -> 409; the hourly
+    check skips while one runs.
+
+3) GET /health
+--------------
+No token. SELECT 1 on the database (at most 5 seconds).
+  200 { "status": "ok", "version": "0.0.1", "database": "ok" }
+  503 { "status": "error", "version": "0.0.1", "database": "down" }
+  - The ONLY answer of the API that is not { message, data } (owner decision,
+    Task 8): a plain health check. Nothing else is in it (no error text).
+  - version = "version" of package.json, read once when the API starts
+    (1.0.0 comes with Task 10).
+  - For the update script (Task 10) and a monitor, NOT for the screens.
+
+4) GET /system/status
+---------------------
+200 "System status returned successfully":
+  { "message": "System status returned successfully",
+    "data": {
+      "version": "0.0.1",                               // الإصدار
+      "database": "ok",                                 // قاعدة البيانات: "ok" | "down"
+      "lastBackupAt": "2026-12-07T23:44:02.517Z",       // آخر نسخة (ISO, UTC) أو null
+      "lastBackupFile": "drba7r-2026-12-08-0144.dump",  // اسم الملف أو null
+      "lastBackupSize": 161258,                         // الحجم بالبايت (number) أو null
+      "backupCopyOk": true,                             // النسخة التانية: true | false (فشلت) | null (مفيش فولدر تاني)
+      "backupDir": "/backups",                          // فولدر النسخ
+      "backupCopyDir": "/backups-copy",                 // فولدر النسخة التانية أو null
+      "lastError": null,                                // آخر خطأ (يتمسح بعد أول نسخة سليمة)
+      "backupWarning": false } }                        // تحذير: true = مفيش نسخة، أو آخر نسخة أقدم من 48 ساعة، أو النسخة التانية فشلت
+  backupWarning = no good backup at all, OR the last good one is older than
+  48 hours, OR backupCopyOk is false. Real time (not the tests' fixed clock).
+
+5) The backup files and the button
+----------------------------------
+GET /system/backups -> 200 "Backups returned successfully", the backup files
+of BACKUP_DIR, newest first (a plain array, no pagination):
+  [ { "fileName": "drba7r-2026-12-08-0144.dump",  // اسم الملف
+      "size": 161258,                             // الحجم بالبايت
+      "createdAt": "2026-12-07T23:44:02.691Z",    // وقت الملف (ISO)
+      "inCopyDir": true },                        // موجود في فولدر النسخة التانية
+    ... ]
+  Only the files named like a backup (no .partial, no backup-status.json, no
+  safety-before-restore-*.dump).
+
+POST /system/backups (no body) -> 201 "Backup created successfully":
+  { "message": "Backup created successfully",
+    "data": { "fileName": "drba7r-2026-12-08-0144.dump", "size": 161258, "copyOk": true } }
+  copyOk: true | false (the copy failed, the backup is good) | null (no
+  BACKUP_COPY_DIR). Takes as long as pg_dump (seconds for a small database):
+  show a spinner.
+  Errors:
+  - another backup is running -> 409
+      { "statusCode": 409, "message": "A backup is already running",
+        "error": "Conflict", "code": "INVALID_STATUS", "field": null }
+      -> "فيه نسخة احتياطية شغالة دلوقتي، استنى لما تخلص"
+  - pg_dump / pg_restore --list / the file failed -> 500 (a NEW code)
+      { "statusCode": 500, "message": "Backup failed",
+        "error": "Internal Server Error", "code": "BACKUP_FAILED", "field": null }
+      -> "النسخة الاحتياطية فشلت. راجع حالة النظام (آخر خطأ)"
+      The details are NOT in the answer: GET /system/status lastError, e.g.
+      "pg_dump failed: spawn /nope/bin/pg_dump ENOENT" (a wrong PG_BIN_DIR).
+
+6) Restore (by hand, not an endpoint)
+-------------------------------------
+Docker / development, from the project folder:
+  scripts/restore.sh backups/drba7r-2026-12-08-0300.dump
+  1. checks the file with pg_restore --list (a bad file -> nothing changed),
+  2. asks you to type YES,
+  3. a safety dump of the CURRENT database first:
+     backups/safety-before-restore-YYYY-MM-DD-HHMMSS.dump (the retention never
+     deletes it: not a backup file name),
+  4. docker compose stop api,
+  5. drop + create the database, pg_restore --no-owner --exit-on-error
+     --single-transaction (all or nothing),
+  6. docker compose start api (its start runs the migrations, so an older
+     backup is brought up to date) and waits for GET /health.
+  Then open GET /accounts/integrity as the admin: "ok": true.
+  It uses pg_dump / pg_restore / psql INSIDE the db container (postgres:17).
+  Windows: restore.ps1 (Task 9).
+Tried for real (Task 8): a backup of the big tests' data (W2-0 ... W6-18)
+restored into another database + the API on it (PORT=3001): trial balance
+15,050.40 = 15,050.40, integrity ok; and restore.sh itself on Docker (a
+branch added after the backup was gone, 15,050.40, integrity ok).
+
+7) Checked by the tests
+-----------------------
+  npm test: backup-files.spec.ts (file names in Cairo time, the retention
+    rule, the pg_dump connection, the settings); route-permissions.spec.ts
+    (GET /health is the third @Public route).
+  npm run test:e2e: W6-19 (GET /health without a token -> 200 ok / ok);
+    W6-20 (POST /system/backups -> 201, the file exists; GET /system/status
+    -> lastBackupFile = that file, backupWarning false) ONLY with
+    E2E_BACKUP=1 (it needs pg_dump 17); without it the step is skipped and
+    says so. BACKUP_DIR in the e2e = a temp folder, deleted at the end.

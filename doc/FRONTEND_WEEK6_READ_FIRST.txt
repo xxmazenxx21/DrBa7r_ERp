@@ -5,11 +5,17 @@ FRONTEND - READ THIS FIRST (Week 6 backend changes: reports, dashboard, delivery
 >>> below after every pull.
 
 >>> READ doc/week6/week6flow.txt RIGHT AFTER PART 0: the whole Week 6 story
->>> (W6-0 ... W6-18) step by step with the real answers. The module docs:
+>>> (W6-0 ... W6-20) step by step with the real answers. The module docs:
 >>> doc/week6/reports.txt, doc/week6/accounting-reports.txt,
->>> doc/week6/dashboard.txt.
+>>> doc/week6/dashboard.txt, doc/week6/system.txt.
 
-Last update: Week 6 docs (no code change): week6flow.txt and the three
+Last update: Week 6 Task 8 (backups, system status, health check, النسخ
+الاحتياطي وحالة النظام): THREE new endpoints for the backup screen,
+GET /system/status and GET / POST /system/backups (+ the red warning on the
+Dashboard), PART 7; and GET /health (for scripts, not for screens). A new
+error code BACKUP_FAILED (500). No old screen changed (no PART 0 entry).
+
+Before that, Week 6 docs (no code change): week6flow.txt and the three
 module docs above; PART 5.1 fixed (no dateTo = no upper limit, not "up to
 today"). No old screen changed (no PART 0 entry).
 
@@ -50,7 +56,7 @@ they will open: PART 1.
 Changes to screens you already built (Weeks 1 - 5): PART 0 - check it first.
 The new permissions: PART 1. The daily report: PART 2. Sales and purchases:
 PART 3. Stock: PART 4. Financial statements and VAT: PART 5. Aging and the
-Dashboard: PART 6. (The backup screen comes with Task 8 in its own PART.)
+Dashboard: PART 6. The backup screen and the backup warning: PART 7.
 The whole Week 6 plan (decisions, rules, modules by task, the 6 new
 permissions, the default roles, the 15 new endpoints):
 doc/week6/00-overview.txt. Who may call every endpoint:
@@ -792,9 +798,97 @@ Answer 200 (W6-16, the admin, date=2026-12-01):
   - W6-17: sara (بياع, Nasr City) on the same day gets branch = فرع مدينة
     نصر, today 0 / "0.00", month "0.00", topProducts [], 30 points of
     "0.00", lowStock count 1, and NO "profit" and NO "money" keys.
-  - A red "the last backup is old" warning comes with Task 8 (backup):
-    leave a place for it at the top of the Dashboard.
+  - The red "the last backup is old" warning at the top of the Dashboard
+    comes from GET /system/status (backup.manage only): PART 7.3.
   Errors: another branch for a scoped user -> 403 FORBIDDEN field branchId
     "You can only work on your own branch" -> "مسموحلك تشتغل على فرعك بس";
     a branchId that doesn't exist -> 404; date not a real day -> 400 field
     date; no dashboard.view -> 403.
+
+=====================================================================
+PART 7 - BACKUPS AND SYSTEM STATUS (النسخ الاحتياطي وحالة النظام, Task 8)
+=====================================================================
+The system takes a backup of the whole database BY ITSELF every day
+(pg_dump), keeps a second copy in another folder when one is set, and
+deletes the old ones (the last 30 days + the first backup of each of the
+last 12 months). The admin gets ONE screen: the state, the list, a button.
+Restoring a backup is NOT on the screen: it is a script the technician runs
+by hand (doc/week6/system.txt section 6). Full details:
+doc/week6/system.txt.
+
+Who sees it: the key "backup.manage" (النسخ الاحتياطي) in user.permissions,
+or user.role.isSuperAdmin. Of the default roles only مدير (role-admin) has
+it. Without it: no menu item, no warning (the three endpoints answer 403).
+
+7.1 The backup screen (شاشة النسخ الاحتياطي)
+    Top: the state, from GET /system/status (backup.manage):
+      { "message": "System status returned successfully",
+        "data": {
+          "version": "0.0.1",                               // إصدار السيستم
+          "database": "ok",                                 // قاعدة البيانات: "ok" شغالة / "down" واقعة
+          "lastBackupAt": "2026-12-07T23:44:02.517Z",       // آخر نسخة احتياطية (UTC: اعرضه بتوقيت القاهرة) أو null
+          "lastBackupFile": "drba7r-2026-12-08-0144.dump",  // اسم ملف آخر نسخة أو null
+          "lastBackupSize": 161258,                         // حجمها بالبايت (رقم مش string) أو null
+          "backupCopyOk": true,                             // النسخة التانية: true اتعملت / false فشلت / null مفيش فولدر تاني
+          "backupDir": "/backups",                          // فولدر النسخ
+          "backupCopyDir": "/backups-copy",                 // فولدر النسخة التانية أو null
+          "lastError": null,                                // آخر خطأ (بيتمسح بعد أول نسخة سليمة) أو null
+          "backupWarning": false } }                        // true = اعرض التحذير الأحمر (7.3)
+      Show: آخر نسخة (date + time in Cairo, and "منذ X ساعة"), الحجم (KB / MB),
+      النسخة التانية (تمام / فشلت / مش متظبطة), فولدر النسخ, and when lastError
+      is not null a red box "آخر خطأ: <lastError>" (technical text, show it
+      as is: it is for the technician).
+    Middle: the button "نسخة احتياطية دلوقتي" -> POST /system/backups (no body):
+      201 { "message": "Backup created successfully",
+            "data": { "fileName": "drba7r-2026-12-08-0144.dump", "size": 161258, "copyOk": true } }
+      copyOk: true / false (the copy failed: the backup itself is GOOD) / null
+      (no second folder). It takes as long as pg_dump (seconds; a big
+      database longer): disable the button and show a spinner until the
+      answer. After it: reload the state and the list.
+      Messages: 201 -> "اتعملت نسخة احتياطية: <fileName>"; copyOk false ->
+      add "بس النسخة التانية فشلت، راجع فولدر النسخة التانية".
+    Bottom: the list, GET /system/backups (backup.manage), newest first, no
+      pagination:
+      { "message": "Backups returned successfully",
+        "data": [ { "fileName": "drba7r-2026-12-08-0144.dump",  // اسم الملف
+                    "size": 161258,                             // الحجم بالبايت
+                    "createdAt": "2026-12-07T23:44:02.691Z",    // وقت النسخة (UTC)
+                    "inCopyDir": true },                        // موجودة في الفولدر التاني
+                  { "fileName": "drba7r-2026-12-08-0143.dump", "size": 161233,
+                    "createdAt": "2026-12-07T23:43:39.068Z", "inCopyDir": true } ] }
+      Columns: الملف · الوقت · الحجم · في النسخة التانية (✓ / ✗). Read only:
+      no download, no delete, no restore button (decision 17).
+    The file name is the Cairo time of the backup: drba7r-YYYY-MM-DD-HHmm.dump.
+
+7.2 Errors of the button
+    - another backup is running (the daily one, or a second click) -> 409
+        { "statusCode": 409, "message": "A backup is already running",
+          "error": "Conflict", "code": "INVALID_STATUS", "field": null }
+        -> "فيه نسخة احتياطية شغالة دلوقتي، استنى لما تخلص"
+    - the backup failed -> 500, a NEW code BACKUP_FAILED:
+        { "statusCode": 500, "message": "Backup failed",
+          "error": "Internal Server Error", "code": "BACKUP_FAILED", "field": null }
+        -> "النسخة الاحتياطية فشلت. بلّغ الدعم الفني"; then reload the state:
+        lastError has the reason (e.g. "pg_dump failed: spawn /nope/bin/pg_dump
+        ENOENT" = a wrong PG_BIN_DIR) and backupWarning stays as it was.
+    - no backup.manage -> 403 FORBIDDEN field null (hide the screen instead).
+
+7.3 The red warning on the Dashboard (تحذير الباك أب)
+    For a user with backup.manage (or isSuperAdmin) ONLY: when the Dashboard
+    opens, call GET /system/status too (GET /dashboard does NOT carry it:
+    every block has its own permission, decision 14). When
+    data.backupWarning is true, show a red bar at the top of the Dashboard:
+      "⚠ آخر نسخة احتياطية قديمة أو فشلت. افتح شاشة النسخ الاحتياطي."
+    with a link to the backup screen. backupWarning is true when:
+      - there is no backup at all (lastBackupAt null), or
+      - the last good backup is older than 48 hours, or
+      - the second copy failed (backupCopyOk false).
+    A user without backup.manage never calls it (403) and sees no warning.
+
+7.4 GET /health (NOT for the screens)
+    No token. 200 { "status": "ok", "version": "0.0.1", "database": "ok" },
+    503 { "status": "error", "version": "0.0.1", "database": "down" }.
+    The only answer of the API without { message, data }. It is for the
+    update script (Task 10) and a monitor; the screens use GET /system/status.
+
+Checked on every run by npm run test:e2e (W6-19; W6-20 with E2E_BACKUP=1).

@@ -60,6 +60,7 @@ const ORDER = [
   'import', // Week 5 Task 9
   'reports', // Week 6
   'dashboard', // Week 6 Task 7
+  'system', // Week 6 Task 8 (GET /health, /system/*)
 ];
 
 function controllerFiles(dir) {
@@ -180,7 +181,7 @@ const text = [
   '  a.b + c.d          @Permissions(...): the role needs ALL the keys listed',
   '  any of: a.b | c.d  @PermissionsAny(...): the role needs AT LEAST ONE of them',
   '  AnyUser            @AnyUser(): any logged-in user (dropdowns, GET /auth/me)',
-  '  Public             @Public(): no token at all (login only)',
+  '  Public             @Public(): no token at all (the two logins + GET /health)',
   'The system administrator (role-superadmin, isSuperAdmin) passes EVERY row.',
   'No / bad / expired token, or a deleted user -> 401 UNAUTHORIZED.',
   'Refused -> 403 { "statusCode": 403, "message": "You do not have permission to do this",',

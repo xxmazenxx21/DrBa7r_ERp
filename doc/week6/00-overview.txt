@@ -17,6 +17,7 @@ The Week 6 files (more come with the tasks):
                                             purchases, stock value / reorder / expiry
   doc/week6/accounting-reports.txt          income statement, balance sheet, VAT, aging
   doc/week6/dashboard.txt                   the Dashboard: blocks, permissions, numbers
+  doc/week6/system.txt                      backups, system status, /health, restore
   doc/week5/permissions.txt                 who may call EVERY endpoint (generated from the
                                             code; it stays in doc/week5 and lists all weeks)
 
@@ -35,7 +36,7 @@ Base URL
 http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
 
 
-Where we are: Tasks 1 - 7 done
+Where we are: Tasks 1 - 8 done
 ------------------------------
 Task 1 (setup) added the permissions and the shared report rules. No new
 endpoint, and every old answer is the same except the permission lists:
@@ -190,6 +191,38 @@ Task 7 (aging and the Dashboard) adds 2 endpoints:
     reports.daily (accountTotals up to date, the line's branch), lowStock
     only with stock.view (ReportsService.reorderRows(), the reorder report).
   - Answers and keys: FRONTEND PART 6.
+
+Task 8 (backups, system status, health check) adds 4 endpoints (new module
+src/system: SystemController + BackupService; doc/week6/system.txt):
+  - The automatic backup (@nestjs/schedule 6, the CommonJS line for Nest 11):
+    1 minute after start, then every hour, when BACKUP_DIR has no file of
+    today's Cairo date: pg_dump --format=custom --no-owner (execFile, no
+    shell; the password in PGPASSWORD, ?schema= dropped) into a .partial,
+    checked with pg_restore --list, renamed drba7r-YYYY-MM-DD-HHmm.dump; a
+    copy in BACKUP_COPY_DIR (a failed copy = copyOk false, not a failed
+    backup); retention filesToDelete() (pure, unit tests backup-files.spec.ts:
+    the last 30 days + the first of each of the last 12 months, the newest
+    always kept) in both folders; backup-status.json in BACKUP_DIR (no
+    table). Never automatic when NODE_ENV=test (nor in the backfill script).
+  - GET /health (@Public, the third public route): 200 { status "ok",
+    version, database "ok" } / 503 database "down"; the only answer without
+    { message, data } (owner decision). version = package.json, read once.
+  - GET /system/status, GET /system/backups, POST /system/backups
+    (backup.manage): the state + backupWarning (no backup / older than 48
+    hours / copy failed), the files, "backup now". One backup at a time
+    (409 INVALID_STATUS "A backup is already running"); a failure -> 500
+    BACKUP_FAILED "Backup failed" (a new error code; details only in the log
+    and lastError). No audit line (owner decision: no data changes).
+  - Settings in .env: BACKUP_DIR (./backups), BACKUP_COPY_DIR, BACKUP_KEEP_DAYS
+    (30), BACKUP_KEEP_MONTHS (12), PG_BIN_DIR, BACKUP_AUTO (true).
+  - Docker: the api image has postgresql-client-17 (apt.postgresql.org),
+    BACKUP_DIR=/backups = ./backups (bind mount, git-ignored).
+    scripts/restore.sh <file.dump>: check the file, type YES, safety dump,
+    stop api, drop + create, pg_restore --no-owner, start api, then
+    GET /accounts/integrity. Tried for real: trial balance 15,050.40 =
+    15,050.40 and integrity ok on the restored database.
+  - e2e: W6-19 (GET /health), W6-20 (a real backup, only with E2E_BACKUP=1:
+    it needs pg_dump 17). Answers and keys: FRONTEND PART 7.
 
 
 The Week 6 story

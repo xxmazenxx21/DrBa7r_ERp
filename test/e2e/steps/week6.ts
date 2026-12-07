@@ -6,8 +6,14 @@
  * Tokens: w6token (admin, مدير النظام), w6sara (sara, بياع, Nasr City only,
  * no cost.view, no reports.*, has dashboard.view).
  * The steps are added task by task (Task 3: W6-0 ... W6-5, Task 4: W6-6 ...
- * W6-8, Task 5: W6-9, W6-9b, W6-10).
+ * W6-8, Task 5: W6-9, W6-9b, W6-10, Task 6: W6-11 ... W6-14, Task 7:
+ * W6-15 ... W6-18, Task 8: W6-19, W6-20).
+ * W6-20 (a real backup with pg_dump) runs only with E2E_BACKUP=1, on a
+ * machine whose pg_dump / pg_restore are version 17 (PG_BIN_DIR or the PATH);
+ * BACKUP_DIR is a temp folder (test/e2e/env.ts), deleted at the end.
  */
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { expectError, expectStatus, id, Json, list, text } from '../app';
 import { api, ctx } from '../context';
 import { stripCost } from '../../../src/utils/permissions/cost-fields.interceptor';
@@ -806,4 +812,62 @@ export function week6(): void {
     expectError(sales, 403, 'FORBIDDEN', null);
     expect(sales.body.message).toBe('You do not have permission to do this');
   });
+
+  it('W6-19 GET /health WITHOUT a token -> 200 { status "ok", version (package.json), database "ok" } and nothing else', async () => {
+    const res = await api().get('/health');
+    expectStatus(res, 200);
+    const pkg = JSON.parse(
+      readFileSync(join(__dirname, '..', '..', '..', 'package.json'), 'utf8'),
+    ) as { version: string };
+    expect(res.body).toEqual({
+      status: 'ok',
+      version: pkg.version,
+      database: 'ok',
+    });
+  });
+
+  const backupIt = process.env.E2E_BACKUP === '1' ? it : it.skip;
+  backupIt(
+    `W6-20 POST /system/backups -> 201 { fileName drba7r-….dump, size, copyOk null }, the file exists; GET /system/status -> lastBackupFile = that file, backupWarning false${process.env.E2E_BACKUP === '1' ? '' : ' (SKIPPED: set E2E_BACKUP=1 on a machine with pg_dump 17)'}`,
+    async () => {
+      const dir = process.env.BACKUP_DIR ?? '';
+      try {
+        const res = await api().post('/system/backups', {}, ctx.w6token);
+        expectStatus(res, 201);
+        expect(res.body.message).toBe('Backup created successfully');
+        const d = res.body.data;
+        expect(text(d.fileName)).toMatch(
+          /^drba7r-\d{4}-\d{2}-\d{2}-\d{4}\.dump$/,
+        );
+        const file = join(dir, text(d.fileName));
+        expect(existsSync(file)).toBe(true);
+        expect(existsSync(`${file}.partial`)).toBe(false);
+        expect(d.size).toBe(statSync(file).size);
+        expect(Number(d.size)).toBeGreaterThan(0);
+        expect(d.copyOk).toBeNull();
+
+        const status = await api().get('/system/status', ctx.w6token);
+        expectStatus(status, 200);
+        const s = status.body.data;
+        expect([
+          s.database,
+          s.lastBackupFile,
+          s.lastBackupSize,
+          s.backupCopyOk,
+          s.backupDir,
+          s.backupCopyDir,
+          s.lastError,
+          s.backupWarning,
+        ]).toEqual(['ok', d.fileName, d.size, null, dir, null, null, false]);
+
+        const files = await api().get('/system/backups', ctx.w6token);
+        expectStatus(files, 200);
+        expect(
+          list(files.body.data).map((f) => [f.fileName, f.size, f.inCopyDir]),
+        ).toEqual([[d.fileName, d.size, false]]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 }
