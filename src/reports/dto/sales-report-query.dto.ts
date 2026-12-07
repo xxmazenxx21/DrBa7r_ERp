@@ -5,8 +5,10 @@ import type { TradeGroupBy } from '../trade-grouping';
 
 /**
  * GET /reports/sales (تقرير المبيعات والأرباح, Week 6 Task 4):
- * ?groupBy (required) + the period + optional filters. Every id: missing /
- * deleted -> 404 (the branch: reportBranch()).
+ * ?groupBy (required) + the period + optional filters. branchId: missing /
+ * deleted -> 404 (reportBranch()). customerId / productId / categoryId /
+ * userId look at the past (assertHistoryId): a soft-deleted id is accepted
+ * (its history), 404 only for an id that never existed.
  */
 export class SalesReportQueryDto extends ReportPeriodDto {
   // تجميع حسب: product | category | customer | user | branch | day | month

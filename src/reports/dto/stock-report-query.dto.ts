@@ -10,9 +10,11 @@ import {
 
 /**
  * The stock reports (تقارير المخزن, Week 6 Task 5) read the CURRENT balance
- * (ProductInventory): no period. Every id: missing / deleted -> 404; the
- * branch through reportBranch(), a warehouse of another branch -> 403 field
- * warehouseId.
+ * (ProductInventory): no period. branchId and warehouseId: missing / deleted
+ * -> 404 (the branch through reportBranch(); assertQueryId for the
+ * warehouse), a warehouse of another branch -> 403 field warehouseId.
+ * categoryId looks at the past (assertHistoryId): a soft-deleted category is
+ * accepted, 404 only for an id that never existed.
  */
 
 /** GET /reports/reorder?branchId&warehouseId */
