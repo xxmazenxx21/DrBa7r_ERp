@@ -140,16 +140,18 @@ export interface Totals {
 
 /**
  * SUM(debit), SUM(credit) of the counted lines per account (ONE groupBy),
- * optionally up to a date / for one branch (the line's branch).
+ * optionally from / up to a date (both inclusive, the entry date) and for
+ * one branch (the line's branch). dateFrom since Week 6 Task 6 (the income
+ * statement / VAT period); the old calls pass none.
  */
 export async function accountTotals(
   db: Db,
-  filter: { dateTo?: string; branchId?: string } = {},
+  filter: { dateFrom?: string; dateTo?: string; branchId?: string } = {},
 ): Promise<Map<string, Totals>> {
   const rows = await db.journalLine.groupBy({
     by: ['accountId'],
     where: {
-      ...countedLine({ dateTo: filter.dateTo }),
+      ...countedLine({ dateFrom: filter.dateFrom, dateTo: filter.dateTo }),
       ...(filter.branchId && { branchId: filter.branchId }),
     },
     _sum: { debit: true, credit: true },

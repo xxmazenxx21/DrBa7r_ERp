@@ -1,5 +1,6 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ReportsService } from './reports.service';
+import { AccountingReportsService } from './accounting-reports.service';
 import { DailyReportQueryDto } from './dto/daily-report-query.dto';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
 import { PurchasesReportQueryDto } from './dto/purchases-report-query.dto';
@@ -8,6 +9,11 @@ import {
   ReorderReportQueryDto,
   StockValueQueryDto,
 } from './dto/stock-report-query.dto';
+import {
+  BalanceSheetQueryDto,
+  IncomeStatementQueryDto,
+  VatReportQueryDto,
+} from './dto/accounting-report-query.dto';
 import { Permissions } from '../decorators/permissions.decorator';
 import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
@@ -19,7 +25,10 @@ import type { AuthUser } from '../guards/auth.guard';
  */
 @Controller('reports')
 export class ReportsController {
-  constructor(private readonly reportsService: ReportsService) {}
+  constructor(
+    private readonly reportsService: ReportsService,
+    private readonly accountingReports: AccountingReportsService,
+  ) {}
 
   // التقرير اليومي (Task 3)
   @Get('daily')
@@ -70,5 +79,26 @@ export class ReportsController {
   @Permissions(P.REPORTS_STOCK)
   expiry(@Query() query: ExpiryReportQueryDto, @CurrentUser() user: AuthUser) {
     return this.reportsService.expiry(query, user);
+  }
+
+  // قائمة الدخل (Task 6; reports.accounts, NOT branch-scoped)
+  @Get('income-statement')
+  @Permissions(P.REPORTS_ACCOUNTS)
+  incomeStatement(@Query() query: IncomeStatementQueryDto) {
+    return this.accountingReports.incomeStatement(query);
+  }
+
+  // الميزانية (Task 6)
+  @Get('balance-sheet')
+  @Permissions(P.REPORTS_ACCOUNTS)
+  balanceSheet(@Query() query: BalanceSheetQueryDto) {
+    return this.accountingReports.balanceSheet(query);
+  }
+
+  // تقرير الضريبة (Task 6)
+  @Get('vat')
+  @Permissions(P.REPORTS_ACCOUNTS)
+  vat(@Query() query: VatReportQueryDto) {
+    return this.accountingReports.vat(query);
   }
 }

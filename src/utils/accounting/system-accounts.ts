@@ -43,3 +43,11 @@ export const SYSTEM_ACCOUNT_IDS: Readonly<Record<SystemAccount, string>> = {
   INVENTORY_VARIANCE: 'acc-5102',
   GENERAL_EXPENSES: 'acc-5201',
 };
+
+/**
+ * The fixed id of the GROUP 51 تكلفة المبيعات of the default chart (a group,
+ * so it has no systemKey). Week 6 Task 6: the income statement's costOfSales
+ * = every leaf under it, at any depth (an account the client adds there
+ * shows up by itself); every other EXPENSE leaf = operatingExpenses.
+ */
+export const COST_OF_SALES_GROUP_ID = 'acc-51';

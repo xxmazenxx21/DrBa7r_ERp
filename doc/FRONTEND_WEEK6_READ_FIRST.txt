@@ -4,7 +4,12 @@ FRONTEND - READ THIS FIRST (Week 6 backend changes: reports, dashboard, delivery
 >>> This file is updated with every Week 6 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 6 Task 4 fix (report filters accept a DELETED user,
+Last update: Week 6 Task 6 (the financial statements and VAT, القوائم
+المالية والضريبة): THREE new endpoints, GET /reports/income-statement,
+GET /reports/balance-sheet and GET /reports/vat (PART 5). No old screen
+changed (no PART 0 entry).
+
+Before that, Week 6 Task 4 fix (report filters accept a DELETED user,
 customer, supplier, product or category: its history is shown; 404 only for
 an id that never existed). See PART 1 "the shared rules" and PART 3 "Errors".
 
@@ -31,8 +36,8 @@ they will open: PART 1.
 
 Changes to screens you already built (Weeks 1 - 5): PART 0 - check it first.
 The new permissions: PART 1. The daily report: PART 2. Sales and purchases:
-PART 3. Stock: PART 4. (The accounting reports, the Dashboard and the backup
-screen come with Tasks 6 - 8, each in its own PART.)
+PART 3. Stock: PART 4. Financial statements and VAT: PART 5. (The aging, the
+Dashboard and the backup screen come with Tasks 7 - 8, each in its own PART.)
 The whole Week 6 plan (decisions, rules, modules by task, the 6 new
 permissions, the default roles, the 15 new endpoints):
 doc/week6/00-overview.txt. Who may call every endpoint:
@@ -136,7 +141,8 @@ The income statement, the balance sheet, the VAT report and the aging use the
 old key reports.accounts (Tasks 6 - 7). An endpoint doesn't exist before its
 task (404); open so far: GET /reports/daily (Task 3), GET /reports/sales and
 GET /reports/purchases (Task 4), GET /reports/stock-value, /reorder and
-/expiry (Task 5).
+/expiry (Task 5), GET /reports/income-statement, /balance-sheet and /vat
+(Task 6).
 
 The shared rules of every report (Task 1, for the screens of Tasks 3 - 7):
   - ?dateFrom / ?dateTo: optional, YYYY-MM-DD, inclusive, on the document
@@ -516,3 +522,138 @@ Errors of the 3 reports:
       400 { "statusCode": 400, "message": [ "days must not be less than 1" ],
             "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "days" }
       -> "عدد الأيام لازم يكون من 1 لـ 365"
+
+
+=====================================================================
+PART 5 - FINANCIAL STATEMENTS AND VAT (القوائم المالية والضريبة, Task 6)
+=====================================================================
+Three reports from the JOURNAL ENTRIES (القيود), like the trial balance.
+Access: reports.accounts (default roles: مدير, محاسب; the system
+administrator). NOT branch-scoped: any user with reports.accounts sees the
+whole company (the same as GET /accounts/trial-balance). Only reads.
+Every amount is a string with 2 decimals in the base currency. An account
+shows with its own sign: a NEGATIVE amount is normal for 4102 مردودات
+المبيعات (it lowers the revenue).
+Which accounts go where comes from the chart of accounts (دليل الحسابات): an
+account the client adds under a group shows up in that group's section by
+itself, no frontend change. Accounts in every list are ordered by code.
+An account with NO line in the period is hidden, unless ?includeZero=true
+(then it shows with "0.00").
+
+---------------------------------------------------------------------
+5.1 Income statement (قائمة الدخل)
+---------------------------------------------------------------------
+Request: GET /reports/income-statement?dateFrom&dateTo&branchId&includeZero
+  dateFrom / dateTo  من / إلى       optional (none = from the start / up to today)
+  branchId           الفرع          optional: only the entry lines of that branch
+                                    (a filter, NOT a permission scope)
+  includeZero        إظهار الصفري   true / false (default false)
+
+Answer 200 (W6-11, November):
+{ "message": "Income statement returned successfully",
+  "data": {
+    "dateFrom": "2026-11-01", "dateTo": "2026-11-30", "branchId": null,
+    "revenue": {                                        // الإيرادات
+      "accounts": [                                     // الحساب
+        { "accountId": "acc-4101", "code": "4101", "name": "المبيعات", "amount": "1539.00" },
+        { "accountId": "acc-4102", "code": "4102", "name": "مردودات المبيعات", "amount": "-171.00" } ],
+      "total": "1368.00" },                             // إجمالي الإيرادات
+    "costOfSales": {                                    // تكلفة المبيعات
+      "accounts": [
+        { "accountId": "acc-5101", "code": "5101", "name": "تكلفة البضاعة المباعة", "amount": "1025.46" },
+        { "accountId": "acc-5102", "code": "5102", "name": "فروق وتسويات المخزون", "amount": "10.68" } ],
+      "total": "1036.14" },                             // إجمالي تكلفة المبيعات
+    "grossIncome": "331.86",                            // مجمل الربح
+    "operatingExpenses": {                              // مصروفات التشغيل
+      "accounts": [
+        { "accountId": "acc-5201", "code": "5201", "name": "مصروفات عامة", "amount": "250.00" } ],
+      "total": "250.00" },                              // إجمالي المصروفات
+    "netProfit": "81.86" } }                            // صافي الربح (سالب = خسارة)
+  - revenue = every REVENUE account (credit - debit).
+  - costOfSales = every account under the group 51 تكلفة المبيعات (debit -
+    credit); operatingExpenses = every other EXPENSE account.
+  - grossIncome = revenue.total - costOfSales.total; netProfit = grossIncome
+    - operatingExpenses.total. With no dates (W6-12) netProfit = 146.14,
+    the same as the profit of the whole story.
+  - WHY "grossIncome" and not "grossProfit": grossProfit is a COST key (Week
+    5: it is removed for a user without cost.view). The income statement is
+    for whoever has reports.accounts, cost.view or not, so its gross profit
+    has a name of its own that is never removed. Label both "مجمل الربح".
+
+---------------------------------------------------------------------
+5.2 Balance sheet (الميزانية)
+---------------------------------------------------------------------
+Request: GET /reports/balance-sheet?asOf&includeZero
+  asOf         في تاريخ        optional YYYY-MM-DD, default today (Cairo)
+  includeZero  إظهار الصفري    true / false
+
+Answer 200 (W6-13, asOf = 2026-12-07):
+{ "message": "Balance sheet returned successfully",
+  "data": {
+    "asOf": "2026-12-07",
+    "assets": {                                   // الأصول
+      "accounts": [ { "accountId": "acc-1101", "code": "1101", "name": "الخزنة الرئيسية", "amount": "9300.88" },
+                    { ... "1103" العملاء 859.52 }, { ... "1104" المخزون 2966.14 },
+                    { ... "1105" ضريبة المشتريات (مدخلات) 189.00 } ],
+      "total": "13315.54" },                      // إجمالي الأصول
+    "liabilities": {                              // الخصوم
+      "accounts": [ { ... "2101" الموردين "0.00" }, { ... "2102" ضريبة المبيعات (مخرجات) "239.40" } ],
+      "total": "239.40" },                        // إجمالي الخصوم
+    "equity": {                                   // حقوق الملكية
+      "accounts": [ { ... "3101" رأس المال "10000.00" }, { ... "3102" أرصدة افتتاحية "2930.00" } ],
+      "retainedEarnings": "0.00",                 // أرباح مرحلة (السنين اللي فاتت)
+      "currentYearProfit": "146.14",              // ربح السنة الحالية
+      "total": "13076.14" },                      // إجمالي حقوق الملكية
+    "totalLiabilitiesAndEquity": "13315.54",      // الخصوم + حقوق الملكية
+    "balanced": true } }                          // متوازنة
+  - Every line up to asOf. Assets = debit - credit, liabilities and equity =
+    credit - debit. 2101 shows 0.00 here because it HAS lines (they add up to
+    0); 1102 البنك has none, so it is hidden (shown with includeZero=true).
+  - There is no year closing: the profit stays in the revenue / expense
+    accounts, so the balance sheet adds it to the equity: retainedEarnings =
+    the profit of every year BEFORE asOf's year, currentYearProfit = from 1
+    January of asOf's year up to asOf.
+  - balanced = assets.total equals totalLiabilitiesAndEquity. It is always
+    true while every entry is balanced; show a red warning if it is ever
+    false ("الميزانية مش متوازنة: كلم الدعم").
+  - Each account amount = its balance in the trial balance (ميزان المراجعة).
+
+---------------------------------------------------------------------
+5.3 VAT report (تقرير الضريبة)
+---------------------------------------------------------------------
+Request: GET /reports/vat?dateFrom&dateTo (both optional)
+
+Answer 200 (W6-14, November):
+{ "message": "VAT report returned successfully",
+  "data": {
+    "dateFrom": "2026-11-01", "dateTo": "2026-11-30",
+    "outputTax": "191.52",          // ضريبة المبيعات (2102)
+    "inputTax": "189.00",           // ضريبة المشتريات (1105)
+    "netVat": "2.52",               // صافي الضريبة المستحقة (سالب = لينا رصيد)
+    "taxableSales": "1368.00",      // المبيعات الخاضعة (قبل الضريبة)
+    "taxablePurchases": "1350.00",  // المشتريات الخاضعة
+    "documents": [                  // المستندات
+      { "type": "PI",               // النوع: SI فاتورة بيع · SR مرتجع بيع · PI فاتورة شراء · PR مرتجع شراء
+        "id": "...", "code": "PI-2026-000001",          // رقم المستند
+        "date": "2026-11-24",                           // التاريخ
+        "taxableAmount": "1350.00",                     // المبلغ الخاضع (بعد الخصم، قبل الضريبة)
+        "taxValue": "189.00" },                         // الضريبة
+      { "type": "SI", "code": "SI-2026-000001", "date": "2026-11-27", "taxableAmount": "855.00", "taxValue": "119.70" },
+      { "type": "SR", "code": "SR-2026-000001", "date": "2026-11-27", "taxableAmount": "-171.00", "taxValue": "-23.94" },
+      { "type": "SI", "code": "SI-2026-000003", "date": "2026-11-30", "taxableAmount": "684.00", "taxValue": "95.76" } ],
+    "matchesLedger": true } }       // مطابق للقيود
+  - The tax (outputTax / inputTax) comes from the entries; the base and the
+    list come from the POSTED invoices and returns of the period that have a
+    tax (a return is negative). A cancelled document is not listed (its
+    entry and its reversal cancel out).
+  - matchesLedger = the documents' tax equals the entries (sales and
+    purchases). false = something to check (e.g. a manual entry on 2102 /
+    1105): show "الضريبة في المستندات مش مطابقة للقيود".
+
+Errors of the 3 reports:
+  - no reports.accounts (e.g. بياع): 403 FORBIDDEN "You do not have permission to do this"
+      -> "مش مسموحلك تشوف التقرير ده"
+  - a date not YYYY-MM-DD / dateFrom after dateTo: as in PART 1 (400).
+  - includeZero not true / false: 400 VALIDATION_FAILED field includeZero.
+  - a branchId (income statement) that doesn't exist or is deleted:
+      404 NOT_FOUND "Branch with id X not found" -> "الفرع غير موجود"

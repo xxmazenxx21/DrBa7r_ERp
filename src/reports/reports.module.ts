@@ -2,10 +2,12 @@ import { Module } from '@nestjs/common';
 import { PrismaModule } from '../prisma/prisma.module';
 import { ReportsController } from './reports.controller';
 import { ReportsService } from './reports.service';
+import { AccountingReportsService } from './accounting-reports.service';
 
 /**
  * Week 6 reports (التقارير): ReportsController (/reports/...) +
- * ReportsService, with the shared rules of every report in report-query.ts.
+ * ReportsService (documents / stock) + AccountingReportsService (the journal:
+ * income statement, balance sheet, VAT), with the shared rules of every report in report-query.ts.
  *
  * Rule 1 of Week 6: a report only READS (no create / update / delete, no
  * AuditService.log, no table of its own).
@@ -13,6 +15,6 @@ import { ReportsService } from './reports.service';
 @Module({
   imports: [PrismaModule],
   controllers: [ReportsController],
-  providers: [ReportsService],
+  providers: [ReportsService, AccountingReportsService],
 })
 export class ReportsModule {}

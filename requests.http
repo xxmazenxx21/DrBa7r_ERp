@@ -1458,10 +1458,12 @@ Authorization: Bearer {{w5token}}
 # story names as Week 5: w2branch / w2warehouse (Maadi), w3nasrBranch /
 # w3nasr (Nasr City), w2brush (الفرشة), w3customer (صيدلية الشفاء),
 # w2supplier (النيل).
-# Two tokens so far: @w6token (admin, مدير النظام) and @w6sara (sara, بياع:
-# Nasr City only, no cost.view, no reports.*, has dashboard.view).
+# Three tokens so far: @w6token (admin, مدير النظام), @w6sara (sara, بياع:
+# Nasr City only, no cost.view, no reports.*, has dashboard.view) and
+# @w6mona (mona, محاسب: reports.accounts, from W6-11).
 # The steps come task by task (Task 3: W6-0 ... W6-5, Task 4: W6-6 ... W6-8,
-# Task 5: W6-9, W6-9b, W6-10); the expected result is in the comment above
+# Task 5: W6-9, W6-9b, W6-10, Task 6: W6-11 ... W6-14); the expected result
+# is in the comment above
 # each request. The same steps are checked by npm run test:e2e
 # (test/e2e/steps/week6.ts).
 
@@ -1571,6 +1573,39 @@ Authorization: Bearer {{w6token}}
 # @name w6reorderList
 GET {{baseUrl}}/reports/reorder
 Authorization: Bearer {{w6token}}
+
+### W6-11a mona (محاسب, has reports.accounts) logs in -> 201, token (@w6mona)
+# @name w6monaLogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "mona",
+  "password": "mona1234"
+}
+
+###
+@w6mona = {{w6monaLogin.response.body.$.data.access_token}}
+
+### W6-11 Income statement of November (قائمة الدخل) -> 200; revenue 4101 1539.00 + 4102 -171.00 = 1368.00; costOfSales 5101 1025.46 + 5102 10.68 = 1036.14; grossIncome 331.86; operatingExpenses 5201 250.00; netProfit 81.86
+# @name w6income
+GET {{baseUrl}}/reports/income-statement?dateFrom=2026-11-01&dateTo=2026-11-30
+Authorization: Bearer {{w6mona}}
+
+### W6-12 Income statement with no dates -> 200; revenue 4101 1881.00 + 4102 -171.00 = 1710.00; costOfSales 5101 1281.82 + 5102 32.04 = 1313.86; grossIncome 396.14; 5201 250.00; netProfit 146.14 (= W5-23)
+# @name w6incomeAll
+GET {{baseUrl}}/reports/income-statement
+Authorization: Bearer {{w6mona}}
+
+### W6-13 Balance sheet (الميزانية), asOf = today (2026-12-07) -> 200; assets 1101 9300.88 · 1103 859.52 · 1104 2966.14 · 1105 189.00 = 13315.54 (1102 has no line: hidden); liabilities 2101 0.00 · 2102 239.40 = 239.40; equity 3101 10000.00 · 3102 2930.00 · retainedEarnings 0.00 · currentYearProfit 146.14 = 13076.14; totalLiabilitiesAndEquity 13315.54; balanced true (every account = its balance in the trial balance)
+# @name w6balanceSheet
+GET {{baseUrl}}/reports/balance-sheet
+Authorization: Bearer {{w6mona}}
+
+### W6-14 VAT of November (تقرير الضريبة) -> 200; documents PI-2026-000001 2026-11-24 1350.00 / 189.00 · SI-2026-000001 2026-11-27 855.00 / 119.70 · SR-2026-000001 2026-11-27 -171.00 / -23.94 · SI-2026-000003 2026-11-30 684.00 / 95.76; outputTax 191.52 · inputTax 189.00 · netVat 2.52 · taxableSales 1368.00 · taxablePurchases 1350.00 · matchesLedger true (PR-2026-000001 was cancelled: not a document; its entry and its reversal cancel out on 1105)
+# @name w6vat
+GET {{baseUrl}}/reports/vat?dateFrom=2026-11-01&dateTo=2026-11-30
+Authorization: Bearer {{w6mona}}
 
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after the four big tests; same data)
@@ -4700,4 +4735,32 @@ Authorization: Bearer {{ex6token}}
 
 ### sara (بياع: no reports.stock) -> 403 FORBIDDEN "You do not have permission to do this"
 GET {{baseUrl}}/reports/reorder
+Authorization: Bearer {{w6sara}}
+
+### ---------------------------------------------------------------------
+### 4) Financial statements and VAT (Task 6; reports.accounts, no branch scope)
+### ---------------------------------------------------------------------
+
+### VAT of December -> 200; one document SI-2026-000004 2026-12-01 342.00 / 47.88; outputTax 47.88 · inputTax 0.00 · netVat 47.88 · matchesLedger true
+GET {{baseUrl}}/reports/vat?dateFrom=2026-12-01&dateTo=2026-12-31
+Authorization: Bearer {{ex6token}}
+
+### VAT with no dates -> 200; 5 documents; outputTax 239.40 · inputTax 189.00 · netVat 50.40 · taxableSales 1710.00 · taxablePurchases 1350.00 · matchesLedger true
+GET {{baseUrl}}/reports/vat
+Authorization: Bearer {{ex6token}}
+
+### Income statement of 2026-12-01 with includeZero=true -> 200; the accounts with no line that day show with 0.00: revenue 4101 342.00 · 4102 0.00 = 342.00; costOfSales 5101 256.36 · 5102 0.00 = 256.36; grossIncome 85.64; operatingExpenses 5201 0.00; netProfit 85.64 (= W6-5's profit)
+GET {{baseUrl}}/reports/income-statement?dateFrom=2026-12-01&dateTo=2026-12-01&includeZero=true
+Authorization: Bearer {{ex6token}}
+
+### dateFrom after dateTo -> 400 BAD_REQUEST, field dateTo "dateTo must be on or after dateFrom"
+GET {{baseUrl}}/reports/income-statement?dateFrom=2026-12-02&dateTo=2026-12-01
+Authorization: Bearer {{ex6token}}
+
+### A branchId that doesn't exist -> 404 NOT_FOUND "Branch with id nope not found"
+GET {{baseUrl}}/reports/income-statement?branchId=nope
+Authorization: Bearer {{ex6token}}
+
+### sara (بياع: no reports.accounts) -> 403 FORBIDDEN "You do not have permission to do this"
+GET {{baseUrl}}/reports/balance-sheet
 Authorization: Bearer {{w6sara}}

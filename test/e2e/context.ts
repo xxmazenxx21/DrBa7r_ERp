@@ -57,6 +57,7 @@ export interface Context {
   w6token: string;
   w6saraUser: string; // the user id of W6-2 (@name w6saraUser)
   w6sara: string; // sara's token (بياع, Nasr City)
+  w6mona: string; // mona's token again (W6-11, محاسب: reports.accounts)
 }
 
 export const ctx = {} as Context;

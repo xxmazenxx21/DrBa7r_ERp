@@ -23,7 +23,7 @@ Every Week 6 task updates this file in the same commit. The Week 4 and Week 5
 files (doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt,
 doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt) stay as they are.
 
-Last update: Week 6 Task 4 fix (commit "week6 task 4 fix: report filters accept soft-deleted ids").
+Last update: Week 6 Task 6 (commit "week6 task 6: income statement, balance sheet, VAT report").
 
 
 =====================================================================
@@ -470,4 +470,49 @@ F.2 File / module : CLAUDE.md, requests.http
                     EXAMPLES" part 2 (the sales of karim -> 200, 342.00 /
                     256.36 / 85.64). No old request changed.
     Why           : keep CLAUDE.md true; the owner asked for the sample.
+    Frontend      : no.
+
+
+=====================================================================
+Task 6 - income statement, balance sheet, VAT report
+=====================================================================
+(Three new endpoints: doc/week5/permissions.txt regenerated, 176 -> 179
+endpoints. No old answer or rule changed; npm run test:e2e: every old step
+unchanged and green, + W6-11 ... W6-14.)
+
+6.1 File / module : src/journal/balances.ts (accountTotals)
+    Week          : Week 4 (Task 8)
+    Change        : BEFORE: accountTotals(db, { dateTo?, branchId? }).
+                    AFTER:  accountTotals(db, { dateFrom?, dateTo?, branchId? });
+                    dateFrom goes to countedLine() like dateTo. The two old
+                    calls (trial balance, accountBalances) pass no dateFrom:
+                    same query, same numbers (W4-22 12,730.52, W5-23a
+                    15,050.40 in the e2e).
+    Why           : Task 6 a): the income statement / VAT of a period.
+    Frontend      : no.
+
+6.2 File / module : src/utils/accounting/system-accounts.ts
+    Week          : Week 4 (Task 1)
+    Change        : + COST_OF_SALES_GROUP_ID = 'acc-51' (the fixed id of the
+                    group 51 تكلفة المبيعات of the default chart). Nothing
+                    else changed.
+    Why           : the income statement's costOfSales = the leaves under
+                    acc-51 "by its fixed id" (Task 6); the id lives next to
+                    SYSTEM_ACCOUNT_IDS instead of being hard-coded in a
+                    service.
+    Frontend      : no.
+
+6.3 File / module : requests.http
+    Week          : Weeks 2 - 5
+    Change        : + W6-11a (mona's login, @w6mona) and W6-11 ... W6-14 in
+                    "WEEK 6 - THE BIG TEST"; part 4 of "WEEK 6 - MORE
+                    EXAMPLES". No old request or comment changed.
+    Why           : Task 6 4).
+    Frontend      : no.
+
+6.4 File / module : CLAUDE.md
+    Week          : all weeks
+    Change        : the reports module (Task 6), balances.ts accountTotals
+                    dateFrom, Week 6 progress: Task 6 done.
+    Why           : keep CLAUDE.md true.
     Frontend      : no.

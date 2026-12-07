@@ -29,7 +29,7 @@ Base URL
 http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
 
 
-Where we are: Tasks 1 - 5 done
+Where we are: Tasks 1 - 6 done
 ------------------------------
 Task 1 (setup) added the permissions and the shared report rules. No new
 endpoint, and every old answer is the same except the permission lists:
@@ -139,6 +139,30 @@ no period: they read the CURRENT balance, ProductInventory):
     warehouseId), then missing / deleted -> 404.
   - Answers and keys: FRONTEND PART 4 (avgCost / stockValue hidden without
     cost.view).
+
+Task 6 (financial statements and VAT) adds 3 endpoints (reports.accounts,
+NOT branch-scoped, like the trial balance; AccountingReportsService in
+src/reports/accounting-reports.service.ts). Every journal number comes from
+accountTotals() of src/journal/balances.ts (it takes an optional dateFrom
+since this task; the old calls are unchanged):
+  - GET /reports/income-statement?dateFrom&dateTo&branchId&includeZero:
+    revenue (REVENUE leaves, credit - debit), costOfSales (leaves under the
+    group acc-51 = COST_OF_SALES_GROUP_ID, any depth), grossIncome (not
+    grossProfit, a cost key), operatingExpenses (every other EXPENSE leaf),
+    netProfit. branchId = the line's branch (a filter; missing / deleted ->
+    404).
+  - GET /reports/balance-sheet?asOf&includeZero: lines up to asOf (default
+    cairoDate()); retainedEarnings (before 1 January of asOf's year) +
+    currentYearProfit (1 January - asOf) added to the equity (no year
+    closing); balanced.
+  - GET /reports/vat?dateFrom&dateTo: outputTax / inputTax from VAT_OUTPUT /
+    VAT_INPUT (by systemKey), the documents from the POSTED SI / SR / PI / PR
+    with taxValue != 0 (toBase, a return at its invoice's rate, negative),
+    matchesLedger.
+  - An account with no counted line is hidden unless includeZero=true.
+  - Checked in the e2e: W6-12 netProfit 146.14 = W5-23, W6-13 every account =
+    the trial balance.
+  - Answers and keys: FRONTEND PART 5.
 
 
 The Week 6 story

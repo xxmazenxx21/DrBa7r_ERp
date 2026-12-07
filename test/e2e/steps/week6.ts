@@ -42,6 +42,10 @@ async function trialBalance(): Promise<Record<string, [string, string]>> {
 const cents = (s: Json | string | undefined) =>
   Math.round(Number(text(s as Json)) * 100);
 
+/** The accounts of a statement section as [code, amount]. */
+const amounts = (section: Json) =>
+  list(section.accounts).map((a) => [a.code, a.amount]);
+
 export function week6(): void {
   it('W6-0 Login as admin -> 201, data.access_token (@w6token), user.role.isSuperAdmin true, 68 permissions', async () => {
     const res = await api().post('/auth/login', {
@@ -475,6 +479,165 @@ export function week6(): void {
     ).toEqual([
       [ctx.w3nasr, ctx.w2brush, 'فرشة', '24', '80', '56'],
       [ctx.w2warehouse, ctx.w2brush, 'فرشة', '73', '80', '7'],
+    ]);
+  });
+
+  it('W6-11 mona logs in (@w6mona), then the income statement of November -> 200; revenue 4101 1539.00 + 4102 -171.00 = 1368.00; costOfSales 5101 1025.46 + 5102 10.68 = 1036.14; grossIncome 331.86; operatingExpenses 5201 250.00; netProfit 81.86', async () => {
+    const login = await api().post('/auth/login', {
+      username: 'mona',
+      password: 'mona1234',
+    });
+    expectStatus(login, 201);
+    expect(login.body.data.user.role.name).toBe('محاسب');
+    expect(list(login.body.data.user.permissions)).toContain(
+      'reports.accounts',
+    );
+    ctx.w6mona = id(login.body.data.access_token);
+
+    const res = await api().get(
+      '/reports/income-statement?dateFrom=2026-11-01&dateTo=2026-11-30',
+      ctx.w6mona,
+    );
+    expectStatus(res, 200);
+    expect(res.body.message).toBe('Income statement returned successfully');
+    const d = res.body.data;
+    expect([d.dateFrom, d.dateTo, d.branchId]).toEqual([
+      '2026-11-01',
+      '2026-11-30',
+      null,
+    ]);
+    expect(amounts(d.revenue)).toEqual([
+      ['4101', '1539.00'],
+      ['4102', '-171.00'],
+    ]);
+    expect(d.revenue.total).toBe('1368.00');
+    expect(amounts(d.costOfSales)).toEqual([
+      ['5101', '1025.46'],
+      ['5102', '10.68'],
+    ]);
+    expect(d.costOfSales.total).toBe('1036.14');
+    expect(d.grossIncome).toBe('331.86');
+    expect(d).not.toHaveProperty('grossProfit');
+    expect(amounts(d.operatingExpenses)).toEqual([['5201', '250.00']]);
+    expect(d.operatingExpenses.total).toBe('250.00');
+    expect(d.netProfit).toBe('81.86');
+  });
+
+  it('W6-12 Income statement with no dates -> 200; revenue 1881.00 - 171.00 = 1710.00; costOfSales 5101 1281.82 + 5102 32.04 = 1313.86; grossIncome 396.14; 5201 250.00; netProfit 146.14 (= the net profit of W5-23)', async () => {
+    const res = await api().get('/reports/income-statement', ctx.w6mona);
+    expectStatus(res, 200);
+    const d = res.body.data;
+    expect([d.dateFrom, d.dateTo, d.branchId]).toEqual([null, null, null]);
+    expect(amounts(d.revenue)).toEqual([
+      ['4101', '1881.00'],
+      ['4102', '-171.00'],
+    ]);
+    expect(d.revenue.total).toBe('1710.00');
+    expect(amounts(d.costOfSales)).toEqual([
+      ['5101', '1281.82'],
+      ['5102', '32.04'],
+    ]);
+    expect(d.costOfSales.total).toBe('1313.86');
+    expect(d.grossIncome).toBe('396.14');
+    expect(amounts(d.operatingExpenses)).toEqual([['5201', '250.00']]);
+    expect(d.operatingExpenses.total).toBe('250.00');
+    expect(d.netProfit).toBe('146.14');
+  });
+
+  it('W6-13 Balance sheet (asOf = today, the fixed clock 2026-12-07) -> 200; assets 1101 9300.88 · 1103 859.52 · 1104 2966.14 · 1105 189.00 = 13315.54; liabilities 2101 0.00 · 2102 239.40 = 239.40; equity 3101 10000.00 · 3102 2930.00 · retainedEarnings 0.00 · currentYearProfit 146.14 = 13076.14; totalLiabilitiesAndEquity 13315.54; balanced true; every account = its trial-balance balance', async () => {
+    const res = await api().get('/reports/balance-sheet', ctx.w6mona);
+    expectStatus(res, 200);
+    expect(res.body.message).toBe('Balance sheet returned successfully');
+    const d = res.body.data;
+    expect(d.asOf).toBe('2026-12-07');
+    expect(amounts(d.assets)).toEqual([
+      ['1101', '9300.88'],
+      ['1103', '859.52'],
+      ['1104', '2966.14'],
+      ['1105', '189.00'],
+    ]);
+    expect(d.assets.total).toBe('13315.54');
+    expect(amounts(d.liabilities)).toEqual([
+      ['2101', '0.00'],
+      ['2102', '239.40'],
+    ]);
+    expect(d.liabilities.total).toBe('239.40');
+    expect(amounts(d.equity)).toEqual([
+      ['3101', '10000.00'],
+      ['3102', '2930.00'],
+    ]);
+    expect(d.equity.retainedEarnings).toBe('0.00');
+    expect(d.equity.currentYearProfit).toBe('146.14');
+    expect(d.equity.total).toBe('13076.14');
+    expect(d.totalLiabilitiesAndEquity).toBe('13315.54');
+    expect(d.balanced).toBe(true);
+
+    // the balance sheet = the trial balance for the same accounts
+    // (asset: debit - credit; liability / equity: credit - debit)
+    const tb = await trialBalance();
+    const side = (code: string, debitSide: boolean) => {
+      const [debit, credit] = tb[code] ?? ['0.00', '0.00'];
+      return debitSide
+        ? cents(debit) - cents(credit)
+        : cents(credit) - cents(debit);
+    };
+    for (const a of list(d.assets.accounts)) {
+      expect([a.code, cents(a.amount)]).toEqual([
+        a.code,
+        side(text(a.code), true),
+      ]);
+    }
+    for (const a of [
+      ...list(d.liabilities.accounts),
+      ...list(d.equity.accounts),
+    ]) {
+      expect([a.code, cents(a.amount)]).toEqual([
+        a.code,
+        side(text(a.code), false),
+      ]);
+    }
+  });
+
+  it('W6-14 VAT of November -> 200; PI-2026-000001 2026-11-24 1350.00 / 189.00 · SI-2026-000001 2026-11-27 855.00 / 119.70 · SR-2026-000001 2026-11-27 -171.00 / -23.94 · SI-2026-000003 2026-11-30 684.00 / 95.76; outputTax 191.52 · inputTax 189.00 · netVat 2.52 · taxableSales 1368.00 · taxablePurchases 1350.00 · matchesLedger true (PR-2026-000001 is CANCELLED: not a document)', async () => {
+    const res = await api().get(
+      '/reports/vat?dateFrom=2026-11-01&dateTo=2026-11-30',
+      ctx.w6mona,
+    );
+    expectStatus(res, 200);
+    expect(res.body.message).toBe('VAT report returned successfully');
+    const d = res.body.data;
+    expect(
+      list(d.documents).map((x) => [
+        x.type,
+        x.code,
+        x.date,
+        x.taxableAmount,
+        x.taxValue,
+      ]),
+    ).toEqual([
+      ['PI', 'PI-2026-000001', '2026-11-24', '1350.00', '189.00'],
+      ['SI', 'SI-2026-000001', '2026-11-27', '855.00', '119.70'],
+      ['SR', 'SR-2026-000001', '2026-11-27', '-171.00', '-23.94'],
+      ['SI', 'SI-2026-000003', '2026-11-30', '684.00', '95.76'],
+    ]);
+    expect([
+      d.dateFrom,
+      d.dateTo,
+      d.outputTax,
+      d.inputTax,
+      d.netVat,
+      d.taxableSales,
+      d.taxablePurchases,
+      d.matchesLedger,
+    ]).toEqual([
+      '2026-11-01',
+      '2026-11-30',
+      '191.52',
+      '189.00',
+      '2.52',
+      '1368.00',
+      '1350.00',
+      true,
     ]);
   });
 }
