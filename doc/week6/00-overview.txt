@@ -29,7 +29,7 @@ Base URL
 http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
 
 
-Where we are: Tasks 1 - 2 done
+Where we are: Tasks 1 - 3 done
 ------------------------------
 Task 1 (setup) added the permissions and the shared report rules. No new
 endpoint, and every old answer is the same except the permission lists:
@@ -79,6 +79,30 @@ endpoint, no answer and no rule changed (nothing for the frontend):
     test:e2e must pass before every merge into main and before any update
     goes to a client; never change an expected number to make a test pass.
     From Task 3 each report adds its steps in test/e2e/steps/week6.ts.
+
+Task 3 (the daily report, التقرير اليومي) adds the first report endpoint:
+  - GET /reports/daily?date&branchId (reports.daily, branch-scoped through
+    reportBranch()). src/reports/reports.controller.ts + reports.service.ts
+    (ReportsService.daily) + dto/daily-report-query.dto.ts; the answer and
+    every key: FRONTEND PART 2.
+  - sales / profit / newCredit / documents from the POSTED documents of that
+    date in the branch (one query per document type: SI, SR, PI, PR,
+    vouchers); the base currency with toBase() / returnRate() of
+    src/journal/document-entries.ts (the same m2(x x rate) as the entries;
+    exported in this task, the builders use them too).
+  - cash from the journal lines through countedLine() on every isCash
+    account (the line's branchId = the branch): ONE groupBy for the opening
+    balances + the day's lines; an account with 0 opening and no line that
+    day is skipped.
+  - profit keys totalCost / grossProfit / grossMargin, removed for a user
+    without cost.view by the CostFieldsInterceptor (not by the service).
+  - IsReportDate() in report-query.ts: the YYYY-MM-DD + real-day check of
+    ?date (and of ReportPeriodDto's dateFrom / dateTo).
+  - e2e: test/e2e/steps/week6.ts W6-0 ... W6-5 (admin login, the brush's
+    reorder limit 80, sara on role-sales in Nasr City, her login, the daily
+    report of Maadi on 2026-11-30 and 2026-12-01). requests.http: "WEEK 6 -
+    THE BIG TEST" (W6-0 ... W6-5) right after W5-24, "WEEK 6 - MORE
+    EXAMPLES" at the end.
 
 
 The Week 6 story

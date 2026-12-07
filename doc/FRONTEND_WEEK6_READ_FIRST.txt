@@ -4,8 +4,12 @@ FRONTEND - READ THIS FIRST (Week 6 backend changes: reports, dashboard, delivery
 >>> This file is updated with every Week 6 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 6 Task 2 (automated tests of the four big tests, one clock):
-NOTHING changes for you: no endpoint, no answer, no message (no PART 0 entry).
+Last update: Week 6 Task 3 (the daily report, التقرير اليومي): ONE new
+endpoint, GET /reports/daily (PART 2). No old screen changes (no PART 0
+entry).
+
+Before that, Week 6 Task 2 (automated tests of the four big tests, one clock):
+NOTHING changed for you: no endpoint, no answer, no message (no PART 0 entry).
 
 Before that, Week 6 Task 1 (setup: 6 new permissions, the default roles, the
 shared report rules). What changes for you: no new endpoint yet. The roles
@@ -16,8 +20,9 @@ without cost.view: PART 0 entries 0.1 - 0.3. The new permission keys and what
 they will open: PART 1.
 
 Changes to screens you already built (Weeks 1 - 5): PART 0 - check it first.
-The new permissions: PART 1. (The report screens, the Dashboard and the backup
-screen come with Tasks 3 - 8, each in its own PART.)
+The new permissions: PART 1. The daily report: PART 2. (The other report
+screens, the Dashboard and the backup screen come with Tasks 4 - 8, each in
+its own PART.)
 The whole Week 6 plan (decisions, rules, modules by task, the 6 new
 permissions, the default roles, the 15 new endpoints):
 doc/week6/00-overview.txt. Who may call every endpoint:
@@ -118,8 +123,8 @@ PART 1 - THE NEW PERMISSIONS (Task 1)
   dashboard.view      التقارير   لوحة المؤشرات                                     GET /dashboard (7)
   backup.manage       الإدارة    النسخ الاحتياطي                                   GET /system/status, GET / POST /system/backups (8)
 The income statement, the balance sheet, the VAT report and the aging use the
-old key reports.accounts (Tasks 6 - 7). Nothing is open yet: these endpoints
-don't exist before their task (404).
+old key reports.accounts (Tasks 6 - 7). An endpoint doesn't exist before its
+task (404); open so far: GET /reports/daily (Task 3).
 
 The shared rules of every report (Task 1, for the screens of Tasks 3 - 7):
   - ?dateFrom / ?dateTo: optional, YYYY-MM-DD, inclusive, on the document
@@ -139,3 +144,113 @@ The shared rules of every report (Task 1, for the screens of Tasks 3 - 7):
     report's query (warehouseId, customerId ...) that doesn't exist -> 404 too.
   - Every amount is a string with 2 decimals, in the base currency, before
     tax unless the key's name has "WithTax".
+
+
+=====================================================================
+PART 2 - THE DAILY REPORT (التقرير اليومي, Task 3)
+=====================================================================
+One day of one branch (or of the whole company): the sales, the cash boxes,
+the profit, the new credit and the documents of that day. Only reads.
+
+Request:  GET /reports/daily?date=2026-11-30&branchId=<branch id>
+Access:   reports.daily (default roles: مدير, محاسب; the system administrator).
+          Branch-scoped: a user without branches.all always gets HIS branch.
+Query (both optional):
+  date      اليوم       YYYY-MM-DD. None = today in Cairo.
+  branchId  الفرع       None = the whole company (all-branches user) / his own
+                        branch (scoped user).
+
+Answer 200 (the real answer of W6-4, Maadi 30 November):
+{ "message": "Daily report returned successfully",
+  "data": {
+    "date": "2026-11-30",                                   // التاريخ
+    "branch": { "id": "...", "code": "branch-471221",       // الفرع (null = كل الفروع)
+                "name": "فرع المعادي" },
+    "sales": {                                              // المبيعات
+      "cash":    { "count": 0, "amount": "0.00",            // بيع كاش: عدد الفواتير، الصافي قبل الضريبة
+                   "taxValue": "0.00", "totalWithTax": "0.00" },  // الضريبة، الإجمالي بالضريبة
+      "credit":  { "count": 1, "amount": "684.00",          // بيع آجل
+                   "taxValue": "95.76", "totalWithTax": "779.76",
+                   "paidAmount": "0.00" },                  // المدفوع مع فواتير الآجل
+      "returns": { "count": 0, "amount": "0.00",            // مرتجعات البيع
+                   "taxValue": "0.00", "totalWithTax": "0.00" },
+      "net":     { "amount": "684.00", "taxValue": "95.76", // صافي المبيعات = كاش + آجل − مرتجعات
+                   "totalWithTax": "779.76" } },
+    "cash": [ {                                             // الخزنة: كل حساب نقدي (خزنة / بنك) اتحرك
+        "accountId": "acc-1101", "code": "1101",            // الحساب
+        "name": "الخزنة الرئيسية",
+        "openingBalance": "9900.00",                        // رصيد أول اليوم
+        "cashIn": "300.00",                                 // داخل
+        "cashOut": "1289.00",                               // خارج
+        "closingBalance": "8911.00",                        // رصيد آخر اليوم = أول + داخل − خارج
+        "lines": [                                          // حركات اليوم، بترتيب رقم القيد
+          { "entryCode": "JE-2026-000011",                  // رقم القيد
+            "sourceType": "RV",                             // نوع المستند
+            "sourceCode": "RV-2026-000001",                 // رقم المستند (null لقيد يدوي)
+            "description": "سند قبض RV-2026-000001 - صيدلية الشفاء",  // البيان
+            "cashIn": "300.00", "cashOut": "0.00" },        // داخل / خارج
+          { "entryCode": "JE-2026-000012", "sourceType": "PV",
+            "sourceCode": "PV-2026-000001", "description": "سند صرف PV-2026-000001 - النيل",
+            "cashIn": "0.00", "cashOut": "1039.00" },
+          { "entryCode": "JE-2026-000013", "sourceType": "PV",
+            "sourceCode": "PV-2026-000002", "description": "...",
+            "cashIn": "0.00", "cashOut": "250.00" } ] } ],
+    "profit": {                                             // الربح
+      "netSales": "684.00",                                 // صافي المبيعات (= sales.net.amount)
+      "totalCost": "512.73",                                // 🔒 تكلفة البضاعة المباعة
+      "grossProfit": "171.27",                              // 🔒 مجمل الربح
+      "grossMargin": "25.04" },                             // 🔒 نسبة الربح %
+    "newCredit": [                                          // آجل النهارده (فواتير البيع الآجل)
+      { "id": "...", "code": "SI-2026-000003",              // الفاتورة
+        "customerName": "صيدلية الشفاء",                    // العميل
+        "netTotal": "779.76",                               // الإجمالي
+        "paidAmount": "0.00",                               // المدفوع
+        "remainingAmount": "779.76" } ],                    // المتبقي
+    "documents": [                                          // مستندات اليوم (بالنوع ثم الرقم)
+      { "type": "SI", "id": "...", "code": "SI-2026-000003",// النوع: SI SR PI PR RV PV
+        "createdBy": "admin",                               // أنشأه (اسم المستخدم)
+        "amount": "779.76" },                               // المبلغ (الإجمالي بالضريبة / مبلغ السند)
+      { "type": "RV", "code": "RV-2026-000001", "createdBy": "admin", "amount": "300.00", ... },
+      { "type": "PV", "code": "PV-2026-000001", "createdBy": "admin", "amount": "1039.00", ... },
+      { "type": "PV", "code": "PV-2026-000002", "createdBy": "admin", "amount": "250.00", ... } ] } }
+
+Where every number comes from:
+  - sales / profit / newCredit / documents: the POSTED documents of that day
+    (invoiceDate / returnDate / voucherDate = date) in the branch. A DRAFT or
+    CANCELLED document is not counted. Amounts in the base currency, the same
+    way as their journal entry (a return at its invoice's exchange rate).
+    amount = before tax (subTotal − discount), taxValue = the tax,
+    totalWithTax = netTotal.
+  - cash: the journal lines (posted / cancelled entries, never a draft) of
+    every cash account (isCash: الخزنة، البنك ...) whose line is in the branch
+    (all branches when there is no branch). An account with opening 0 and no
+    movement that day is not listed (1102 البنك above). A cancelled document
+    shows its entry AND its reversal on the day of the document.
+  - profit: netSales − totalCost, totalCost = the cost of the day's invoices
+    − the cost of the day's returns.
+  - documents: SI (فاتورة بيع), SR (مرتجع بيع), PI (فاتورة شراء), PR (مرتجع
+    شراء), RV (سند قبض), PV (سند صرف), in that order, then by number.
+Every amount is a string with 2 decimals. Empty parts: count 0 / "0.00", and
+[] for cash / newCredit / documents.
+
+🔒 Hidden cost: a user WITHOUT cost.view gets "profit": { "netSales": "684.00" }
+(totalCost, grossProfit and grossMargin are ABSENT, not null). Show the
+profit card only when the keys are there.
+
+Errors:
+  - no reports.daily (e.g. بياع):
+      403 { "statusCode": 403, "message": "You do not have permission to do this",
+            "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+      -> "مش مسموحلك تشوف التقرير ده"
+  - another branch, for a user without branches.all:
+      403 { ..., "message": "You can only work on your own branch",
+            "code": "FORBIDDEN", "field": "branchId" }
+      -> "مسموحلك تشتغل على فرعك بس"
+  - a date that doesn't exist or another format (?date=2026-11-31):
+      400 { "statusCode": 400, "message": [ "date must be a valid ISO 8601 date string" ],
+            "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "date" }
+      -> "التاريخ غير صحيح"
+  - a branchId that doesn't exist or is deleted:
+      404 { "statusCode": 404, "message": "Branch with id nope not found",
+            "error": "Not Found", "code": "NOT_FOUND", "field": null }
+      -> "الفرع غير موجود"

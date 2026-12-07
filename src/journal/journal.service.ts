@@ -23,6 +23,7 @@ import {
   buildPurchaseReturnEntry,
   buildSalesInvoiceEntry,
   buildSalesReturnEntry,
+  returnRate,
 } from './document-entries';
 import {
   buildOpeningBalanceEntry,
@@ -183,7 +184,6 @@ const HAS_EFFECT: ReadonlySet<DocumentStatus> = new Set<DocumentStatus>([
   DocumentStatus.CANCELLED,
 ]);
 
-const ONE = new Prisma.Decimal(1);
 const isService = (l: { product: { itemType: ItemType } }) =>
   l.product.itemType === ItemType.SERVICE;
 
@@ -780,7 +780,7 @@ export class JournalService {
         ...doc,
         date: doc.returnDate,
         // decision 15: the linked invoice's rate, not linked = 1
-        rate: doc.purchaseInvoice?.exchangeRate ?? ONE,
+        rate: returnRate(doc.purchaseInvoice),
         cashAccountId: await this.branchCashAccountId(tx, doc.branchId),
         userId,
         lines: doc.lines.map((l) => ({
@@ -815,7 +815,7 @@ export class JournalService {
       input = buildSalesReturnEntry({
         ...doc,
         date: doc.returnDate,
-        rate: doc.salesInvoice.exchangeRate, // always linked
+        rate: returnRate(doc.salesInvoice), // always linked
         cashAccountId: await this.branchCashAccountId(tx, doc.branchId),
         userId,
         movements,

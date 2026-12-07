@@ -1,0 +1,223 @@
+/**
+ * requests.http "WEEK 6 - THE BIG TEST" (W6-0 ...), step by step, right
+ * after Week 5 on the same data. Week 6 writes no document: W6-1 sets the
+ * brush's reorder limit, W6-2 adds sara (بياع, Nasr City); everything else
+ * only reads. "Today" is the fixed clock 2026-12-07 (test/e2e/env.ts).
+ * Tokens: w6token (admin, مدير النظام), w6sara (sara, بياع, Nasr City only,
+ * no cost.view, no reports.*, has dashboard.view).
+ * The steps are added task by task (Task 3: W6-0 ... W6-5).
+ */
+import { expectStatus, id, list } from '../app';
+import { api, ctx } from '../context';
+import { stripCost } from '../../../src/utils/permissions/cost-fields.interceptor';
+
+export function week6(): void {
+  it('W6-0 Login as admin -> 201, data.access_token (@w6token), user.role.isSuperAdmin true, 68 permissions', async () => {
+    const res = await api().post('/auth/login', {
+      username: 'admin',
+      password: 'admin123',
+    });
+    expectStatus(res, 201);
+    const user = res.body.data.user;
+    expect(user.role.isSuperAdmin).toBe(true);
+    expect(list(user.permissions)).toHaveLength(68);
+    ctx.w6token = id(res.body.data.access_token);
+  });
+
+  it('W6-1 The brush\'s reorder limit (حد الطلب) 80 -> 200, reorderLimit "80"', async () => {
+    const res = await api().patch(
+      `/products/${ctx.w2brush}`,
+      { reorderLimit: 80 },
+      ctx.w6token,
+    );
+    expectStatus(res, 200);
+    expect(res.body.data.reorderLimit).toBe('80');
+  });
+
+  it('W6-2 User sara on role-sales (بياع) in Nasr City -> 201, role.name "بياع", branchId = Nasr City', async () => {
+    const res = await api().post(
+      '/users',
+      {
+        username: 'sara',
+        password: 'sara1234',
+        roleId: 'role-sales',
+        branchId: ctx.w3nasrBranch,
+      },
+      ctx.w6token,
+    );
+    expectStatus(res, 201);
+    expect([res.body.data.role.name, res.body.data.branchId]).toEqual([
+      'بياع',
+      ctx.w3nasrBranch,
+    ]);
+    ctx.w6saraUser = id(res.body.data.id);
+  });
+
+  it('W6-3 sara logs in -> 201, token (@w6sara), 10 permissions (dashboard.view among them), branchId = Nasr City', async () => {
+    const res = await api().post('/auth/login', {
+      username: 'sara',
+      password: 'sara1234',
+    });
+    expectStatus(res, 201);
+    const user = res.body.data.user;
+    expect(user.role.isSuperAdmin).toBe(false);
+    const permissions = list(user.permissions);
+    expect(permissions).toHaveLength(10);
+    expect(permissions).toContain('dashboard.view');
+    expect(user.branchId).toBe(ctx.w3nasrBranch);
+    ctx.w6sara = id(res.body.data.access_token);
+  });
+
+  it('W6-4 Daily report Maadi 2026-11-30 -> 200; credit 1 · 684.00 / 95.76 / 779.76 (paid 0.00); cash 1101: 9900.00 + 300.00 - 1289.00 = 8911.00 (3 lines); profit 684.00 / 512.73 / 171.27 / 25.04; newCredit SI-2026-000003; documents 4', async () => {
+    const res = await api().get(
+      `/reports/daily?date=2026-11-30&branchId=${ctx.w2branch}`,
+      ctx.w6token,
+    );
+    expectStatus(res, 200);
+    expect(res.body.message).toBe('Daily report returned successfully');
+    const d = res.body.data;
+    expect(Object.keys(d)).toEqual([
+      'date',
+      'branch',
+      'sales',
+      'cash',
+      'profit',
+      'newCredit',
+      'documents',
+    ]);
+    expect(d.date).toBe('2026-11-30');
+    expect([d.branch.id, d.branch.name]).toEqual([ctx.w2branch, 'فرع المعادي']);
+    expect(d.sales).toEqual({
+      cash: {
+        count: 0,
+        amount: '0.00',
+        taxValue: '0.00',
+        totalWithTax: '0.00',
+      },
+      credit: {
+        count: 1,
+        amount: '684.00',
+        taxValue: '95.76',
+        totalWithTax: '779.76',
+        paidAmount: '0.00',
+      },
+      returns: {
+        count: 0,
+        amount: '0.00',
+        taxValue: '0.00',
+        totalWithTax: '0.00',
+      },
+      net: { amount: '684.00', taxValue: '95.76', totalWithTax: '779.76' },
+    });
+    // only 1101 (1102 البنك has no line and opening 0)
+    const cash = list(d.cash);
+    expect(cash).toHaveLength(1);
+    expect([
+      cash[0].code,
+      cash[0].openingBalance,
+      cash[0].cashIn,
+      cash[0].cashOut,
+      cash[0].closingBalance,
+    ]).toEqual(['1101', '9900.00', '300.00', '1289.00', '8911.00']);
+    expect(
+      list(cash[0].lines).map((l) => [
+        l.entryCode,
+        l.sourceType,
+        l.sourceCode,
+        l.cashIn,
+        l.cashOut,
+      ]),
+    ).toEqual([
+      ['JE-2026-000011', 'RV', 'RV-2026-000001', '300.00', '0.00'],
+      ['JE-2026-000012', 'PV', 'PV-2026-000001', '0.00', '1039.00'],
+      ['JE-2026-000013', 'PV', 'PV-2026-000002', '0.00', '250.00'],
+    ]);
+    expect(d.profit).toEqual({
+      netSales: '684.00',
+      totalCost: '512.73',
+      grossProfit: '171.27',
+      grossMargin: '25.04',
+    });
+    expect(
+      list(d.newCredit).map((c) => [
+        c.code,
+        c.customerName,
+        c.netTotal,
+        c.paidAmount,
+        c.remainingAmount,
+      ]),
+    ).toEqual([
+      ['SI-2026-000003', 'صيدلية الشفاء', '779.76', '0.00', '779.76'],
+    ]);
+    expect(
+      list(d.documents).map((x) => [x.type, x.code, x.createdBy, x.amount]),
+    ).toEqual([
+      ['SI', 'SI-2026-000003', 'admin', '779.76'],
+      ['RV', 'RV-2026-000001', 'admin', '300.00'],
+      ['PV', 'PV-2026-000001', 'admin', '1039.00'],
+      ['PV', 'PV-2026-000002', 'admin', '250.00'],
+    ]);
+    // a user without cost.view: the interceptor (stripCost) leaves only netSales
+    const stripped = stripCost(res.body);
+    expect(stripped.data.profit).toEqual({ netSales: '684.00' });
+  });
+
+  it('W6-5 Daily report Maadi 2026-12-01 -> 200; cash sale 1 · 342.00 / 47.88 / 389.88; 1101: 8911.00 + 389.88 - 0.00 = 9300.88; profit 342.00 / 256.36 / 85.64 / 25.04; newCredit []; documents: SI-2026-000004 (karim)', async () => {
+    const res = await api().get(
+      `/reports/daily?date=2026-12-01&branchId=${ctx.w2branch}`,
+      ctx.w6token,
+    );
+    expectStatus(res, 200);
+    const d = res.body.data;
+    expect(d.date).toBe('2026-12-01');
+    expect(d.sales).toEqual({
+      cash: {
+        count: 1,
+        amount: '342.00',
+        taxValue: '47.88',
+        totalWithTax: '389.88',
+      },
+      credit: {
+        count: 0,
+        amount: '0.00',
+        taxValue: '0.00',
+        totalWithTax: '0.00',
+        paidAmount: '0.00',
+      },
+      returns: {
+        count: 0,
+        amount: '0.00',
+        taxValue: '0.00',
+        totalWithTax: '0.00',
+      },
+      net: { amount: '342.00', taxValue: '47.88', totalWithTax: '389.88' },
+    });
+    const cash = list(d.cash);
+    expect(cash).toHaveLength(1);
+    expect([
+      cash[0].code,
+      cash[0].openingBalance,
+      cash[0].cashIn,
+      cash[0].cashOut,
+      cash[0].closingBalance,
+    ]).toEqual(['1101', '8911.00', '389.88', '0.00', '9300.88']);
+    expect(
+      list(cash[0].lines).map((l) => [
+        l.entryCode,
+        l.sourceCode,
+        l.cashIn,
+        l.cashOut,
+      ]),
+    ).toEqual([['JE-2026-000015', 'SI-2026-000004', '389.88', '0.00']]);
+    expect(d.profit).toEqual({
+      netSales: '342.00',
+      totalCost: '256.36',
+      grossProfit: '85.64',
+      grossMargin: '25.04',
+    });
+    expect(list(d.newCredit)).toEqual([]);
+    expect(
+      list(d.documents).map((x) => [x.type, x.code, x.createdBy, x.amount]),
+    ).toEqual([['SI', 'SI-2026-000004', 'karim', '389.88']]);
+  });
+}

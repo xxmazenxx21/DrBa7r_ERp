@@ -295,9 +295,9 @@ Authorization: Bearer {{token}}
 # then send these requests IN ORDER (W2-0 ... W2-16). The expected result is
 # in the comment above each request. Final check: 100 + 120 - 24 + 24 - 2 = 218.
 # "WEEK 3 - THE BIG TEST" (W3-0 ... W3-22), "WEEK 4 - THE BIG TEST"
-# (W4-0 ... W4-24) and "WEEK 5 - THE BIG TEST" (W5-0 ... W5-24) come right
-# after it and continue on the same data; the four MORE EXAMPLES sections run
-# after W5-24.
+# (W4-0 ... W4-24), "WEEK 5 - THE BIG TEST" (W5-0 ... W5-24) and "WEEK 6 -
+# THE BIG TEST" (W6-0 ...) come right after it and continue on the same data;
+# the MORE EXAMPLES sections run after the last big test.
 # (Self-contained: it does not use the Week 1 requests above.)
 
 ### W2-0 Login (admin / admin123 is created on an empty database)
@@ -1447,6 +1447,91 @@ Authorization: Bearer {{w5token}}
 # @name w5integrity
 GET {{baseUrl}}/accounts/integrity
 Authorization: Bearer {{w5token}}
+
+### =====================================================================
+### WEEK 6 - THE BIG TEST (reports, dashboard, backup)
+### =====================================================================
+# Runs RIGHT AFTER "WEEK 5 - THE BIG TEST" above, on the same database (empty
+# before W2-0: docker compose down -v; docker compose up -d --build).
+# Week 6 writes NO document: W6-1 sets the brush's reorder limit (حد الطلب)
+# and W6-2 adds sara (بياع, Nasr City); everything else only reads. Same
+# story names as Week 5: w2branch / w2warehouse (Maadi), w3nasrBranch /
+# w3nasr (Nasr City), w2brush (الفرشة), w3customer (صيدلية الشفاء),
+# w2supplier (النيل).
+# Two tokens so far: @w6token (admin, مدير النظام) and @w6sara (sara, بياع:
+# Nasr City only, no cost.view, no reports.*, has dashboard.view).
+# The steps come task by task (Task 3: W6-0 ... W6-5); the expected result is
+# in the comment above each request. The same steps are checked by
+# npm run test:e2e (test/e2e/steps/week6.ts).
+
+### W6-0 Login as admin -> 201, data.access_token (@w6token), user.role.isSuperAdmin true, 68 permissions
+# @name w6login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin123"
+}
+
+###
+@w6token = {{w6login.response.body.$.data.access_token}}
+
+### W6-1 The brush's reorder limit (حد الطلب) 80 -> 200, reorderLimit "80"
+# @name w6reorder
+PATCH {{baseUrl}}/products/{{w2brush.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w6token}}
+
+{
+  "reorderLimit": 80
+}
+
+### W6-2 User sara on role-sales (بياع) in Nasr City -> 201, role.name "بياع", branchId = Nasr City
+# @name w6saraUser
+POST {{baseUrl}}/users
+Content-Type: application/json
+Authorization: Bearer {{w6token}}
+
+{
+  "username": "sara",
+  "password": "sara1234",
+  "roleId": "role-sales",
+  "branchId": "{{w3nasrBranch.response.body.$.data.id}}"
+}
+
+### W6-3 sara logs in -> 201, token (@w6sara), 10 permissions (dashboard.view among them), branchId = Nasr City
+# @name w6saraLogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "sara",
+  "password": "sara1234"
+}
+
+###
+@w6sara = {{w6saraLogin.response.body.$.data.access_token}}
+
+### W6-4 Daily report Maadi 2026-11-30 -> 200; credit 1 · 684.00 / 95.76 / 779.76 (paid 0.00); cash 1101: 9900.00 + 300.00 - 1289.00 = 8911.00 (3 lines); profit 684.00 / 512.73 / 171.27 / 25.04; newCredit SI-2026-000003; documents 4
+# sales.cash 0 · sales.returns 0 · sales.net 684.00 / 95.76 / 779.76
+# cash: only 1101 (1102 البنك has no line): opening 9,900.00 (= 10,000 - 500 +
+#   400) + in 300.00 (RV-2026-000001, JE-2026-000011) - out 1,289.00
+#   (PV-2026-000001 1,039.00 JE-2026-000012, PV-2026-000002 250.00
+#   JE-2026-000013) = 8,911.00 (= W4-21)
+# newCredit: SI-2026-000003 صيدلية الشفاء 779.76 / paid 0.00 / remaining 779.76
+# documents (by type then code): SI-2026-000003 779.76 · RV-2026-000001 300.00
+#   · PV-2026-000001 1039.00 · PV-2026-000002 250.00 (createdBy admin)
+# (a user without cost.view gets profit = { netSales } only)
+# @name w6daily30
+GET {{baseUrl}}/reports/daily?date=2026-11-30&branchId={{w2branch.response.body.$.data.id}}
+Authorization: Bearer {{w6token}}
+
+### W6-5 Daily report Maadi 2026-12-01 -> 200; cash sale 1 · 342.00 / 47.88 / 389.88; 1101: 8911.00 + 389.88 - 0.00 = 9300.88; profit 342.00 / 256.36 / 85.64 / 25.04; newCredit []; documents: SI-2026-000004 (karim)
+# cash line: JE-2026-000015 SI-2026-000004 in 389.88 (9,300.88 = W5-23a)
+# @name w6daily01
+GET {{baseUrl}}/reports/daily?date=2026-12-01&branchId={{w2branch.response.body.$.data.id}}
+Authorization: Bearer {{w6token}}
 
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after the four big tests; same data)
@@ -3499,7 +3584,7 @@ Content-Type: application/json
 GET {{baseUrl}}/permissions
 Authorization: Bearer {{ex5token}}
 
-### The roles -> 200, 6 roles: مدير النظام first (isSuperAdmin, usersCount 1), then by name; usersCount 1 for محاسب (mona of W5-3), 0 for the others (karim of W5 was deleted in W5-22a)
+### The roles -> 200, 6 roles: مدير النظام first (isSuperAdmin, usersCount 1), then by name; usersCount 1 for محاسب (mona of W5-3) and for بياع (sara of W6-2), 0 for the others (karim of W5 was deleted in W5-22a)
 GET {{baseUrl}}/roles
 Authorization: Bearer {{ex5token}}
 
@@ -4464,7 +4549,7 @@ Authorization: Bearer {{ex5monaToken}}
 ### ---------------------------------------------------------------------
 # The same numbers as the end of "WEEK 5 - THE BIG TEST".
 
-### The roles -> the 6 default roles again (مدير النظام usersCount 1, محاسب usersCount 1 = mona, بياع 0: karim of W5 and nasr.seller are deleted)
+### The roles -> the 6 default roles again (مدير النظام usersCount 1, محاسب usersCount 1 = mona, بياع usersCount 1 = sara of W6-2: karim of W5 and nasr.seller are deleted)
 GET {{baseUrl}}/roles
 Authorization: Bearer {{ex5token}}
 
@@ -4483,3 +4568,41 @@ Authorization: Bearer {{ex5token}}
 ### Integrity check -> ok true (DOCUMENTS_HAVE_ENTRIES 22 documents, noEntryOnPurpose 1; INVENTORY_VALUE total 2966.14 vs 2966.13, difference "0.01")
 GET {{baseUrl}}/accounts/integrity
 Authorization: Bearer {{ex5token}}
+
+### =====================================================================
+### WEEK 6 - MORE EXAMPLES (after all the big tests; same data)
+### =====================================================================
+# One login of its own. Every request only reads (the reports change nothing).
+
+### Login as admin -> 201 (@ex6token)
+# @name ex6login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin123"
+}
+
+###
+@ex6token = {{ex6login.response.body.$.data.access_token}}
+
+### ---------------------------------------------------------------------
+### 1) Daily report (Task 3)
+### ---------------------------------------------------------------------
+
+### sara (بياع: no reports.daily) -> 403 FORBIDDEN "You do not have permission to do this"
+GET {{baseUrl}}/reports/daily?date=2026-11-30
+Authorization: Bearer {{w6sara}}
+
+### A day that doesn't exist (2026-11-31) -> 400 VALIDATION_FAILED, field date
+GET {{baseUrl}}/reports/daily?date=2026-11-31
+Authorization: Bearer {{ex6token}}
+
+### A branchId that doesn't exist -> 404 NOT_FOUND "Branch with id nope not found" (an id in the query: 404, like the ledger)
+GET {{baseUrl}}/reports/daily?date=2026-11-30&branchId=nope
+Authorization: Bearer {{ex6token}}
+
+### No branchId (the whole company) -> 200, branch null, the same numbers as W6-4 (Nasr City has nothing on 2026-11-30)
+GET {{baseUrl}}/reports/daily?date=2026-11-30
+Authorization: Bearer {{ex6token}}

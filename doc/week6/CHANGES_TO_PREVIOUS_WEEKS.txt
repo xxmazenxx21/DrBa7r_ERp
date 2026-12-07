@@ -23,7 +23,7 @@ Every Week 6 task updates this file in the same commit. The Week 4 and Week 5
 files (doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt,
 doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt) stay as they are.
 
-Last update: Week 6 Task 2 (commit "week6 task 2: e2e tests - the four big tests with one command, fixed clock").
+Last update: Week 6 Task 3 (commit "week6 task 3: daily report").
 
 
 =====================================================================
@@ -340,3 +340,53 @@ npm run test:e2e: 103 / 103.)
 
 (requests.http is NOT changed: the e2e steps are a translation of its four
 big tests; no request, body, comment or expected number was edited.)
+
+
+=====================================================================
+Task 3 - the daily report
+=====================================================================
+(One new endpoint, GET /reports/daily: doc/week5/permissions.txt regenerated,
+170 -> 171 endpoints. No old answer changed; npm run test:e2e: the 103 old
+steps unchanged and green, + W6-0 ... W6-5.)
+
+3.1 File / module : src/journal/document-entries.ts
+    Week          : Week 4 (Task 4)
+    Change        : BEFORE: the base-currency helper was private:
+                    const base = (doc, x) => m2(x.mul(doc.rate)).
+                    AFTER:  + exported toBase(x, rate) = m2(x x rate) (base()
+                    calls it) and returnRate(invoice) = invoice?.exchangeRate
+                    ?? 1 (decision 15). Same numbers.
+    Why           : Week 6 rule 4: a report turns a document amount into the
+                    base currency with the SAME helper as its entry.
+    Frontend      : no.
+
+3.2 File / module : src/journal/journal.service.ts (recordDocument loaders)
+    Week          : Week 4 (Task 4)
+    Change        : BEFORE: PR rate = doc.purchaseInvoice?.exchangeRate ?? ONE,
+                    SR rate = doc.salesInvoice.exchangeRate.
+                    AFTER:  both = returnRate(<the linked invoice>) (the same
+                    rule, now in one place); the unused local ONE removed.
+    Why           : one definition of "the rate of a return" for the entries
+                    and the reports.
+    Frontend      : no (every entry the same: the 103 e2e steps unchanged).
+
+3.3 File / module : requests.http
+    Week          : Weeks 2 - 5
+    Change        : + "WEEK 6 - THE BIG TEST" (W6-0 ... W6-5) right after
+                    W5-24 and "WEEK 6 - MORE EXAMPLES" at the end; the header
+                    comment of "WEEK 2 - THE BIG TEST" names the Week 6 big
+                    test. Two comments of "WEEK 5 - MORE EXAMPLES" (the roles
+                    list of part 1 and the final check of part 11): بياع
+                    usersCount 0 -> 1 (sara of W6-2 now runs before them).
+                    No old request, body or status changed.
+    Why           : Task 3 4); W6-2 adds a بياع user before the MORE EXAMPLES.
+    Frontend      : no.
+
+3.4 File / module : CLAUDE.md
+    Week          : all weeks
+    Change        : the reports module (ReportsController / ReportsService,
+                    GET /reports/daily), toBase / returnRate, IsReportDate,
+                    the e2e steps week6.ts, the requests.http layout,
+                    Week 6 progress: Task 3 done.
+    Why           : keep CLAUDE.md true.
+    Frontend      : no.

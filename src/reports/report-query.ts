@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { applyDecorators, NotFoundException } from '@nestjs/common';
 import { IsDateString, IsOptional, Matches } from 'class-validator';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { AuthUser } from '../guards/auth.guard';
@@ -25,6 +25,18 @@ const HUNDRED = new Prisma.Decimal(100);
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
+ * A report date in the query: YYYY-MM-DD and a real day ("2026-11-31" ->
+ * 400 VALIDATION_FAILED). Used by ReportPeriodDto and ?date of the daily
+ * report.
+ */
+export function IsReportDate(name: string) {
+  return applyDecorators(
+    Matches(YMD, { message: `${name} must be a date YYYY-MM-DD` }),
+    IsDateString({ strict: true }),
+  );
+}
+
+/**
  * ?dateFrom&dateTo of a report: both optional, YYYY-MM-DD, inclusive, on the
  * DOCUMENT date (rule 3). No dates = from the first day to the last thing
  * there is. dateFrom after dateTo -> 400 (reportPeriod(), the class can't
@@ -33,13 +45,11 @@ const YMD = /^\d{4}-\d{2}-\d{2}$/;
  */
 export class ReportPeriodDto {
   @IsOptional()
-  @Matches(YMD, { message: 'dateFrom must be a date YYYY-MM-DD' })
-  @IsDateString({ strict: true })
+  @IsReportDate('dateFrom')
   dateFrom?: string;
 
   @IsOptional()
-  @Matches(YMD, { message: 'dateTo must be a date YYYY-MM-DD' })
-  @IsDateString({ strict: true })
+  @IsReportDate('dateTo')
   dateTo?: string;
 }
 

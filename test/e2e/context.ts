@@ -53,6 +53,10 @@ export interface Context {
   w5karim: string; // karim's token
   w5mona: string; // mona's token
   w5invoice: string;
+  // WEEK 6 - THE BIG TEST
+  w6token: string;
+  w6saraUser: string; // the user id of W6-2 (@name w6saraUser)
+  w6sara: string; // sara's token (بياع, Nasr City)
 }
 
 export const ctx = {} as Context;

@@ -1,15 +1,18 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../prisma/prisma.module';
+import { ReportsController } from './reports.controller';
+import { ReportsService } from './reports.service';
 
 /**
- * Week 6 reports (التقارير). Task 1: the module only (registered in AppModule),
- * with the shared rules of every report in report-query.ts. The controllers and
- * the ReportsService come with Tasks 3 - 7.
+ * Week 6 reports (التقارير): ReportsController (/reports/...) +
+ * ReportsService, with the shared rules of every report in report-query.ts.
  *
  * Rule 1 of Week 6: a report only READS (no create / update / delete, no
  * AuditService.log, no table of its own).
  */
 @Module({
   imports: [PrismaModule],
+  controllers: [ReportsController],
+  providers: [ReportsService],
 })
 export class ReportsModule {}

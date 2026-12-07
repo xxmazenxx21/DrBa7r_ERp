@@ -97,8 +97,23 @@ export interface SalesReturnEntryData extends EntryDocBase {
 
 // ------------------------------------------------------------ helpers
 
-/** x in the base currency: m2(x * rate). */
-const base = (doc: EntryDocBase, x: Decimal) => m2(x.mul(doc.rate));
+/**
+ * x in the base currency: m2(x * rate) (rule 6). Exported for the Week 6
+ * reports, so a report turns a document amount into the base currency
+ * exactly like its entry did.
+ */
+export const toBase = (x: Decimal, rate: Decimal) => m2(x.mul(rate));
+
+/**
+ * The rate of a return (decision 15): its linked invoice's exchangeRate; a
+ * purchase return without an invoice uses 1. (Sales returns are always linked.)
+ */
+export const returnRate = (
+  invoice: { exchangeRate: Decimal } | null | undefined,
+): Decimal => invoice?.exchangeRate ?? ONE;
+
+/** x of the document in the base currency: m2(x * rate). */
+const base = (doc: EntryDocBase, x: Decimal) => toBase(x, doc.rate);
 
 /** Sum of the movements' totalCost (signed, as stored). */
 const sumCost = (movements: EntryMovement[]) =>
