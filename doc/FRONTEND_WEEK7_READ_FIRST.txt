@@ -1,0 +1,225 @@
+FRONTEND - READ THIS FIRST (Week 7 backend changes: the fleet, الأسطول)
+=====================================================================
+
+>>> This file is updated with every Week 7 task. Check the "Last update" line
+>>> below after every pull.
+
+Last update: Week 7 Task 1 (setup + the vehicles register, سجل العربيات):
+9 new endpoints for the vehicles screen and its documents (PART 1). The
+roles screen gets 79 permissions in 10 groups (a new group "الأسطول"), the
+chart of accounts gets 7 accounts, and a few old screens refuse to delete /
+change what belongs to a vehicle (its warehouse, its custody account, its
+driver); the employee screen has 2 new optional fields: PART 0 entries
+0.1 - 0.7.
+
+Changes to screens you already built (Weeks 1 - 6): PART 0 - check it first.
+The vehicles and their documents: PART 1.
+The whole Week 7 plan (the idea, the story, the 20 decisions, the 7 rules,
+the 7 new accounts, the 11 new permissions): doc/week7/00-overview.txt.
+The vehicles API in detail: doc/week7/vehicles.txt. Who may call every
+endpoint: doc/week5/permissions.txt (it lists all weeks). Week 6 stays in
+doc/FRONTEND_WEEK6_READ_FIRST.txt.
+
+
+=====================================================================
+PART 0 - CHANGES TO SCREENS YOU ALREADY BUILT (Week 1 / 2 / 3 / 4 / 5 / 6)
+=====================================================================
+Every Week 7 task that changes an OLD behavior adds ONE entry here, numbered
+0.N, newest last: the screen, the request, BEFORE / AFTER with the exact
+body, what you must do and a suggested Arabic message.
+
+0.1 Login / session user - more permission keys (Task 1)
+    Requests: POST /auth/login (and POST /users/login), GET /auth/me
+    BEFORE: the system administrator got all 68 keys; بياع 10, محاسب 38.
+    AFTER:  the system administrator gets all 79 keys, sorted A-Z; the 11 new
+            ones: "reports.fleet", "vehicle-days.cancel", "vehicle-days.create",
+            "vehicle-days.post", "vehicle-days.view", "vehicle-expenses.cancel",
+            "vehicle-expenses.create", "vehicle-expenses.post",
+            "vehicle-expenses.view", "vehicles.manage", "vehicles.view".
+            The default roles got some of them (0.2): a بياع user now has 11
+            keys (+ "vehicles.view"), a محاسب 48.
+    You must: nothing if you show / hide with "is the key in
+            user.permissions?". Don't hard-code a count. Show the menu item
+            "العربيات" for vehicles.view (PART 1); the other new keys open
+            screens of Tasks 2 - 4: don't show them yet.
+
+0.2 Roles screen - 79 permissions in 10 groups, a new group "الأسطول" (Task 1)
+    Request: GET /permissions
+    BEFORE: 68 keys in 9 groups.
+    AFTER:  79 keys in 10 groups, in this order:
+              البيانات الأساسية (11), المخزن (2), المشتريات (10), المبيعات (10),
+              حركة المخزن (7), الحسابات (15), التقارير (5), الأسطول (11),
+              الإدارة (6), خاصة (2)
+            The new group (right after التقارير):
+              { "group": "الأسطول", "items": [
+                  { "key": "vehicles.view",           "label": "عرض العربيات" },
+                  { "key": "vehicles.manage",         "label": "إدارة العربيات ومستنداتها" },
+                  { "key": "vehicle-expenses.view",   "label": "عرض مصروفات العربيات" },
+                  { "key": "vehicle-expenses.create", "label": "إنشاء مصروفات العربيات" },
+                  { "key": "vehicle-expenses.post",   "label": "ترحيل مصروفات العربيات" },
+                  { "key": "vehicle-expenses.cancel", "label": "إلغاء مصروفات العربيات" },
+                  { "key": "vehicle-days.view",       "label": "عرض يوميات العربيات" },
+                  { "key": "vehicle-days.create",     "label": "إنشاء يوميات العربيات" },
+                  { "key": "vehicle-days.post",       "label": "قفل يوميات العربيات (الترحيل والتسوية)" },
+                  { "key": "vehicle-days.cancel",     "label": "إلغاء يوميات العربيات" },
+                  { "key": "reports.fleet",           "label": "تقارير الأسطول" } ] }
+    Request: GET /roles (and GET /roles/:id)
+    BEFORE: the default roles had 66 / 38 / 10 / 10 / 7 keys.
+    AFTER:  مدير 77, محاسب 48 (all but vehicles.manage), بياع 11
+            (+ vehicles.view), أمين مخزن 12 (+ vehicles.view, vehicle-days.view),
+            عرض فقط 8 (+ vehicles.view). New keys at the END of the arrays; a
+            role edited on the screen kept its edit.
+    You must: build the checkboxes from the answer (don't hard-code 9 groups).
+
+0.3 Chart of accounts + the cash dropdowns - 7 new accounts (Task 1)
+    Requests: GET /accounts (tree and ?flat=true), GET /accounts/cash
+    BEFORE: 25 default accounts; GET /accounts/cash = 1101, 1102.
+    AFTER:  32 default accounts: under 11 الأصول المتداولة: 1106 عهد العربيات
+            (a group, systemKey "VEHICLE_CUSTODY") and 1107 سلف وعهد الموظفين
+            ("EMPLOYEE_RECEIVABLES"); under 52 مصروفات التشغيل: 5202 وقود
+            العربيات, 5203 صيانة العربيات, 5204 رخص وتأمين العربيات, 5205
+            مصروفات عربيات أخرى, 5206 فروق العهد (FLEET_FUEL, FLEET_MAINTENANCE,
+            FLEET_LICENSES, FLEET_OTHER, CUSTODY_VARIANCE). Ids fixed: acc-1106,
+            acc-1107, acc-5202 ... acc-5206 (the codes are the next free code:
+            use the ids). Every vehicle adds a leaf under 1106 (110601 "عهدة
+            عربية ن ص ر 1234" ...) with isCash true, so it is in
+            GET /accounts/cash and the vouchers' cash dropdown:
+              [ { "code": "1101", "name": "الخزنة الرئيسية", ... },
+                { "code": "1102", "name": "البنك", ... },
+                { "code": "110601", "name": "عهدة عربية ن ص ر 1234", "isCash": true, ... } ]
+            An account the owner adds under 52 now gets 5207 (not 5202).
+    You must: nothing (lists come from the answer). In the voucher screen the
+            custody is a normal cash account: the morning custody is a PV on
+            it (partyType ACCOUNT, accountId = the custody), a collection an
+            RV with cashAccountId = the custody (Week 7 decision 12).
+
+0.4 Chart of accounts + branch screen - a vehicle's custody account is locked (Task 1)
+    A vehicle's custody (the leaf under 1106 made by POST /vehicles) goes only
+    with its vehicle. Renaming it (PATCH name) is allowed.
+    - POST /accounts { parentId: <the custody> }
+    - PATCH /accounts/:custody { "isCash": false }
+    - DELETE /accounts/:custody
+    - PATCH /branch/:id { "cashAccountId": <the custody> }
+    BEFORE: allowed like any cash leaf (the first three) / 200 (branch).
+    AFTER:  400, the same message each time, field parentId / isCash / id /
+            cashAccountId:
+              { "statusCode": 400, "message": "This account is the custody of vehicle VEH-123456",
+                "error": "Bad Request", "code": "BAD_REQUEST", "field": "isCash" }
+            (POST under 1106 itself: the OLD 400 "An account can't be added
+            under an account that has journal entries or under a system
+            account", field parentId.)
+    You must: show the message on the field. Suggested Arabic:
+            "الحساب ده عهدة عربية: بيتعدل ويتمسح مع العربية بس".
+            Optional: hide these actions for an account whose parentId is
+            acc-1106.
+
+0.5 Warehouses screen - a vehicle's warehouse can't be deleted (Task 1)
+    Request: DELETE /inventory/:id  on the warehouse "عربية <plate>"
+    BEFORE: 200.
+    AFTER:  { "statusCode": 400, "message": "This warehouse belongs to vehicle VEH-123456 (ن ص ر 1234)",
+              "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+            The vehicle's warehouse shows in GET /inventory like any other
+            (name "عربية ن ص ر 1234", address "عربية متنقلة"); PATCH is allowed
+            (but a plate change renames it again).
+    You must: show the message. Suggested Arabic: "المخزن ده مخزن عربية:
+            بيتمسح مع العربية بس".
+
+0.6 Employees screen - a vehicle's driver can't be deleted (Task 1)
+    Request: DELETE /employees/:id  on the driver of a vehicle that is not deleted
+    BEFORE: 200.
+    AFTER:  { "statusCode": 400, "message": "Employee is the driver of vehicle VEH-123456 (ن ص ر 1234)",
+              "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+    You must: show the message. Suggested Arabic: "الموظف ده سواق عربية:
+            غيّر سواق العربية الأول".
+
+0.7 Employees screen - 2 new optional fields (Task 1)
+    Requests: POST /employees/branch/:branchId, PATCH /employees/:id, every
+              employee answer
+    BEFORE: no such keys (sending them -> 400 "property ... should not exist").
+    AFTER:  "drivingLicenseNumber": "DL-778899"   رقم رخصة القيادة (trimmed, 1-30; null clears)
+            "drivingLicenseExpiry": "2026-12-31T00:00:00.000Z"   تاريخ انتهاء الرخصة
+                                    (send "2026-12-31"; null clears)
+            Both null for every old employee.
+            Errors: 400 VALIDATION_FAILED field drivingLicenseNumber
+            ("drivingLicenseNumber must be shorter than or equal to 30
+            characters", "drivingLicenseNumber should not be empty") / field
+            drivingLicenseExpiry ("drivingLicenseExpiry must be a valid ISO
+            8601 date string").
+    You must: add the two fields to the employee form (optional; show them
+            mainly for a سائق). The licence alerts report comes with Task 4.
+
+
+=====================================================================
+PART 1 - THE VEHICLES (العربيات) AND THEIR DOCUMENTS (Task 1)
+=====================================================================
+Full API: doc/week7/vehicles.txt. In short:
+
+  GET    /vehicles?branchId&status&driverId&search   vehicles.view    plain array (dropdowns + the list), by plate
+  POST   /vehicles                                   vehicles.manage  201 (makes the warehouse + the custody too)
+  GET    /vehicles/:id                               vehicles.view    + documents, stock, custodyBalance
+  PATCH  /vehicles/:id                               vehicles.manage
+  DELETE /vehicles/:id                               vehicles.manage  only with no activity, else 400
+  POST   /vehicles/:id/documents                     vehicles.manage
+  GET    /vehicles/:id/documents                     vehicles.view
+  PATCH  /vehicle-documents/:id                      vehicles.manage  (renewal = a new expiryDate)
+  DELETE /vehicle-documents/:id                      vehicles.manage
+
+Branch scope (Week 5): a user without branches.all sees his branch's vehicles
+only; another branch's vehicle -> 404; creating / moving into another branch
+-> 403 FORBIDDEN field branchId. Hidden cost: stock[].costPrice disappears
+without cost.view.
+
+Arabic labels of the new keys
+-----------------------------
+  Vehicle:
+    code               كود العربية             plateNumber       رقم اللوحة
+    name               الاسم / النوع            brand             الماركة
+    model              الموديل                  year              سنة الصنع
+    capacityKg         الحمولة (كجم)            branchId          الفرع
+    driverId / driver  السواق                   status            الحالة
+    currentOdometer    العداد الحالي (كم)        purchaseDate      تاريخ الشراء
+    purchasePrice      سعر الشراء               warehouseId       مخزن العربية
+    custodyAccountId   حساب العهدة              notes             ملاحظات
+    documents          المستندات                stock             البضاعة اللي على العربية
+    custodyBalance     رصيد العهدة (الفلوس اللي المفروض مع السواق)
+  VehicleDocument:
+    type               نوع المستند              number            رقم المستند
+    issueDate          تاريخ الإصدار            expiryDate        تاريخ الانتهاء
+  Employee (0.7):
+    drivingLicenseNumber  رقم رخصة القيادة      drivingLicenseExpiry  تاريخ انتهاء الرخصة
+
+Arabic labels of the new enum values
+------------------------------------
+  VehicleStatus:        ACTIVE شغالة · MAINTENANCE في الصيانة · INACTIVE متوقفة
+  VehicleDocumentType:  VEHICLE_LICENSE رخصة العربية · INSURANCE التأمين ·
+                        INSPECTION الفحص الفني · OTHER أخرى
+  (used from Task 2 / 3, listed now because the schema has them:)
+  VehicleExpenseType:   FUEL بنزين / سولار · MAINTENANCE صيانة وقطع غيار ·
+                        LICENSE_INSURANCE رخص وتأمين · TOLLS كارتة ومواقف ·
+                        FINES مخالفات · OTHER أخرى
+  VoucherPartyType:     EMPLOYEE موظف (NOT accepted yet: 400 until Task 2)
+  DocumentType / JournalSource (sourceType of an entry):
+                        VX مصروف عربية · VD يومية عربية
+
+The vehicles screen
+-------------------
+  - List: plate, name, branch, driver, status, odometer; filters branch /
+    status / driver / search. Buttons by permission (vehicles.manage).
+  - Form: plateNumber*, name*, brand, model, year, capacityKg, branchId*,
+    driverId (the employees of THAT branch: GET /employees/branch/:branchId),
+    status, currentOdometer, purchaseDate, purchasePrice, notes. Never send
+    warehouseId / custodyAccountId / code.
+  - Details: the vehicle + its documents (next to expire first: color an
+    expiry date in the past red, within 30 days orange), the stock on it, the
+    custody balance. The documents tab: add / renew (PATCH expiryDate) /
+    delete.
+  - Delete: allowed only for a vehicle with no activity; else the 400
+    "The vehicle has activity: set its status to INACTIVE instead" ->
+    suggest "العربية عليها حركة: خلّي حالتها «متوقفة» بدل المسح" and offer
+    the status change.
+  - Branch change: refused while the van has stock, a custody balance or an
+    open day (400 field branchId, three messages in vehicles.txt 5); the
+    driver must be of the new branch (send the new driverId or null in the
+    same PATCH).
+
+Suggested Arabic messages: doc/week7/vehicles.txt, the end.

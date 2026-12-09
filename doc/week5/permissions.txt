@@ -19,7 +19,7 @@ Last column = which DEFAULT role passes (a role edited later on the roles screen
 may differ): A = role-admin (مدير), C = role-accountant (محاسب),
 S = role-sales (بياع), K = role-storekeeper (أمين مخزن), V = role-viewer (عرض فقط).
 
-Endpoints: 185 (@Permissions 160, @PermissionsAny 7, @AnyUser 15, @Public 3)
+Endpoints: 194 (@Permissions 169, @PermissionsAny 7, @AnyUser 15, @Public 3)
 
 AppController   (src/app.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
@@ -310,3 +310,18 @@ SystemController   (src/system/system.controller.ts)
   GET     /system/status                               backup.manage                                                              A . . . .
   GET     /system/backups                              backup.manage                                                              A . . . .
   POST    /system/backups                              backup.manage                                                              A . . . .
+
+VehiclesController   (src/vehicles/vehicles.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /vehicles                                    vehicles.manage                                                            A . . . .
+  GET     /vehicles                                    vehicles.view                                                              A C S K V
+  GET     /vehicles/:id                                vehicles.view                                                              A C S K V
+  PATCH   /vehicles/:id                                vehicles.manage                                                            A . . . .
+  DELETE  /vehicles/:id                                vehicles.manage                                                            A . . . .
+  POST    /vehicles/:id/documents                      vehicles.manage                                                            A . . . .
+  GET     /vehicles/:id/documents                      vehicles.view                                                              A C S K V
+
+VehicleDocumentsController   (src/vehicles/vehicle-documents.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  PATCH   /vehicle-documents/:id                       vehicles.manage                                                            A . . . .
+  DELETE  /vehicle-documents/:id                       vehicles.manage                                                            A . . . .

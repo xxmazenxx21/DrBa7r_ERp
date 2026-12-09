@@ -52,6 +52,7 @@ model SalesInvoice {
   lines                  SalesInvoiceLine[]
   convertedFromQuotation SalesQuotation? // back-relation of SalesQuotation.convertedToInvoiceId
   salesReturns           SalesReturn[] // returns of this invoice
+  vehicleDayDeliveries   VehicleDayDelivery[] // توصيلات يوميات العربيات (Week 7)
 
   @@index([customerId])
   @@index([branchId])

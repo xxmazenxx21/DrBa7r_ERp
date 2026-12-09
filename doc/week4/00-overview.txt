@@ -537,6 +537,14 @@ account the automatic entries use; system accounts are never deleted.
   The ids are fixed so the big test and the frontend can point to them
   (acc-1101 = the main cash box).
 
+  Since Week 7 Task 1 (migration week7_fleet) the default chart has 32
+  accounts, 20 with a systemKey: + acc-1106 عهد العربيات (a group:
+  VEHICLE_CUSTODY, one custody leaf per vehicle under it), acc-1107 سلف وعهد
+  الموظفين (EMPLOYEE_RECEIVABLES), acc-5202 ... acc-5206 (FLEET_FUEL,
+  FLEET_MAINTENANCE, FLEET_LICENSES, FLEET_OTHER, CUSTODY_VARIANCE). Their
+  codes are the next free code under the parent (1106, 1107, 5202 ... 5206 on
+  a fresh chart). See doc/week7/00-overview.txt.
+
 Branch.cashAccountId (new column, optional): the cash box of the branch.
 null = acc-1101. GET /branch returns it; PATCH /branch/:id sets it (an active
 leaf account with isCash, null clears it; Task 2, doc/week4/accounts.txt).

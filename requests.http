@@ -2,7 +2,7 @@
 
 ### 0. Login (admin / admin123 is created on an empty database; there is no signup since Week 5 Task 2)
 # -> 201 { "message": "Logged in successfully", "data": { "access_token", "user": { id, username, branchId,
-#    role: { id, name, isSuperAdmin }, permissions: [...sorted; the system administrator gets all 68 (62 in Week 5)] } } }
+#    role: { id, name, isSuperAdmin }, permissions: [...sorted; the system administrator gets all 79 (62 in Week 5, 68 in Week 6)] } } }
 # The token holds { sub, username } only and lasts JWT_EXPIRES_IN (default 12h).
 # @name login
 POST {{baseUrl}}/auth/login
@@ -295,8 +295,9 @@ Authorization: Bearer {{token}}
 # then send these requests IN ORDER (W2-0 ... W2-16). The expected result is
 # in the comment above each request. Final check: 100 + 120 - 24 + 24 - 2 = 218.
 # "WEEK 3 - THE BIG TEST" (W3-0 ... W3-22), "WEEK 4 - THE BIG TEST"
-# (W4-0 ... W4-24), "WEEK 5 - THE BIG TEST" (W5-0 ... W5-24) and "WEEK 6 -
-# THE BIG TEST" (W6-0 ...) come right after it and continue on the same data;
+# (W4-0 ... W4-24), "WEEK 5 - THE BIG TEST" (W5-0 ... W5-24), "WEEK 6 -
+# THE BIG TEST" (W6-0 ...) and "WEEK 7 - THE BIG TEST" (W7-0 ...) come right
+# after it and continue on the same data;
 # the MORE EXAMPLES sections run after the last big test.
 # (Self-contained: it does not use the Week 1 requests above.)
 
@@ -880,7 +881,7 @@ Content-Type: application/json
 ###
 @w4token = {{w4login.response.body.$.data.access_token}}
 
-### W4-1 The chart of accounts -> 5 roots (1 الأصول, 2 الخصوم, 3 حقوق الملكية, 4 الإيرادات, 5 المصروفات), 25 accounts; acc-1101 الخزنة الرئيسية isCash true, systemKey CASH
+### W4-1 The chart of accounts -> 5 roots (1 الأصول, 2 الخصوم, 3 حقوق الملكية, 4 الإيرادات, 5 المصروفات), 32 accounts (25 before Week 7 Task 1: + the 7 fleet accounts); acc-1101 الخزنة الرئيسية isCash true, systemKey CASH
 # @name w4accounts
 GET {{baseUrl}}/accounts
 Authorization: Bearer {{w4token}}
@@ -1142,7 +1143,7 @@ Authorization: Bearer {{w4token}}
 #              15,050.40 = 15,050.40 · Maadi brush 73 (11 movements) ·
 #              integrity ok true (11 documents with entries) · net profit 146.14.
 
-### W5-0 Login as admin -> 201, data.access_token (@w5token), user.role.isSuperAdmin true, 68 permissions (62 before Week 6 Task 1)
+### W5-0 Login as admin -> 201, data.access_token (@w5token), user.role.isSuperAdmin true, 79 permissions (62 before Week 6 Task 1, 68 before Week 7 Task 1)
 # @name w5login
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -1173,7 +1174,7 @@ Authorization: Bearer {{w5token}}
 GET {{baseUrl}}/roles
 Authorization: Bearer {{w5token}}
 
-### W5-3 User mona on role-accountant (محاسب: 38 keys since Week 6 Task 1, 33 before, with branches.all and cost.view, so no branch needed) -> 201, roleId "role-accountant", role.name "محاسب", branchId null
+### W5-3 User mona on role-accountant (محاسب: 48 keys since Week 7 Task 1, 38 since Week 6 Task 1, 33 before, with branches.all and cost.view, so no branch needed) -> 201, roleId "role-accountant", role.name "محاسب", branchId null
 # @name w5mona
 POST {{baseUrl}}/users
 Content-Type: application/json
@@ -1185,7 +1186,7 @@ Authorization: Bearer {{w5token}}
   "roleId": "role-accountant"
 }
 
-### W5-4 User karim on role-sales (بياع: 10 keys since Week 6 Task 1, 9 before; no branches.all, no cost.view) in Maadi -> 201, role.name "بياع", branchId = Maadi
+### W5-4 User karim on role-sales (بياع: 11 keys since Week 7 Task 1, 10 since Week 6 Task 1, 9 before; no branches.all, no cost.view) in Maadi -> 201, role.name "بياع", branchId = Maadi
 # @name w5karimUser
 POST {{baseUrl}}/users
 Content-Type: application/json
@@ -1198,7 +1199,7 @@ Authorization: Bearer {{w5token}}
   "branchId": "{{w2branch.response.body.$.data.id}}"
 }
 
-### W5-5 karim logs in -> 201, token (@w5karim), user.role.isSuperAdmin false, 10 permissions (9 before Week 6 Task 1: + dashboard.view), branchId = Maadi
+### W5-5 karim logs in -> 201, token (@w5karim), user.role.isSuperAdmin false, 11 permissions (9 before Week 6 Task 1: + dashboard.view; 10 before Week 7 Task 1: + vehicles.view), branchId = Maadi
 # @name w5karimLogin
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -1283,7 +1284,7 @@ Authorization: Bearer {{w5karim}}
   ]
 }
 
-### W5-12a mona logs in -> 201, token (@w5mona), user.role.name "محاسب", 38 permissions (33 before Week 6 Task 1)
+### W5-12a mona logs in -> 201, token (@w5mona), user.role.name "محاسب", 48 permissions (33 before Week 6 Task 1, 38 before Week 7 Task 1)
 # @name w5monaLogin
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -1468,7 +1469,7 @@ Authorization: Bearer {{w5token}}
 # (test/e2e/steps/week6.ts; W6-20 only with E2E_BACKUP=1, because it needs
 # pg_dump 17: on Docker the api image has it).
 
-### W6-0 Login as admin -> 201, data.access_token (@w6token), user.role.isSuperAdmin true, 68 permissions
+### W6-0 Login as admin -> 201, data.access_token (@w6token), user.role.isSuperAdmin true, 79 permissions (68 before Week 7 Task 1)
 # @name w6login
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -1504,7 +1505,7 @@ Authorization: Bearer {{w6token}}
   "branchId": "{{w3nasrBranch.response.body.$.data.id}}"
 }
 
-### W6-3 sara logs in -> 201, token (@w6sara), 10 permissions (dashboard.view among them), branchId = Nasr City
+### W6-3 sara logs in -> 201, token (@w6sara), 11 permissions (10 before Week 7 Task 1; dashboard.view among them), branchId = Nasr City
 # @name w6saraLogin
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -1646,6 +1647,122 @@ Authorization: Bearer {{w6token}}
 ### W6-20b System status -> 200; database "ok", lastBackupFile = the file of W6-20, lastBackupSize = its size, backupCopyOk null, backupDir "/backups", backupCopyDir null, lastError null, backupWarning false
 GET {{baseUrl}}/system/status
 Authorization: Bearer {{w6token}}
+
+### =====================================================================
+### WEEK 7 - THE BIG TEST (the fleet: vehicles, their expenses and days)
+### =====================================================================
+# Runs RIGHT AFTER "WEEK 6 - THE BIG TEST" above, on the same database (empty
+# before W2-0: docker compose down -v; docker compose up -d --build).
+# The story (doc/week7/Week_7_Tasks.pdf section 1): on 7 December 2026 the
+# owner bought a van (ربع نقل, plate "ن ص ر 1234") for the Maadi branch and
+# made سعيد its driver. The server gives the van its own warehouse
+# ("عربية ن ص ر 1234") and its own custody account (عهدة, 110601 under 1106).
+# Same story names as before: w2branch (Maadi), w3nasrBranch (Nasr City),
+# @w6sara (sara, بياع, Nasr City: vehicles.view since Week 7 Task 1, no
+# vehicles.manage).
+# The steps come task by task (Task 1: W7-0 ... W7-4); the expected result is
+# in the comment above each request. The same steps are checked by
+# npm run test:e2e (test/e2e/steps/week7.ts).
+
+### W7-0 Login as admin -> 201, data.access_token (@w7token), user.role.isSuperAdmin true, 79 permissions
+# @name w7login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin123"
+}
+
+###
+@w7token = {{w7login.response.body.$.data.access_token}}
+
+### W7-1 The driver سعيد محمود (سائق) in Maadi, licence DL-778899 until 2026-12-31 -> 201, code EMP-..., drivingLicenseNumber "DL-778899", drivingLicenseExpiry "2026-12-31T00:00:00.000Z" (@w7driver)
+# @name w7driver
+POST {{baseUrl}}/employees/branch/{{w2branch.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "fullName": "سعيد محمود",
+  "jobTitle": "سائق",
+  "drivingLicenseNumber": "DL-778899",
+  "drivingLicenseExpiry": "2026-12-31"
+}
+
+### W7-2 The van "ن ص ر 1234" (ربع نقل, Hyundai 2022, 1500 kg, Maadi, driver سعيد, odometer 50000) -> 201, code VEH-..., status ACTIVE, currentOdometer 50000, capacityKg "1500"; warehouse { name "عربية ن ص ر 1234", branchId = Maadi }; custodyAccount { code "110601", name "عهدة عربية ن ص ر 1234" } (under acc-1106 عهد العربيات, isCash true: it is in GET /accounts/cash) (@w7vehicle)
+# @name w7vehicle
+POST {{baseUrl}}/vehicles
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "plateNumber": "ن ص ر 1234",
+  "name": "ربع نقل",
+  "brand": "Hyundai",
+  "year": 2022,
+  "capacityKg": 1500,
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "driverId": "{{w7driver.response.body.$.data.id}}",
+  "currentOdometer": 50000
+}
+
+###
+@w7warehouse = {{w7vehicle.response.body.$.data.warehouseId}}
+@w7custody = {{w7vehicle.response.body.$.data.custodyAccountId}}
+
+### W7-2 (check) The custody account -> 200, code "110601", parentId "acc-1106", isCash true, isGroup false, type ASSET, balance "0.00"
+GET {{baseUrl}}/accounts/{{w7custody}}
+Authorization: Bearer {{w7token}}
+
+### W7-2 (check) The cash accounts -> 200, 1101 الخزنة الرئيسية, 1102 البنك, 110601 عهدة عربية ن ص ر 1234
+GET {{baseUrl}}/accounts/cash
+Authorization: Bearer {{w7token}}
+
+### W7-3a Its licence (رخصة العربية) RT-55120, expires 2027-06-30 -> 201, type VEHICLE_LICENSE, expiryDate "2027-06-30T00:00:00.000Z"
+POST {{baseUrl}}/vehicles/{{w7vehicle.response.body.$.data.id}}/documents
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "type": "VEHICLE_LICENSE",
+  "number": "RT-55120",
+  "expiryDate": "2027-06-30"
+}
+
+### W7-3b Its insurance (التأمين) INS-9031, expires 2026-12-20 -> 201
+POST {{baseUrl}}/vehicles/{{w7vehicle.response.body.$.data.id}}/documents
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "type": "INSURANCE",
+  "number": "INS-9031",
+  "expiryDate": "2026-12-20"
+}
+
+### W7-3b (check) The van -> 200; documents: INSURANCE INS-9031 2026-12-20 first, then VEHICLE_LICENSE RT-55120 2027-06-30 (next to expire first); custodyBalance "0.00"; stock []; driver سعيد محمود
+GET {{baseUrl}}/vehicles/{{w7vehicle.response.body.$.data.id}}
+Authorization: Bearer {{w7token}}
+
+### W7-4 sara (بياع, Nasr City) lists the vehicles -> 200, [] (the van is in Maadi)
+GET {{baseUrl}}/vehicles
+Authorization: Bearer {{w6sara}}
+
+### W7-4 sara opens the van -> 404 NOT_FOUND (another branch's vehicle = not found)
+GET {{baseUrl}}/vehicles/{{w7vehicle.response.body.$.data.id}}
+Authorization: Bearer {{w6sara}}
+
+### W7-4 sara adds a vehicle -> 403 FORBIDDEN (no vehicles.manage)
+POST {{baseUrl}}/vehicles
+Content-Type: application/json
+Authorization: Bearer {{w6sara}}
+
+{
+  "plateNumber": "س ا ر 1",
+  "name": "test",
+  "branchId": "{{w3nasrBranch.response.body.$.data.id}}"
+}
 
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after the four big tests; same data)
@@ -2343,16 +2460,18 @@ Content-Type: application/json
 ### ---------------------------------------------------------------------
 ### 1) The chart of accounts (دليل الحسابات) - task 2
 ### ---------------------------------------------------------------------
-# The codes (110201, 110202, 5202, 12) are the ones you get the FIRST time on
+# The codes (110201, 110202, 5207, 12) are the ones you get the FIRST time on
 # a fresh chart: deleted accounts keep their code, so a second run gives
-# 110203, 110204, 5203 ... and 13. Everything added is deleted again at the
-# end of this part (the branch too): the chart is back to its 25 accounts.
+# 110203, 110204, 5208 ... and 13. (5207, not 5202, since Week 7 Task 1: the
+# fleet accounts 5202 ... 5206 are under 52.) Everything added is deleted
+# again at the end of this part (the branch too): the chart is back to its 32
+# accounts (25 before Week 7 Task 1).
 
 ### The tree -> 5 roots (1 الأصول ... 5 المصروفات), each with nested "children", by code
 GET {{baseUrl}}/accounts
 Authorization: Bearer {{ex4token}}
 
-### Flat list (for a dropdown) -> the 25 accounts, by code
+### Flat list (for a dropdown) -> the 32 accounts, by code (25 before Week 7 Task 1)
 GET {{baseUrl}}/accounts?flat=true
 Authorization: Bearer {{ex4token}}
 
@@ -2368,7 +2487,7 @@ Authorization: Bearer {{ex4token}}
 GET {{baseUrl}}/accounts?flat=yes
 Authorization: Bearer {{ex4token}}
 
-### Cash accounts (leaf + isCash; the vouchers' list) -> 1101, 1102
+### Cash accounts (leaf + isCash; the vouchers' list) -> 1101, 1102, 110601 (the custody of the van of W7-2, since Week 7 Task 1)
 GET {{baseUrl}}/accounts/cash
 Authorization: Bearer {{ex4token}}
 
@@ -2404,7 +2523,7 @@ Authorization: Bearer {{ex4token}}
 GET {{baseUrl}}/accounts/acc-1102
 Authorization: Bearer {{ex4token}}
 
-### Cash accounts now -> 1101, 110201, 110202 (1102 is a group, so not in the list)
+### Cash accounts now -> 1101, 110201, 110202, 110601 (1102 is a group, so not in the list)
 GET {{baseUrl}}/accounts/cash
 Authorization: Bearer {{ex4token}}
 
@@ -2419,7 +2538,7 @@ Authorization: Bearer {{ex4token}}
   "parentId": "acc-1"
 }
 
-### "إيجار" under 52 مصروفات التشغيل -> 201, code 5202, type EXPENSE
+### "إيجار" under 52 مصروفات التشغيل -> 201, code 5207 (5202 before Week 7 Task 1), type EXPENSE
 # @name ex4rent
 POST {{baseUrl}}/accounts
 Content-Type: application/json
@@ -2600,7 +2719,7 @@ Authorization: Bearer {{ex4token}}
 }
 
 ### ---------------------------------------------------------------------
-### 1c) Clean up: the chart goes back to its 25 accounts
+### 1c) Clean up: the chart goes back to its 32 accounts (25 before Week 7 Task 1)
 ### ---------------------------------------------------------------------
 
 ### Delete بنك مصر -> 200 (soft delete; its code 110201 is never reused)
@@ -2615,7 +2734,7 @@ Authorization: Bearer {{ex4token}}
 GET {{baseUrl}}/accounts/acc-1102
 Authorization: Bearer {{ex4token}}
 
-### Delete 12 and 5202 -> 200 (1 and 52 keep other children, so they stay groups)
+### Delete 12 and 5207 -> 200 (1 and 52 keep other children, so they stay groups)
 DELETE {{baseUrl}}/accounts/{{ex4fixed.response.body.$.data.id}}
 Authorization: Bearer {{ex4token}}
 
@@ -2631,7 +2750,7 @@ Authorization: Bearer {{ex4token}}
 DELETE {{baseUrl}}/branch/{{ex4branch.response.body.$.data.id}}
 Authorization: Bearer {{ex4token}}
 
-### The flat list -> 25 accounts again
+### The flat list -> 32 accounts again (25 before Week 7 Task 1)
 GET {{baseUrl}}/accounts?flat=true
 Authorization: Bearer {{ex4token}}
 
@@ -3015,7 +3134,7 @@ Authorization: Bearer {{ex4token}}
 # everything is CANCELLED at the end of the part (reversing entries). It
 # leaves the customer "عميل سند" with balance 0. (doc/week4/vouchers.txt)
 
-### The cash dropdown of the voucher screens -> acc-1101 الخزنة الرئيسية, acc-1102 البنك (default = the branch's cashAccountId, null -> acc-1101)
+### The cash dropdown of the voucher screens -> acc-1101 الخزنة الرئيسية, acc-1102 البنك, the van's custody 110601 (since Week 7 Task 1) (default = the branch's cashAccountId, null -> acc-1101)
 GET {{baseUrl}}/accounts/cash
 Authorization: Bearer {{ex4token}}
 
@@ -3693,8 +3812,8 @@ Content-Type: application/json
 ### 1) The roles screen
 ### ---------------------------------------------------------------------
 
-### The 68 permissions grouped (the checkboxes) -> 200, 9 groups in display order (62 / 8 groups before Week 6 Task 1):
-### البيانات الأساسية (11), المخزن (2), المشتريات (10), المبيعات (10), حركة المخزن (7), الحسابات (15), التقارير (5), الإدارة (6), خاصة (2)
+### The 79 permissions grouped (the checkboxes) -> 200, 10 groups in display order (62 / 8 groups before Week 6 Task 1, 68 / 9 before Week 7 Task 1):
+### البيانات الأساسية (11), المخزن (2), المشتريات (10), المبيعات (10), حركة المخزن (7), الحسابات (15), التقارير (5), الأسطول (11), الإدارة (6), خاصة (2)
 GET {{baseUrl}}/permissions
 Authorization: Bearer {{ex5token}}
 
@@ -4194,7 +4313,7 @@ Authorization: Bearer {{ex5nasrToken}}
 GET {{baseUrl}}/stock-movements?warehouseId={{w2warehouse.response.body.$.data.id}}
 Authorization: Bearer {{ex5nasrToken}}
 
-### Not scoped: customers, products and the dropdowns -> GET /inventory 200, the 3 warehouses of every branch (مخزن فاضي, مخزن مدينة نصر, مخزن المعادي)
+### Not scoped: customers, products and the dropdowns -> GET /inventory 200, the 4 warehouses of every branch (مخزن فاضي, مخزن مدينة نصر, مخزن المعادي, عربية ن ص ر 1234 of W7-2; 3 before Week 7 Task 1)
 GET {{baseUrl}}/inventory
 Authorization: Bearer {{ex5nasrToken}}
 
@@ -4543,7 +4662,7 @@ Authorization: Bearer {{ex5token}}
   "barcode": "6221000000048"
 }
 
-### Delete the Maadi branch -> 400 BAD_REQUEST, field id ("Branch has 2 warehouse(s): move or delete them first": مخزن المعادي + مخزن فاضي of the W3 samples; only the non-zero counts are listed)
+### Delete the Maadi branch -> 400 BAD_REQUEST, field id ("Branch has 3 warehouse(s), 1 employee(s): move or delete them first": مخزن المعادي + مخزن فاضي of the W3 samples + the van's warehouse of W7-2, and the driver سعيد of W7-1 (before Week 7 Task 1: "Branch has 2 warehouse(s): ..."); only the non-zero counts are listed)
 DELETE {{baseUrl}}/branch/{{w2branch.response.body.$.data.id}}
 Authorization: Bearer {{ex5token}}
 

@@ -1,0 +1,56 @@
+// Week 7: مصروف عربية (VX). The API comes in Task 2; the table is made in
+// Task 1 with the rest of the week's schema (migration week7_fleet).
+
+// نوع مصروف العربية -> الحساب (Task 2)
+enum VehicleExpenseType {
+  FUEL // 5202 FLEET_FUEL         بنزين / سولار
+  MAINTENANCE // 5203 FLEET_MAINTENANCE  صيانة وقطع غيار وكاوتش
+  LICENSE_INSURANCE // 5204 FLEET_LICENSES     رخص وتأمين
+  TOLLS // 5205 FLEET_OTHER        كارتة ومواقف
+  FINES // 5205 FLEET_OTHER        مخالفات
+  OTHER // 5205 FLEET_OTHER        أخرى (غسيل ...)
+}
+
+// مصروف عربية: DRAFT -> POSTED -> CANCELLED
+model VehicleExpense {
+  id              String             @id @default(cuid())
+  code            String             @unique // رقم المصروف: VX-2026-000001
+  expenseDate     DateTime           @db.Date // تاريخ المصروف
+  status          DocumentStatus     @default(DRAFT) // الحالة
+  vehicleId       String // العربية
+  vehicle         Vehicle            @relation(fields: [vehicleId], references: [id])
+  branchId        String // الفرع (= the vehicle's, server)
+  branch          Branch             @relation(fields: [branchId], references: [id])
+  driverId        String? // السواق (default: the vehicle's driver)
+  driver          Employee?          @relation("VehicleExpenseDriver", fields: [driverId], references: [id])
+  type            VehicleExpenseType // النوع
+  amount          Decimal            @db.Decimal(18, 2) // المبلغ (> 0, base currency, no VAT)
+  liters          Decimal?           @db.Decimal(18, 2) // اللترات (FUEL only, required there)
+  odometer        Int? // قراية العداد (required on FUEL)
+  nextServiceKm   Int? // الصيانة الجاية عند كام كم (MAINTENANCE only)
+  nextServiceDate DateTime?          @db.Date // أو في تاريخ كام (MAINTENANCE only)
+  cashAccountId   String? // اتدفع من (isCash leaf)   -- exactly one of
+  cashAccount     Account?           @relation("VehicleExpenseCash", fields: [cashAccountId], references: [id])
+  supplierId      String? // آجل على مورد / ورشة      -- these two
+  supplier        Supplier?          @relation(fields: [supplierId], references: [id])
+  reference       String?            @db.VarChar(100) // رقم الإيصال
+  notes           String?            @db.VarChar(500) // ملاحظات
+  journalEntryId  String?            @unique // القيد (set on post)
+  journalEntry    JournalEntry?      @relation(fields: [journalEntryId], references: [id])
+  postedDate      DateTime? // تاريخ الترحيل
+  postedBy        String? // رحّله
+  postedByUser    User?              @relation("PostedVehicleExpenses", fields: [postedBy], references: [id])
+  cancelledDate   DateTime? // تاريخ الإلغاء
+  cancelledBy     String? // ألغاه
+  cancelledByUser User?              @relation("CancelledVehicleExpenses", fields: [cancelledBy], references: [id])
+  createdBy       String // أنشأه (from the token)
+  createdByUser   User               @relation("CreatedVehicleExpenses", fields: [createdBy], references: [id])
+  createdDate     DateTime           @default(now()) // تاريخ الإنشاء
+  modifiedBy      String? // عدّله
+  modifiedByUser  User?              @relation("ModifiedVehicleExpenses", fields: [modifiedBy], references: [id])
+  modifiedDate    DateTime?          @updatedAt // تاريخ التعديل
+  deletedAt       DateTime? // تاريخ المسح (DRAFT only)
+
+  @@index([vehicleId, expenseDate])
+  @@index([expenseDate])
+}

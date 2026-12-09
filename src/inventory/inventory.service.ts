@@ -1,8 +1,13 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { CreateInventoryDto } from './dto/create-inventory.dto';
 import { UpdateInventoryDto } from './dto/update-inventory.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ok } from '../utils/response/response';
+import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { AuditService } from '../audit/audit.service';
 import { auditChanges } from '../audit/audit-changes';
 import { AuditAction } from '../../generated/prisma/enums.js';
@@ -111,6 +116,22 @@ export class InventoryService {
   async remove(id: string, user: AuthUser) {
     const { data: before } = await this.findOne(id);
     await this.prisma.$transaction(async (tx) => {
+      // Week 7 Task 1: a vehicle's warehouse goes only with its vehicle
+      // (DELETE /vehicles/:id, and only when the vehicle has no activity).
+      const vehicle = await tx.vehicle.findFirst({
+        where: { warehouseId: id, deletedAt: null },
+        select: { code: true, plateNumber: true },
+      });
+      if (vehicle) {
+        throw new BadRequestException(
+          errorBody(
+            400,
+            `This warehouse belongs to vehicle ${vehicle.code} (${vehicle.plateNumber})`,
+            ErrorCode.BAD_REQUEST,
+            'id',
+          ),
+        );
+      }
       await tx.inventory.update({
         where: { id },
         data: { deletedAt: new Date() },

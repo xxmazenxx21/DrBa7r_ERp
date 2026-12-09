@@ -16,6 +16,7 @@ enum VoucherPartyType {
   CUSTOMER // عميل (customerId, account 1103)
   SUPPLIER // مورد (supplierId, account 2101)
   ACCOUNT // حساب آخر (accountId: e.g. 5201 مصروفات عامة for electricity)
+  EMPLOYEE // موظف (employeeId, account 1107; Week 7)
 }
 
 model Voucher {
@@ -35,6 +36,8 @@ model Voucher {
   supplier        Supplier?        @relation(fields: [supplierId], references: [id])
   accountId       String? // الحساب (partyType ACCOUNT)
   account         Account?         @relation("VoucherParty", fields: [accountId], references: [id])
+  employeeId      String? // الموظف (partyType EMPLOYEE; Week 7)
+  employee        Employee?        @relation(fields: [employeeId], references: [id])
   amount          Decimal          @db.Decimal(18, 2) // المبلغ (> 0, the default currency)
   reference       String?          @db.VarChar(100) // رقم الإيصال / التحويل
   notes           String?          @db.VarChar(500) // البيان / ملاحظات

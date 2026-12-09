@@ -53,7 +53,7 @@ const amounts = (section: Json) =>
   list(section.accounts).map((a) => [a.code, a.amount]);
 
 export function week6(): void {
-  it('W6-0 Login as admin -> 201, data.access_token (@w6token), user.role.isSuperAdmin true, 68 permissions', async () => {
+  it('W6-0 Login as admin -> 201, data.access_token (@w6token), user.role.isSuperAdmin true, 79 permissions (68 before Week 7 Task 1)', async () => {
     const res = await api().post('/auth/login', {
       username: 'admin',
       password: 'admin123',
@@ -61,7 +61,7 @@ export function week6(): void {
     expectStatus(res, 201);
     const user = res.body.data.user;
     expect(user.role.isSuperAdmin).toBe(true);
-    expect(list(user.permissions)).toHaveLength(68);
+    expect(list(user.permissions)).toHaveLength(79);
     ctx.w6token = id(res.body.data.access_token);
   });
 
@@ -94,7 +94,7 @@ export function week6(): void {
     ctx.w6saraUser = id(res.body.data.id);
   });
 
-  it('W6-3 sara logs in -> 201, token (@w6sara), 10 permissions (dashboard.view among them), branchId = Nasr City', async () => {
+  it('W6-3 sara logs in -> 201, token (@w6sara), 11 permissions (10 before Week 7 Task 1; dashboard.view among them), branchId = Nasr City', async () => {
     const res = await api().post('/auth/login', {
       username: 'sara',
       password: 'sara1234',
@@ -103,7 +103,7 @@ export function week6(): void {
     const user = res.body.data.user;
     expect(user.role.isSuperAdmin).toBe(false);
     const permissions = list(user.permissions);
-    expect(permissions).toHaveLength(10);
+    expect(permissions).toHaveLength(11);
     expect(permissions).toContain('dashboard.view');
     expect(user.branchId).toBe(ctx.w3nasrBranch);
     ctx.w6sara = id(res.body.data.access_token);

@@ -8,7 +8,18 @@ model Employee {
   jobTitle   String?
   hireDate   DateTime?
   user       User?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-  deletedAt  DateTime?
+
+  // Week 7 Task 1 (optional, null clears)
+  drivingLicenseNumber String?   @db.VarChar(30) // رقم رخصة القيادة
+  drivingLicenseExpiry DateTime? @db.Date // تاريخ انتهاء الرخصة
+
+  vehicles        Vehicle[]        @relation("VehicleDriver") // العربيات اللي هو سواقها
+  vehicleExpenses VehicleExpense[] @relation("VehicleExpenseDriver") // مصروفات العربيات (السواق)
+  vehicleDays     VehicleDay[]     @relation("VehicleDayDriver") // يوميات العربيات (السواق)
+  journalLines    JournalLine[] // سطور القيود على 1107 (employeeId)
+  vouchers        Voucher[] // سندات طرفها الموظف (partyType EMPLOYEE)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
 }

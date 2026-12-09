@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
@@ -33,6 +34,10 @@ function badRequest(message: string, field: string) {
 
 const IS_BRANCH_CASH =
   "This account is the cash box of a branch; change the branch's cash box first";
+
+/** Week 7 Task 1: the custody account of a vehicle (عهدة العربية) is the vehicle's own. */
+export const isVehicleCustody = (vehicleCode: string) =>
+  `This account is the custody of vehicle ${vehicleCode}`;
 
 @Injectable()
 export class AccountsService {
@@ -161,6 +166,11 @@ export class AccountsService {
       if (await this.isBranchCash(tx, parent.id)) {
         throw badRequest(IS_BRANCH_CASH, 'parentId');
       }
+      // A vehicle's custody too (Week 7 Task 1).
+      const vehicle = await this.vehicleOfCustody(tx, parent.id);
+      if (vehicle) {
+        throw badRequest(isVehicleCustody(vehicle.code), 'parentId');
+      }
       const created = await tx.account.create({
         data: {
           code: await this.nextCode(tx, parent),
@@ -213,6 +223,13 @@ export class AccountsService {
       ) {
         throw badRequest(IS_BRANCH_CASH, 'isCash');
       }
+      // A vehicle's custody stays cash: the van's money goes through it (Week 7 Task 1).
+      if (changesCash && dto.isCash === false) {
+        const vehicle = await this.vehicleOfCustody(tx, id);
+        if (vehicle) {
+          throw badRequest(isVehicleCustody(vehicle.code), 'isCash');
+        }
+      }
       const after = await tx.account.update({
         where: { id },
         data: { name: dto.name, isCash: dto.isCash },
@@ -260,6 +277,11 @@ export class AccountsService {
           'id',
         );
       }
+      // A vehicle's custody goes only with its vehicle (DELETE /vehicles/:id).
+      const vehicle = await this.vehicleOfCustody(tx, id);
+      if (vehicle) {
+        throw badRequest(isVehicleCustody(vehicle.code), 'id');
+      }
       await tx.account.update({
         where: { id },
         data: { deletedAt: new Date() },
@@ -302,6 +324,58 @@ export class AccountsService {
       );
     }
     return account;
+  }
+
+  /**
+   * Week 7 Task 1: a NEW custody account (عهدة عربية) for a vehicle, under
+   * acc-1106 عهد العربيات (systemKey VEHICLE_CUSTODY): an isCash leaf with the
+   * next code (1106 -> 110601, 110602 ...; deleted ones count, so a code is
+   * never reused). THE only way to add an account under acc-1106: it is a
+   * system account, so POST /accounts refuses it as a parent. Called by
+   * POST /vehicles; must run inside lockedTransaction() (the chart lock), like
+   * every write that adds an account. No audit line of its own: the vehicle's
+   * CREATE line covers the whole operation.
+   */
+  async createVehicleCustody(tx: Tx, name: string): Promise<Account> {
+    const parent = await tx.account.findFirst({
+      where: { systemKey: SystemAccount.VEHICLE_CUSTODY, deletedAt: null },
+    });
+    if (!parent) {
+      throw new InternalServerErrorException(
+        'System account VEHICLE_CUSTODY is missing',
+      );
+    }
+    const created = await tx.account.create({
+      data: {
+        code: await this.nextCode(tx, parent),
+        name,
+        type: parent.type,
+        parentId: parent.id,
+        isCash: true,
+      },
+    });
+    if (!parent.isGroup) {
+      await tx.account.update({
+        where: { id: parent.id },
+        data: { isGroup: true },
+      });
+    }
+    return created;
+  }
+
+  /**
+   * The ACTIVE vehicle whose custody this account is, or null (Week 7 Task 1).
+   * Used by the protections of the custody: no child, no delete, no
+   * isCash false, not a branch's cash box.
+   */
+  async vehicleOfCustody(
+    db: Tx,
+    accountId: string,
+  ): Promise<{ id: string; code: string; plateNumber: string } | null> {
+    return db.vehicle.findFirst({
+      where: { custodyAccountId: accountId, deletedAt: null },
+      select: { id: true, code: true, plateNumber: true },
+    });
   }
 
   /** The active account or 404. Pass `tx` to read inside a transaction. */

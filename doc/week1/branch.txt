@@ -129,6 +129,8 @@ BRANCH APIs
      { "statusCode": 400, "message": "cashAccountId must be a cash account (a leaf account with isCash)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "cashAccountId" }
    - 400 missing or deleted account
      { "statusCode": 400, "message": "cashAccountId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "cashAccountId" }
+   - 400 a vehicle's custody account (Week 7 Task 1)
+     { "statusCode": 400, "message": "This account is the custody of vehicle VEH-123456", "error": "Bad Request", "code": "BAD_REQUEST", "field": "cashAccountId" }
 
 5) Delete Branch
    Method: DELETE

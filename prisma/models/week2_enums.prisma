@@ -36,6 +36,9 @@ enum DocumentType {
   JE // قيد يومية      (Journal Entry)
   RV // سند قبض        (Receipt Voucher)
   PV // سند صرف        (Payment Voucher)
+  // Week 7
+  VX // مصروف عربية    (Vehicle Expense)
+  VD // يومية عربية    (Vehicle Day)
 }
 
 // One stock movement line = one entry in the item card (كارت الصنف)

@@ -211,6 +211,10 @@ ACCOUNT APIs
    - 400 the parent is the cash box of a branch (Branch.cashAccountId, or the
      main cash box 1101): it must stay a leaf
      { "statusCode": 400, "message": "This account is the cash box of a branch; change the branch's cash box first", "error": "Bad Request", "code": "BAD_REQUEST", "field": "parentId" }
+   - 400 the parent is the custody account of a vehicle (Week 7 Task 1; عهدة
+     عربية, a leaf under 1106 made by POST /vehicles): it must stay a leaf
+     { "statusCode": 400, "message": "This account is the custody of vehicle VEH-123456", "error": "Bad Request", "code": "BAD_REQUEST", "field": "parentId" }
+     (1106 عهد العربيات itself is a system account: the first error above.)
    - 400 no more codes under the parent (9 under a root, 99 elsewhere)
      { "statusCode": 400, "message": "No more codes under this account", "error": "Bad Request", "code": "BAD_REQUEST", "field": "parentId" }
    - 400 parent missing or deleted
@@ -240,6 +244,9 @@ ACCOUNT APIs
      { "statusCode": 400, "message": "isCash can only be changed on a leaf account (not on a group)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "isCash" }
    - 400 isCash false on a branch's cash box
      { "statusCode": 400, "message": "This account is the cash box of a branch; change the branch's cash box first", "error": "Bad Request", "code": "BAD_REQUEST", "field": "isCash" }
+   - 400 isCash false on a vehicle's custody account (Week 7 Task 1; renaming
+     it is fine)
+     { "statusCode": 400, "message": "This account is the custody of vehicle VEH-123456", "error": "Bad Request", "code": "BAD_REQUEST", "field": "isCash" }
    - 404 missing or deleted (same body as 4)
 
 7) Delete
@@ -258,6 +265,9 @@ ACCOUNT APIs
      { "statusCode": 400, "message": "This account has journal entries and can't be deleted", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
    - it is the cash box of a branch (change the branch's cashAccountId first)
      { "statusCode": 400, "message": "This account is the cash box of 1 branch(es) and can't be deleted", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+   - it is the custody account of a vehicle (Week 7 Task 1: it goes only with
+     its vehicle, DELETE /vehicles/:id)
+     { "statusCode": 400, "message": "This account is the custody of vehicle VEH-123456", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
    - 404 missing or deleted (same body as 4)
 
 ---------------------------------------------------------
@@ -280,6 +290,9 @@ from Task 4). null = the main cash box 1101 الخزنة الرئيسية.
     { "statusCode": 400, "message": "cashAccountId must be a cash account (a leaf account with isCash)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "cashAccountId" }
   - 400 missing or deleted
     { "statusCode": 400, "message": "cashAccountId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "cashAccountId" }
+  - 400 a vehicle's custody account (Week 7 Task 1: it is the van's own cash
+    box, never a branch's)
+    { "statusCode": 400, "message": "This account is the custody of vehicle VEH-123456", "error": "Bad Request", "code": "BAD_REQUEST", "field": "cashAccountId" }
   While an account is a branch's cash box it can't get a child, lose isCash
   or be deleted (errors of 5, 6, 7 above).
 
@@ -298,6 +311,7 @@ Suggested Arabic messages
   BAD_REQUEST + id (sub-accounts)                لا يمكن حذف حساب تحته حسابات فرعية
   BAD_REQUEST + id (journal entries)             لا يمكن حذف حساب عليه قيود
   BAD_REQUEST + id (branch cash box)             لا يمكن حذف حساب مستخدم كخزنة فرع
+  BAD_REQUEST "custody of vehicle" (Week 7)      هذا الحساب عهدة العربية VEH-…؛ بيتعدل / يتمسح مع العربية بس
   BAD_REQUEST + cashAccountId                    خزنة الفرع لازم تكون حساب فرعي من نوع خزنة / بنك
   DOES_NOT_EXIST + cashAccountId                 الحساب غير موجود أو محذوف
   NOT_FOUND                                      الحساب غير موجود

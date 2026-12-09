@@ -1,0 +1,57 @@
+// Week 7: يومية العربية (VD). The API comes in Task 3; the tables are made in
+// Task 1 with the rest of the week's schema (migration week7_fleet).
+
+// يومية العربية: DRAFT = مفتوحة -> POSTED = اتقفلت واتسوّت -> CANCELLED
+model VehicleDay {
+  id                  String               @id @default(cuid())
+  code                String               @unique // رقم اليومية: VD-2026-000001
+  dayDate             DateTime             @db.Date // تاريخ اليومية
+  status              DocumentStatus       @default(DRAFT) // الحالة
+  vehicleId           String // العربية
+  vehicle             Vehicle              @relation(fields: [vehicleId], references: [id])
+  branchId            String // الفرع (= the vehicle's, server)
+  branch              Branch               @relation(fields: [branchId], references: [id])
+  driverId            String // السواق (default: the vehicle's driver)
+  driver              Employee             @relation("VehicleDayDriver", fields: [driverId], references: [id])
+  odometerStart       Int? // عداد أول اليوم
+  odometerEnd         Int? // عداد آخر اليوم (>= start)
+  handedAmount        Decimal?             @db.Decimal(18, 2) // اللي السواق سلّمه (>= 0, required to close)
+  cashAccountId       String? // الخزنة اللي استلمت (null = the branch cash box)
+  cashAccount         Account?             @relation("VehicleDayCash", fields: [cashAccountId], references: [id])
+  goodsShortageAmount Decimal              @default(0) @db.Decimal(18, 2) // عجز بضاعة على السواق
+  expectedAmount      Decimal?             @db.Decimal(18, 2) // server at close: رصيد العهدة المتوقع
+  cashShortage        Decimal?             @db.Decimal(18, 2) // server at close: expected - handed (+ عجز / - زيادة)
+  notes               String?              @db.VarChar(500) // ملاحظات
+  journalEntryId      String?              @unique // قيد التسوية
+  journalEntry        JournalEntry?        @relation(fields: [journalEntryId], references: [id])
+  postedDate          DateTime? // تاريخ الترحيل (القفل)
+  postedBy            String? // قفلها
+  postedByUser        User?                @relation("PostedVehicleDays", fields: [postedBy], references: [id])
+  cancelledDate       DateTime? // تاريخ الإلغاء
+  cancelledBy         String? // ألغاها
+  cancelledByUser     User?                @relation("CancelledVehicleDays", fields: [cancelledBy], references: [id])
+  createdBy           String // أنشأها (from the token)
+  createdByUser       User                 @relation("CreatedVehicleDays", fields: [createdBy], references: [id])
+  createdDate         DateTime             @default(now()) // تاريخ الإنشاء
+  modifiedBy          String? // عدّلها
+  modifiedByUser      User?                @relation("ModifiedVehicleDays", fields: [modifiedBy], references: [id])
+  modifiedDate        DateTime?            @updatedAt // تاريخ التعديل
+  deletedAt           DateTime? // تاريخ المسح (DRAFT only)
+  deliveries          VehicleDayDelivery[] // التوصيلات
+
+  @@index([vehicleId, dayDate])
+}
+
+// توصيلات اليومية: فواتير بيع مترحّلة السواق ودّاها
+model VehicleDayDelivery {
+  id             String       @id @default(cuid())
+  vehicleDayId   String // اليومية (onDelete: Cascade)
+  vehicleDay     VehicleDay   @relation(fields: [vehicleDayId], references: [id], onDelete: Cascade)
+  salesInvoiceId String // فاتورة البيع
+  salesInvoice   SalesInvoice @relation(fields: [salesInvoiceId], references: [id])
+  delivered      Boolean      @default(true) // اتسلّمت؟ false = رجعت من غير تسليم
+  notes          String?      @db.VarChar(250) // ملاحظات
+
+  @@unique([vehicleDayId, salesInvoiceId])
+  @@index([salesInvoiceId])
+}

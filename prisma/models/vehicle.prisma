@@ -1,0 +1,78 @@
+// Week 7: الأسطول (العربيات).
+// The vehicle = a moving warehouse + a small cash box with the driver: every
+// vehicle has ONE warehouse (Inventory "عربية <plate>") and ONE custody account
+// (a leaf under acc-1106 عهد العربيات, isCash), both made by the server in the
+// same tx as the vehicle (POST /vehicles inside AccountsService.lockedTransaction).
+
+// حالة العربية
+enum VehicleStatus {
+  ACTIVE // شغالة
+  MAINTENANCE // في الصيانة
+  INACTIVE // متوقفة / اتباعت
+}
+
+// نوع مستند العربية
+enum VehicleDocumentType {
+  VEHICLE_LICENSE // رخصة العربية
+  INSURANCE // التأمين
+  INSPECTION // الفحص الفني
+  OTHER // أخرى
+}
+
+// العربية. ليها مخزن واحد وحساب عهدة واحد، بيتعملوا معاها (server)
+model Vehicle {
+  id               String        @id @default(cuid())
+  code             String        @unique // كود العربية: VEH-123456 (generateUniqueCode)
+  plateNumber      String        @unique @db.VarChar(30) // رقم اللوحة (trimmed)
+  name             String        @db.VarChar(100) // الاسم / النوع: "ربع نقل"
+  brand            String?       @db.VarChar(50) // الماركة
+  model            String?       @db.VarChar(50) // الموديل
+  year             Int? // سنة الصنع
+  capacityKg       Decimal?      @db.Decimal(18, 2) // الحمولة (كجم)
+  branchId         String // الفرع
+  branch           Branch        @relation(fields: [branchId], references: [id])
+  driverId         String? // السواق الحالي (Employee, same branch)
+  driver           Employee?     @relation("VehicleDriver", fields: [driverId], references: [id])
+  status           VehicleStatus @default(ACTIVE) // الحالة
+  currentOdometer  Int           @default(0) // العداد الحالي (كم) = أكبر قراية
+  purchaseDate     DateTime?     @db.Date // تاريخ الشراء (معلومة بس)
+  purchasePrice    Decimal?      @db.Decimal(18, 2) // سعر الشراء (معلومة بس: مفيش إهلاك)
+  warehouseId      String        @unique // مخزن العربية (server)
+  warehouse        Inventory     @relation(fields: [warehouseId], references: [id])
+  custodyAccountId String        @unique // حساب عهدة العربية (server, under acc-1106)
+  custodyAccount   Account       @relation("VehicleCustody", fields: [custodyAccountId], references: [id])
+  notes            String?       @db.VarChar(500) // ملاحظات
+  createdBy        String // أنشأها (from the token)
+  createdByUser    User          @relation("CreatedVehicles", fields: [createdBy], references: [id])
+  createdDate      DateTime      @default(now()) // تاريخ الإنشاء
+  modifiedBy       String? // عدّلها
+  modifiedByUser   User?         @relation("ModifiedVehicles", fields: [modifiedBy], references: [id])
+  modifiedDate     DateTime?     @updatedAt // تاريخ التعديل
+  deletedAt        DateTime? // تاريخ المسح (only a vehicle with no activity)
+
+  documents    VehicleDocument[] // مستندات العربية
+  expenses     VehicleExpense[] // مصروفات العربية (Task 2)
+  days         VehicleDay[] // يوميات العربية (Task 3)
+  journalLines JournalLine[] // سطور القيود اللي عليها vehicleId (Task 2)
+
+  @@index([branchId])
+  @@index([driverId])
+}
+
+// مستند العربية: رخصة / تأمين / فحص
+model VehicleDocument {
+  id         String              @id @default(cuid())
+  vehicleId  String // العربية
+  vehicle    Vehicle             @relation(fields: [vehicleId], references: [id])
+  type       VehicleDocumentType // النوع
+  number     String?             @db.VarChar(50) // رقم المستند / الوثيقة
+  issueDate  DateTime?           @db.Date // تاريخ الإصدار
+  expiryDate DateTime            @db.Date // تاريخ الانتهاء (التجديد = تعديله)
+  notes      String?             @db.VarChar(250) // ملاحظات
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+  deletedAt  DateTime?
+
+  @@index([vehicleId])
+  @@index([expiryDate])
+}

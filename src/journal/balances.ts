@@ -211,6 +211,26 @@ export async function accountBalances(
   );
 }
 
+/**
+ * The balance of ONE leaf account (Week 7 Task 1: a vehicle's custody, عهدة
+ * العربية): ONE aggregate of its counted lines, signed by the account's type.
+ * A group account has no lines of its own: use accountBalances() for it.
+ */
+export async function leafBalance(
+  db: Db,
+  account: { id: string; type: AccountType },
+): Promise<Decimal> {
+  const sum = await db.journalLine.aggregate({
+    where: { ...countedLine(), accountId: account.id },
+    _sum: { debit: true, credit: true },
+  });
+  return signed(
+    natureOf(account.type),
+    dec(sum._sum.debit),
+    dec(sum._sum.credit),
+  );
+}
+
 /** The ids of an account's leaf descendants (itself when it is a leaf). */
 export function leafIds(
   accounts: { id: string; parentId: string | null; isGroup: boolean }[],

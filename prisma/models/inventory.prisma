@@ -19,4 +19,5 @@ model Inventory {
   transfersIn        StockTransfer[]     @relation("TransfersIn")
   stockCounts        StockCount[]
   journalLines       JournalLine[]
+  vehicle            Vehicle? // العربية اللي ده مخزنها (Week 7)
 }

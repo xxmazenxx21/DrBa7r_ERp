@@ -165,3 +165,17 @@ INVENTORY APIs
    }
 
    Error Response (404): same as Get Inventory By ID.
+   Error Response (400 - the warehouse of a vehicle, Week 7 Task 1: it is
+   deleted only with its vehicle, DELETE /vehicles/:id):
+   {
+     "statusCode": 400,
+     "message": "This warehouse belongs to vehicle VEH-123456 (ن ص ر 1234)",
+     "error": "Bad Request",
+     "code": "BAD_REQUEST",
+     "field": "id"
+   }
+
+   Note (Week 7 Task 1): every vehicle has its own warehouse, made by
+   POST /vehicles: name "عربية <plate>", address "عربية متنقلة", in the
+   vehicle's branch. It is a normal warehouse in every list (GET /inventory,
+   transfers, counts, invoices); only DELETE refuses it.

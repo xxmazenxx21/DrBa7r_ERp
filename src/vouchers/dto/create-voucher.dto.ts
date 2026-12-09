@@ -1,6 +1,6 @@
 import {
   IsDateString,
-  IsEnum,
+  IsIn,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -12,6 +12,18 @@ import { Type } from 'class-transformer';
 import { VoucherPartyType } from '../../../generated/prisma/enums.js';
 import { MaxDecimalPlaces } from '../../utils/validation/max-decimal-places';
 import { Trim } from '../../utils/validation/optional';
+
+/**
+ * The party types a voucher accepts today. EMPLOYEE (1107 + employeeId) is in
+ * the enum since Week 7 Task 1 (migration week7_fleet) but the vouchers take it
+ * only from Week 7 Task 2; until then it is refused like any unknown value.
+ */
+export type VoucherParty = Exclude<VoucherPartyType, 'EMPLOYEE'>;
+export const VOUCHER_PARTIES: VoucherParty[] = [
+  VoucherPartyType.CUSTOMER,
+  VoucherPartyType.SUPPLIER,
+  VoucherPartyType.ACCOUNT,
+];
 
 /**
  * A receipt voucher (سند قبض, POST /receipt-vouchers) or a payment voucher
@@ -37,7 +49,9 @@ export class CreateVoucherDto {
 
   // نوع الطرف: CUSTOMER -> customerId, SUPPLIER -> supplierId,
   // ACCOUNT -> accountId; the other two must be empty (null / not sent).
-  @IsEnum(VoucherPartyType)
+  // (@IsIn, not @IsEnum: EMPLOYEE is in the enum since Week 7 Task 1 but is
+  // accepted only from Task 2; the 400 message is the same as before)
+  @IsIn(VOUCHER_PARTIES)
   partyType: VoucherPartyType;
 
   // العميل (partyType CUSTOMER)

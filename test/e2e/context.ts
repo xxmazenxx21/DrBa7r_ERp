@@ -58,6 +58,12 @@ export interface Context {
   w6saraUser: string; // the user id of W6-2 (@name w6saraUser)
   w6sara: string; // sara's token (بياع, Nasr City)
   w6mona: string; // mona's token again (W6-11, محاسب: reports.accounts)
+  // WEEK 7 - THE BIG TEST
+  w7token: string;
+  w7driver: string; // سعيد محمود (W7-1), the van's driver, Maadi
+  w7vehicle: string; // the van "ن ص ر 1234" (W7-2)
+  w7warehouse: string; // its warehouse "عربية ن ص ر 1234"
+  w7custody: string; // its custody account 110601 "عهدة عربية ن ص ر 1234"
 }
 
 export const ctx = {} as Context;

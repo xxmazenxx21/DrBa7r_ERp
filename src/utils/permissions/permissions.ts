@@ -1,12 +1,14 @@
 /**
  * Week 5: THE list of permissions (الصلاحيات) and the 6 default roles.
  *
- * - A permission is a fixed string key in code (62 in Week 5, 68 since Week 6 Task 1). A role
+ * - A permission is a fixed string key in code (62 in Week 5, 68 since Week 6 Task 1, 79 since
+ *   Week 7 Task 1). A role
  *   (AppRole table) is a set of keys, edited from the roles screen; there are no per-user
  *   exceptions (decision 3).
  * - Never write a permission string by hand outside this file: always `P.X`.
  * - The migration `week5_setup` INSERTs the Week 5 roles, then `week6_permissions` appends the
- *   6 Week 6 keys (only where missing): together they give exactly `DEFAULT_ROLES`;
+ *   6 Week 6 keys and `week7_fleet` the 11 Week 7 keys (only where missing): together they give
+ *   exactly `DEFAULT_ROLES`;
  *   `permissions.spec.ts` checks that the SQL and this file agree.
  * - `role-superadmin` has `isSuperAdmin: true` and passes every check, so its `permissions` stay [].
  */
@@ -85,6 +87,19 @@ export const P = {
   REPORTS_STOCK: 'reports.stock',
   DASHBOARD_VIEW: 'dashboard.view',
 
+  // الأسطول (11, Week 7 Task 1)
+  VEHICLES_VIEW: 'vehicles.view',
+  VEHICLES_MANAGE: 'vehicles.manage',
+  VEHICLE_EXPENSES_VIEW: 'vehicle-expenses.view',
+  VEHICLE_EXPENSES_CREATE: 'vehicle-expenses.create',
+  VEHICLE_EXPENSES_POST: 'vehicle-expenses.post',
+  VEHICLE_EXPENSES_CANCEL: 'vehicle-expenses.cancel',
+  VEHICLE_DAYS_VIEW: 'vehicle-days.view',
+  VEHICLE_DAYS_CREATE: 'vehicle-days.create',
+  VEHICLE_DAYS_POST: 'vehicle-days.post',
+  VEHICLE_DAYS_CANCEL: 'vehicle-days.cancel',
+  REPORTS_FLEET: 'reports.fleet',
+
   // الإدارة (6)
   USERS_MANAGE: 'users.manage',
   ROLES_MANAGE: 'roles.manage',
@@ -114,11 +129,12 @@ const G = {
   STOCK_MOVES: 'حركة المخزن',
   ACCOUNTS: 'الحسابات',
   REPORTS: 'التقارير', // Week 6 Task 1
+  FLEET: 'الأسطول', // Week 7 Task 1
   ADMIN: 'الإدارة',
   SPECIAL: 'خاصة',
 } as const;
 
-/** The 68 permissions, in display order (GET /permissions groups them in this order). */
+/** The 79 permissions, in display order (GET /permissions groups them in this order). */
 export const PERMISSIONS: PermissionInfo[] = [
   { key: P.BRANCHES_MANAGE, group: G.MASTER, label: 'إدارة الفروع' },
   { key: P.WAREHOUSES_MANAGE, group: G.MASTER, label: 'إدارة المخازن' },
@@ -299,6 +315,50 @@ export const PERMISSIONS: PermissionInfo[] = [
   { key: P.REPORTS_PURCHASES, group: G.REPORTS, label: 'تقارير المشتريات' },
   { key: P.REPORTS_STOCK, group: G.REPORTS, label: 'تقارير المخزن' },
   { key: P.DASHBOARD_VIEW, group: G.REPORTS, label: 'لوحة المؤشرات' },
+  // Week 7 Task 1: the fleet (الأسطول), right after the reports
+  { key: P.VEHICLES_VIEW, group: G.FLEET, label: 'عرض العربيات' },
+  {
+    key: P.VEHICLES_MANAGE,
+    group: G.FLEET,
+    label: 'إدارة العربيات ومستنداتها',
+  },
+  {
+    key: P.VEHICLE_EXPENSES_VIEW,
+    group: G.FLEET,
+    label: 'عرض مصروفات العربيات',
+  },
+  {
+    key: P.VEHICLE_EXPENSES_CREATE,
+    group: G.FLEET,
+    label: 'إنشاء مصروفات العربيات',
+  },
+  {
+    key: P.VEHICLE_EXPENSES_POST,
+    group: G.FLEET,
+    label: 'ترحيل مصروفات العربيات',
+  },
+  {
+    key: P.VEHICLE_EXPENSES_CANCEL,
+    group: G.FLEET,
+    label: 'إلغاء مصروفات العربيات',
+  },
+  { key: P.VEHICLE_DAYS_VIEW, group: G.FLEET, label: 'عرض يوميات العربيات' },
+  {
+    key: P.VEHICLE_DAYS_CREATE,
+    group: G.FLEET,
+    label: 'إنشاء يوميات العربيات',
+  },
+  {
+    key: P.VEHICLE_DAYS_POST,
+    group: G.FLEET,
+    label: 'قفل يوميات العربيات (الترحيل والتسوية)',
+  },
+  {
+    key: P.VEHICLE_DAYS_CANCEL,
+    group: G.FLEET,
+    label: 'إلغاء يوميات العربيات',
+  },
+  { key: P.REPORTS_FLEET, group: G.FLEET, label: 'تقارير الأسطول' },
 
   { key: P.USERS_MANAGE, group: G.ADMIN, label: 'إدارة المستخدمين' },
   { key: P.ROLES_MANAGE, group: G.ADMIN, label: 'إدارة الأدوار والصلاحيات' },
@@ -324,8 +384,9 @@ export interface DefaultRole {
 
 /**
  * The 6 default roles (fixed ids). The migration `week5_setup` INSERTs them with their Week 5
- * keys; `week6_permissions` appends the Week 6 keys (each at the END of its list below, in the
- * order of that migration, so a new database stores exactly these arrays).
+ * keys; `week6_permissions` appends the Week 6 keys and `week7_fleet` the Week 7 keys (each at
+ * the END of its list below, in the order of those migrations, so a new database stores exactly
+ * these arrays).
  */
 export const DEFAULT_ROLES: DefaultRole[] = [
   // مدير النظام: passes everything, so no list (decision 4)
@@ -336,7 +397,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     permissions: [],
   },
 
-  // مدير: every key except users.manage and roles.manage (Week 5: 60 of 62, Week 6: 66 of 68)
+  // مدير: every key except users.manage and roles.manage (Week 5: 60 of 62, Week 6: 66 of 68, Week 7: 77 of 79)
   {
     id: 'role-admin',
     name: 'مدير',
@@ -346,7 +407,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     ),
   },
 
-  // محاسب: 7 + 8 + 2 + 12 + 4 = 33 (Week 5) + 5 report keys (Week 6) = 38
+  // محاسب: 7 + 8 + 2 + 12 + 4 = 33 (Week 5) + 5 report keys (Week 6) + 10 fleet keys (Week 7) = 48
   {
     id: 'role-accountant',
     name: 'محاسب',
@@ -392,10 +453,21 @@ export const DEFAULT_ROLES: DefaultRole[] = [
       P.REPORTS_PURCHASES,
       P.REPORTS_STOCK,
       P.DASHBOARD_VIEW,
+      // Week 7 Task 1 (every fleet key but vehicles.manage)
+      P.VEHICLES_VIEW,
+      P.VEHICLE_EXPENSES_VIEW,
+      P.VEHICLE_EXPENSES_CREATE,
+      P.VEHICLE_EXPENSES_POST,
+      P.VEHICLE_EXPENSES_CANCEL,
+      P.VEHICLE_DAYS_VIEW,
+      P.VEHICLE_DAYS_CREATE,
+      P.VEHICLE_DAYS_POST,
+      P.VEHICLE_DAYS_CANCEL,
+      P.REPORTS_FLEET,
     ],
   },
 
-  // بياع: 9 (Week 5) + dashboard.view (Week 6) = 10
+  // بياع: 9 (Week 5) + dashboard.view (Week 6) + vehicles.view (Week 7) = 11
   {
     id: 'role-sales',
     name: 'بياع',
@@ -411,10 +483,12 @@ export const DEFAULT_ROLES: DefaultRole[] = [
       P.SALES_INVOICES_CREATE,
       P.SALES_INVOICES_POST,
       P.DASHBOARD_VIEW, // Week 6 Task 1
+      P.VEHICLES_VIEW, // Week 7 Task 1
     ],
   },
 
-  // أمين مخزن: 8 (Week 5) + reports.stock + dashboard.view (Week 6) = 10
+  // أمين مخزن: 8 (Week 5) + reports.stock + dashboard.view (Week 6) + vehicles.view +
+  // vehicle-days.view (Week 7) = 12
   {
     id: 'role-storekeeper',
     name: 'أمين مخزن',
@@ -431,10 +505,13 @@ export const DEFAULT_ROLES: DefaultRole[] = [
       // Week 6 Task 1
       P.REPORTS_STOCK,
       P.DASHBOARD_VIEW,
+      // Week 7 Task 1
+      P.VEHICLES_VIEW,
+      P.VEHICLE_DAYS_VIEW,
     ],
   },
 
-  // عرض فقط: 6 (Week 5) + dashboard.view (Week 6) = 7
+  // عرض فقط: 6 (Week 5) + dashboard.view (Week 6) + vehicles.view (Week 7) = 8
   {
     id: 'role-viewer',
     name: 'عرض فقط',
@@ -447,6 +524,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
       P.PURCHASE_INVOICES_VIEW,
       P.SALES_INVOICES_VIEW,
       P.DASHBOARD_VIEW, // Week 6 Task 1
+      P.VEHICLES_VIEW, // Week 7 Task 1
     ],
   },
 ];

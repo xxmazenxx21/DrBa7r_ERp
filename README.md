@@ -206,7 +206,12 @@ The service runs `scripts/start.js`: it loads the env file and does what the Doc
 ## API documentation (for the frontend)
 
 > **Frontend, read in this order:**
-> 0. Week 6 (reports, dashboard, delivery; in progress):
+> 00. Week 7 (the fleet: vehicles, their expenses and days; in progress):
+>    [`doc/FRONTEND_WEEK7_READ_FIRST.txt`](doc/FRONTEND_WEEK7_READ_FIRST.txt): what is new / changed in Week 7 (updated with every Week 7 task; PART 0 = changes to screens you already built)
+>    [`doc/week7/00-overview.txt`](doc/week7/00-overview.txt): the Week 7 plan: the 20 decisions, the 7 rules, modules by task, the 7 new accounts, the 11 new permissions (79 in all) and the default roles
+>    ([`doc/week7/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week7/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 7 makes to Week 1–6 modules and docs, task by task)
+>    Module docs: [`doc/week7/vehicles.txt`](doc/week7/vehicles.txt) (the vehicles and their documents)
+> 0. Week 6 (reports, dashboard, delivery; Tasks 10 - 11 postponed until the fleet is done):
 >    [`doc/FRONTEND_WEEK6_READ_FIRST.txt`](doc/FRONTEND_WEEK6_READ_FIRST.txt): what is new / changed in Week 6 (updated with every Week 6 task; PART 0 = changes to screens you already built)
 >    [`doc/week6/00-overview.txt`](doc/week6/00-overview.txt): the Week 6 plan: the 20 decisions, the 7 rules, modules by task, the 6 new permissions (68 in all) and the default roles, the shared report rules
 >    ([`doc/week6/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week6/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 6 makes to Week 1–5 modules and docs, task by task)
@@ -231,8 +236,9 @@ The docs are in [`doc/`](doc/), organized by week, with one `.txt` file per modu
 [`doc/week2/00-overview.txt`](doc/week2/00-overview.txt) (pagination, new error codes, Week 2 modules),
 [`doc/week3/00-overview.txt`](doc/week3/00-overview.txt) (Week 3),
 [`doc/week4/00-overview.txt`](doc/week4/00-overview.txt) (Week 4, accounting),
-[`doc/week5/00-overview.txt`](doc/week5/00-overview.txt) (Week 5, permissions / audit log / settings / import) and
-[`doc/week6/00-overview.txt`](doc/week6/00-overview.txt) (Week 6, reports / dashboard / delivery).
+[`doc/week5/00-overview.txt`](doc/week5/00-overview.txt) (Week 5, permissions / audit log / settings / import),
+[`doc/week6/00-overview.txt`](doc/week6/00-overview.txt) (Week 6, reports / dashboard / delivery) and
+[`doc/week7/00-overview.txt`](doc/week7/00-overview.txt) (Week 7, the fleet).
 
 Every error response has a stable `code` (e.g. `ALREADY_EXISTS`, `NOT_FOUND`) and a `field`. The frontend translates errors with these, not with the English `message`.
 

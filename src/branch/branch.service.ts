@@ -9,7 +9,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { generateUniqueCode } from '../utils/code-generator/code.generator';
 import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
-import { AccountsService } from '../accounts/accounts.service';
+import {
+  AccountsService,
+  isVehicleCustody,
+} from '../accounts/accounts.service';
 import { AuditService } from '../audit/audit.service';
 import { auditChanges } from '../audit/audit-changes';
 import { AuditAction } from '../../generated/prisma/enums.js';
@@ -87,6 +90,18 @@ export class BranchService {
       // deleted / lose isCash / get a child while the branch starts using it.
       if (cashAccountId != null) {
         await this.accounts.assertCashAccount(tx, cashAccountId);
+        // Week 7 Task 1: a vehicle's custody is the van's own cash box, never a branch's.
+        const vehicle = await this.accounts.vehicleOfCustody(tx, cashAccountId);
+        if (vehicle) {
+          throw new BadRequestException(
+            errorBody(
+              400,
+              isVehicleCustody(vehicle.code),
+              ErrorCode.BAD_REQUEST,
+              'cashAccountId',
+            ),
+          );
+        }
       }
       const after = await tx.branch.update({ where: { id }, data });
       await this.audit.log(tx, {

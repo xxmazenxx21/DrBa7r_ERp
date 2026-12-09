@@ -1,0 +1,245 @@
+ERP API - Week 7 Overview (The fleet: الأسطول - العربيات ومصاريفها ويومياتها)
+===========================================================================
+
+>>> Frontend: read doc/FRONTEND_WEEK7_READ_FIRST.txt first (everything new or
+>>> changed in Week 7, updated with every task), then this file.
+>>> Every change to an earlier week's module / doc is logged in
+>>> doc/week7/CHANGES_TO_PREVIOUS_WEEKS.txt.
+
+The Week 7 files (more come with the tasks):
+  doc/FRONTEND_WEEK7_READ_FIRST.txt         what changed (PART 0) and the new screens
+  doc/week7/00-overview.txt                 this file: decisions, rules, modules by task,
+                                            the 7 new accounts, the 11 new permissions
+  doc/week7/CHANGES_TO_PREVIOUS_WEEKS.txt   every change to Weeks 1 - 6
+  doc/week7/vehicles.txt                    the vehicles and their documents (Task 1)
+  doc/week5/permissions.txt                 who may call EVERY endpoint (generated from the
+                                            code; it stays in doc/week5 and lists all weeks)
+
+The task list is doc/week7/Week_7_Tasks.pdf (5 tasks, one per request).
+Week 6 Tasks 10 (update with one command) and 11 (docs + the big test) are
+postponed on purpose until the fleet is done.
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+
+The idea
+--------
+A vehicle (عربية) = a moving warehouse + a small cash box with the driver.
+The fleet is NOT a separate system: it rides on what exists.
+  - Loading the van            = a stock transfer (ST, Week 3) branch warehouse -> the van's warehouse
+  - Selling from the van        = a sales invoice (SI) from the van's warehouse; its cash goes to the
+                                  van's custody (Task 2)
+  - The morning custody money   = a payment voucher (PV, partyType ACCOUNT, the custody account)
+  - A collection by the driver  = a receipt voucher (RV) on the custody account
+  - The end-of-day count        = a stock count (SC) on the van's warehouse
+  - Unloading what is left      = a stock transfer van -> branch warehouse
+New: the vehicles register (Task 1), the vehicle expense VX (Task 2), the
+vehicle day VD (Task 3: deliveries, summary, closing + settlement with the
+driver), the fleet reports (Task 4). Stock and entries are written ONLY by
+StockService and JournalService.
+
+The story (continues after the last step of Week 6)
+---------------------------------------------------
+The owner bought a van (ربع نقل) for the Maadi branch, plate "ن ص ر 1234",
+and made سعيد its driver. On 7 December 2026:
+  1. the van is registered (odometer 50,000) with its licence and insurance
+     (the insurance ends on 20 December). The system makes its warehouse and
+     its custody account 110601 by itself.            <- Task 1 (W7-0 ... W7-4)
+  2. morning: سعيد takes 500 custody from the cash box, fuels 50 L for 650
+     from the cash box, the workshop الأمانة changes the oil for 450 on credit
+     (next service at 50,500 km).
+  3. 3 cartons of brushes (36) and 20 toothpastes are loaded on the van.
+  4. he sells to سوبر ماركت النور 2 cartons × 180 + 10 toothpastes × 35, tax
+     14% -> 809.40, paid 500 cash (to the custody).
+  5. he collects 300 from صيدلية الشفاء and delivers her invoice of 30 November.
+  6. he fuels again 30 L for 390 from the custody (odometer 50,240).
+  7. end of day: the count finds a brush missing (shortage 10.68); the rest
+     goes back to the warehouse.
+  8. the custody should hold 910; he hands in 900 and the accountant charges
+     him the missing brush too: he owes 20.68 and pays it later.
+Final numbers (end of Task 4): custody 0.00 · سعيد 0.00 · workshop 450.00 ·
+النور 309.40 · الشفاء 559.52 · cash 9,071.56 · trial balance 16,309.80 =
+16,309.80 · Maadi brush 48 · van cost 1,490.00 · 12.50 L/100 km.
+
+
+Where we are: Task 1 done
+-------------------------
+Task 1 (setup + the vehicles register) adds the WHOLE schema of the week in
+ONE migration (week7_fleet; Tasks 2 - 4 have no migration), the 7 accounts,
+the 11 permissions and the module vehicles (9 endpoints, 185 + 9 = 194):
+  - models Vehicle, VehicleDocument, VehicleExpense, VehicleDay,
+    VehicleDayDelivery (the last three are used from Task 2 / 3);
+    Employee.drivingLicenseNumber / drivingLicenseExpiry; JournalLine
+    employeeId / vehicleId; Voucher.employeeId; enums VehicleStatus,
+    VehicleDocumentType, VehicleExpenseType; VoucherPartyType + EMPLOYEE (not
+    accepted by the vouchers API before Task 2); DocumentType + JournalSource
+    + VX, VD.
+  - POST /vehicles makes the warehouse "عربية <plate>", the custody account
+    under 1106 (110601 for the first) and the vehicle in ONE transaction.
+  - the old modules protect the van's warehouse / custody / driver (PART 0 of
+    the FRONTEND file).
+  - e2e W7-0 ... W7-4 (test/e2e/steps/week7.ts) and the same in requests.http
+    "WEEK 7 - THE BIG TEST".
+
+
+The 20 decisions of Week 7 (taken; don't change them without asking the owner)
+-----------------------------------------------------------------------------
+  1. The client's questions: none. Every decision is the safest choice;
+     anything missing is added later without breaking what exists.
+  2. The vehicle: table Vehicle, belongs to a branch. Every vehicle has ONE
+     warehouse and ONE custody account, made with it in the same tx; nobody
+     creates or deletes them alone.
+  3. 7 new accounts with fixed ids: acc-1106 عهد العربيات (group), acc-1107
+     سلف وعهد الموظفين, acc-5202 وقود العربيات, acc-5203 صيانة العربيات,
+     acc-5204 رخص وتأمين العربيات, acc-5205 مصروفات عربيات أخرى, acc-5206 فروق
+     العهد. Code = the first free code under the parent (usually 1106 / 1107 /
+     5202 ... 5206).
+  4. The driver: a normal Employee + 2 optional fields: driving licence number
+     and its expiry. The driver must be in the vehicle's branch.
+  5. Vehicle documents: licence, insurance, inspection, other; each with an
+     expiry date. Renewal = changing the date.
+  6. The odometer: km, a whole number. The current odometer = the highest
+     reading recorded (expense or day), or a manual correction.
+  7. Vehicle expense VX: DRAFT -> POSTED -> CANCELLED. The type decides the
+     account. Fuel needs litres and the odometer.
+  8. Paid from: any cash account (cash box, bank, the van's custody, a fuel
+     card made as a cash account) or on credit to a supplier (workshop).
+  9. No input VAT on vehicle expenses: the whole amount is the expense.
+ 10. Links in the entries: vehicleId on the line, on EXPENSE accounts only
+     (optional); employeeId on 1107 only, and required there (like customerId
+     on 1103).
+ 11. Selling from a vehicle's warehouse: the cash paid with the invoice
+     (paidAmount) and the refund (refundAmount) go to the van's custody.
+     Purchases stay as they are (the branch cash box).
+ 12. Custody and collection: the morning custody = a normal payment voucher
+     (partyType ACCOUNT on the custody); the collection = a normal receipt
+     voucher on the custody. No new document.
+ 13. Vehicle day VD: one per vehicle per day, and only one open at a time.
+     DRAFT = open, POSTED = closed and settled.
+ 14. Settlement: expected = the custody balance up to the day's date. The
+     driver hands in everything (no money stays with him overnight). A
+     shortage on the driver (1107), an excess on 5206. A negative custody
+     (spent more than collected): the company pays him back.
+ 15. Goods shortage: the count records it on 5102 like any count; the
+     accountant decides to charge it to the driver with an amount in the day
+     (goodsShortageAmount).
+ 16. Delivery: a list of (posted) sales invoices inside the day: delivered or
+     not. The invoices table is not touched.
+ 17. Cancel: an expense is cancelled with a reversing entry. A day: only the
+     vehicle's LAST closed day, with a reversing entry. The odometer never
+     goes back.
+ 18. Reports: the cost of each vehicle (from the entries) + km and fuel use +
+     the alerts + the drivers' debts + the employee statement.
+ 19. Permissions: 11 new (68 -> 79) in the group «الأسطول». مدير 77, محاسب 48,
+     بياع 11, أمين مخزن 12, عرض فقط 8. The migration only ADDS.
+ 20. Deleting a vehicle: only when it has no activity at all; otherwise its
+     status becomes «متوقفة» (INACTIVE).
+
+
+The 7 rules of Week 7 (on top of the rules of Weeks 5 and 6)
+------------------------------------------------------------
+  1. A vehicle = a warehouse + a custody account, made with it inside
+     AccountsService.lockedTransaction(). The custody account is never
+     deleted, never stops being cash, and never gets a child. The van's
+     warehouse is never deleted from /inventory.
+  2. The money of VX and VD goes ONLY through JournalService.recordDocument /
+     reverseDocument, in the same tx, and the entry is built from the numbers
+     stored in the document.
+  3. vehicleId on expense lines only. employeeId on 1107 only, and required
+     there.
+  4. The cash account of a sales invoice and its return =
+     documentCashAccountId(tx, branchId, warehouseId): a van's warehouse ->
+     its custody, else the branch cash box. ONE function, used by posting, the
+     backfill and the integrity check.
+  5. Branch scope on vehicles, expenses, days and the fleet reports
+     (reportBranch / branch-scope.ts).
+  6. Reports only read. The fleet's money from the entries, km and litres
+     from the documents. No non-cost number under a cost name: expenses are
+     totalExpenses, never totalCost.
+  7. The old numbers don't change: npm run test:e2e green after every task.
+     The only old numbers that change: the permission counts (Task 1).
+     Owner decision during Task 1: the tests that count the DEFAULT CHART
+     itself (W4-1: 25 -> 32 accounts) change the same way; nothing else
+     (a balance, a total, a stock number, a document code, an entry number).
+
+Postponed (not in Week 7, don't open them): GPS · a mobile app for the driver
+· depreciation of vehicles as fixed assets · issuing spare parts from the
+company's stock to a vehicle · vehicle rent contracts · input VAT on expenses
+· a fleet part in the Dashboard · a custody per driver instead of per vehicle
+· linking the sales invoice itself to a vehicle · more than 99 vehicles (the
+custody code has 2 digits under 1106).
+
+
+The modules by task
+-------------------
+  Task  Module / change                                              Migration
+  1     setup (the whole schema) + vehicles + documents              week7_fleet
+        (small changes: accounts, inventory, employees, branch,
+        permissions, vouchers DTO)
+  2     the new entry links (employee, vehicle, the van's cash box)  -
+        + vehicle-expenses (journal, vouchers, employees, integrity)
+  3     vehicle-days: deliveries, summary, closing + settlement      -
+  4     the fleet reports + the employee statement                   -
+  5     docs + week7flow.txt + the whole big test in requests.http   -
+
+
+The new endpoints (185 + 28 = 213 at the end of the week)
+---------------------------------------------------------
+  Task 1 (9, vehicles.view / vehicles.manage; doc/week7/vehicles.txt):
+    POST   /vehicles                          vehicles.manage
+    GET    /vehicles                          vehicles.view
+    GET    /vehicles/:id                      vehicles.view
+    PATCH  /vehicles/:id                      vehicles.manage
+    DELETE /vehicles/:id                      vehicles.manage
+    POST   /vehicles/:id/documents            vehicles.manage
+    GET    /vehicles/:id/documents            vehicles.view
+    PATCH  /vehicle-documents/:id             vehicles.manage
+    DELETE /vehicle-documents/:id             vehicles.manage
+  Task 2: vehicle-expenses (7). Task 3: vehicle-days (8). Task 4: the
+  reports + the employee statement (4).
+
+
+The 7 new accounts (migration week7_fleet, fixed ids)
+-----------------------------------------------------
+  id        code*   name                    type     parent   group  cash  systemKey
+  --------  ------  ----------------------  -------  -------  -----  ----  --------------------
+  acc-1106  1106    عهد العربيات             ASSET    acc-11   yes          VEHICLE_CUSTODY
+  acc-1107  1107    سلف وعهد الموظفين        ASSET    acc-11                EMPLOYEE_RECEIVABLES
+  acc-5202  5202    وقود العربيات            EXPENSE  acc-52                FLEET_FUEL
+  acc-5203  5203    صيانة العربيات           EXPENSE  acc-52                FLEET_MAINTENANCE
+  acc-5204  5204    رخص وتأمين العربيات      EXPENSE  acc-52                FLEET_LICENSES
+  acc-5205  5205    مصروفات عربيات أخرى      EXPENSE  acc-52                FLEET_OTHER
+  acc-5206  5206    فروق العهد               EXPENSE  acc-52                CUSTODY_VARIANCE
+  * code = the parent's code + the next 2-digit number after the highest
+    child code (deleted children count). On a chart where the owner already
+    added 1106 under 11, acc-1106 gets 1107 and acc-1107 gets 1108: use the
+    ids, never the codes. acc-1106 is a group from the start: every vehicle's
+    custody is a leaf under it (110601, 110602 ...; isCash true, no
+    systemKey).
+  The default chart: 32 accounts (25 before), 20 with a systemKey (13
+  before). Code: SystemAccount.VEHICLE_CUSTODY ... in
+  src/utils/accounting/system-accounts.ts (never an acc-… id by hand).
+
+
+The 11 new permissions (src/utils/permissions/permissions.ts, group G.FLEET "الأسطول", after التقارير)
+-------------------------------------------------------------------------------------------------
+  key                       Arabic label                                 مدير محاسب بياع أمين-مخزن عرض-فقط
+  vehicles.view             عرض العربيات                                  x    x     x    x          x
+  vehicles.manage           إدارة العربيات ومستنداتها                      x
+  vehicle-expenses.view     عرض مصروفات العربيات                          x    x
+  vehicle-expenses.create   إنشاء مصروفات العربيات                        x    x
+  vehicle-expenses.post     ترحيل مصروفات العربيات                        x    x
+  vehicle-expenses.cancel   إلغاء مصروفات العربيات                        x    x
+  vehicle-days.view         عرض يوميات العربيات                           x    x               x
+  vehicle-days.create       إنشاء يوميات العربيات                         x    x
+  vehicle-days.post         قفل يوميات العربيات (الترحيل والتسوية)         x    x
+  vehicle-days.cancel       إلغاء يوميات العربيات                         x    x
+  reports.fleet             تقارير الأسطول                                x    x
+  79 keys in 10 groups. Default roles: مدير (role-admin) 77, محاسب
+  (role-accountant) 48, بياع (role-sales) 11, أمين مخزن (role-storekeeper) 12,
+  عرض فقط (role-viewer) 8. The migration appends each key to these roles only
+  where it is missing (a role edited on the screen keeps its edit), at the
+  END of their arrays. The system administrator (role-superadmin) passes
+  everything.

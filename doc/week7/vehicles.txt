@@ -1,0 +1,272 @@
+VEHICLES (العربيات) AND THEIR DOCUMENTS - Week 7 Task 1
+======================================================
+
+Access (Week 5 permissions, see doc/week5/permissions.txt):
+  GET /vehicles, GET /vehicles/:id, GET /vehicles/:id/documents : vehicles.view
+  POST / PATCH / DELETE /vehicles, POST /vehicles/:id/documents,
+  PATCH / DELETE /vehicle-documents/:id                         : vehicles.manage
+  - vehicles.view: مدير، محاسب، بياع، أمين مخزن، عرض فقط (every default role);
+    vehicles.manage: مدير only (and the system administrator).
+  - branch scope (like a document, Week 5): a user without branches.all sees
+    only the vehicles of his branch; another branch's vehicle (and its
+    documents) -> 404 (the same answer as a missing id); creating a vehicle
+    in another branch or moving one there -> 403 FORBIDDEN field branchId
+    "You can only work on your own branch".
+  - hidden cost: stock[].costPrice of GET /vehicles/:id is removed for a user
+    without cost.view (Week 5 PART 5). custodyBalance is money, not a cost.
+
+All answers are { message, data }; errors { statusCode, message, error, code, field }.
+Unknown body / query fields -> 400 "property X should not exist".
+
+What a vehicle is
+-----------------
+A vehicle = a moving warehouse + a small cash box with the driver (Week 7
+decision 2). POST /vehicles makes THREE rows in ONE transaction:
+  1. its warehouse (مخزن العربية): an Inventory "عربية <plate>", address
+     "عربية متنقلة", in the vehicle's branch. It is a normal warehouse for
+     transfers, counts and sales invoices (loading the van = a stock
+     transfer, Week 3); only DELETE /inventory refuses it.
+  2. its custody account (عهدة العربية): a LEAF account "عهدة عربية <plate>"
+     under 1106 عهد العربيات, isCash true (so it is in GET /accounts/cash and in
+     the vouchers' cash dropdown), code = the next code under 1106 (110601,
+     110602 ...; deleted ones count, a code is never reused). The morning
+     custody = a normal payment voucher (PV, partyType ACCOUNT, accountId = the
+     custody); a collection = a normal receipt voucher on the custody (Week 7
+     decision 12). Its balance = the money the driver should have.
+  3. the vehicle itself, code VEH-123456 (server).
+Nobody creates or deletes the warehouse or the custody alone: they go with
+their vehicle (Week 7 rule 1, see "Protections" at the end).
+
+Vehicle object (what "data" contains)
+-------------------------------------
+{
+  "id": "cmxgkxzpd0075f8ij91d7jni2",
+  "code": "VEH-867438",                     <-- كود العربية (server)
+  "plateNumber": "ن ص ر 1234",              <-- رقم اللوحة (trimmed, unique)
+  "name": "ربع نقل",                         <-- الاسم / النوع
+  "brand": "Hyundai",                        <-- الماركة
+  "model": null,                             <-- الموديل
+  "year": 2022,                              <-- سنة الصنع
+  "capacityKg": "1500",                      <-- الحمولة (كجم), a Decimal string
+  "branchId": "cmxgkxwl50003f8ij2z9rphx9",   <-- الفرع
+  "driverId": "cmxgkxzoi0071f8ijog5w9xvo",   <-- السواق (an employee of the same branch) or null
+  "status": "ACTIVE",                        <-- الحالة: ACTIVE شغالة / MAINTENANCE في الصيانة / INACTIVE متوقفة
+  "currentOdometer": 50000,                  <-- العداد الحالي (كم, a whole number)
+  "purchaseDate": null,                      <-- تاريخ الشراء (information only)
+  "purchasePrice": null,                     <-- سعر الشراء (information only: no depreciation)
+  "warehouseId": "cmxgkxzp30073f8ijuckqiwnv",        <-- مخزن العربية (server)
+  "custodyAccountId": "cmxgkxzp80074f8ij7c6ymmla",   <-- حساب العهدة (server)
+  "notes": null,
+  "createdBy": "...", "createdDate": "2026-12-09T20:27:44.257Z",
+  "modifiedBy": null, "modifiedDate": "2026-12-09T20:27:44.257Z",
+  "deletedAt": null,
+  "branch":  { "id": "...", "code": "branch-716810", "name": "فرع المعادي" },
+  "driver":  { "id": "...", "code": "EMP-215217", "fullName": "سعيد محمود",
+               "drivingLicenseNumber": "DL-778899",
+               "drivingLicenseExpiry": "2026-12-31T00:00:00.000Z" },   (null without a driver)
+  "warehouse":      { "id": "...", "name": "عربية ن ص ر 1234", "branchId": "..." },
+  "custodyAccount": { "id": "...", "code": "110601", "name": "عهدة عربية ن ص ر 1234" }
+}
+The list, create and update answers have exactly this shape. GET /vehicles/:id
+adds documents, createdByUser, modifiedByUser, stock and custodyBalance (4).
+
+---------------------------------------------------------
+VEHICLES APIs
+---------------------------------------------------------
+
+1) Create a vehicle
+   Method: POST
+   URL: /vehicles                                     (vehicles.manage)
+   Body:
+     - plateNumber      required string, 1-30 (trimmed); unique (a deleted
+                        vehicle keeps its plate)
+     - name             required string, 1-100 (trimmed)
+     - brand, model     optional strings (<= 50)
+     - year             optional whole number 1900-2100
+     - capacityKg       optional number >= 0, 2 decimals
+     - branchId         required: an active branch in your scope
+     - driverId         optional: an active employee of THE SAME branch
+     - status           optional ACTIVE (default) / MAINTENANCE / INACTIVE (null -> 400)
+     - currentOdometer  optional whole number >= 0 (default 0; null -> 400)
+     - purchaseDate     optional "YYYY-MM-DD"
+     - purchasePrice    optional number >= 0, 2 decimals
+     - notes            optional string <= 500
+   Do NOT send code (ignored), warehouseId / custodyAccountId (400 "property X
+   should not exist"): the server makes them.
+   Request Example (W7-2 of the big test):
+   {
+     "plateNumber": "ن ص ر 1234", "name": "ربع نقل", "brand": "Hyundai",
+     "year": 2022, "capacityKg": 1500, "branchId": "<Maadi>",
+     "driverId": "<سعيد>", "currentOdometer": 50000
+   }
+   Response (201): { "message": "Vehicle created successfully", "data": { ...vehicle object } }
+   Errors:
+   - 409 the plate of an active vehicle
+     { "statusCode": 409, "message": "plateNumber already exists", "error": "Conflict", "code": "ALREADY_EXISTS", "field": "plateNumber" }
+   - 409 the plate of a DELETED vehicle
+     { "statusCode": 409, "message": "plateNumber belongs to a deleted vehicle", "error": "Conflict", "code": "BELONGS_TO_DELETED", "field": "plateNumber" }
+   - 400 the driver works in another branch
+     { "statusCode": 400, "message": "The driver must work in the vehicle's branch", "error": "Bad Request", "code": "BAD_REQUEST", "field": "driverId" }
+   - 400 driver / branch missing or deleted
+     { "statusCode": 400, "message": "driverId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "driverId" }
+     { "statusCode": 400, "message": "branchId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "branchId" }
+   - 403 a branch that is not yours (a user without branches.all)
+     { "statusCode": 403, "message": "You can only work on your own branch", "error": "Forbidden", "code": "FORBIDDEN", "field": "branchId" }
+   - 400 more than 99 vehicles ever made (the custody code has 2 digits under 1106)
+     { "statusCode": 400, "message": "No more codes under this account", "error": "Bad Request", "code": "BAD_REQUEST", "field": "parentId" }
+   - 400 VALIDATION_FAILED on a body field (plateNumber / name missing, year 1800 ...)
+
+2) List the vehicles
+   Method: GET
+   URL: /vehicles?branchId=&status=&driverId=&search=     (vehicles.view)
+   A plain array (no pages: it feeds the dropdowns), by plate number.
+   Filters (all optional): branchId, status (ACTIVE / MAINTENANCE / INACTIVE,
+   another value -> 400), driverId, search (plate number / name / code,
+   contains, any case). A branch outside your scope -> [] (not 403).
+   Response (200): { "message": "Vehicles returned successfully", "data": [ { ...vehicle object }, ... ] }
+
+3) (static routes first) -- none; /vehicles/:id is below.
+
+4) Get one vehicle
+   Method: GET
+   URL: /vehicles/:id                                  (vehicles.view)
+   The vehicle object + :
+     "documents": [ the active documents, the next to expire first (expiryDate asc) ],
+     "createdByUser": { "id", "username" }, "modifiedByUser": { ... } | null,
+     "stock": [ the rows of its warehouse with quantity > 0, by product code:
+       { "id": "...", "productId": "...", "quantity": "5", "costPrice": "10",
+         "product": { "id": "...", "code": "PRD-870619", "name": "خيط أسنان",
+                      "primaryItemUnit": { "id": "...", "name": "قطعة" } } } ],
+     "custodyBalance": "0.00"   <-- رصيد العهدة: from the journal entries (Week 4 balances), never stored
+   Example (W7-3b): documents INSURANCE INS-9031 2026-12-20 then
+   VEHICLE_LICENSE RT-55120 2027-06-30, "stock": [], "custodyBalance": "0.00".
+   Response (200): { "message": "Vehicle returned successfully", "data": { ... } }
+   Error (404, missing / deleted / another branch's):
+     { "statusCode": 404, "message": "Vehicle with id X not found", "error": "Not Found", "code": "NOT_FOUND", "field": null }
+
+5) Update a vehicle
+   Method: PATCH
+   URL: /vehicles/:id                                  (vehicles.manage)
+   Partial update of every field of 1 (not code, warehouseId, custodyAccountId:
+   400 "property X should not exist"). null clears brand, model, year,
+   capacityKg, driverId (= no driver), purchaseDate, purchasePrice, notes;
+   null on plateNumber / name / branchId / status / currentOdometer -> 400.
+   - plateNumber: the warehouse becomes "عربية <new plate>" and the custody
+     "عهدة عربية <new plate>" in the same step.
+   - branchId: only when the vehicle's stock is 0 (every row of its
+     warehouse), its custody balance is 0 and it has no open (DRAFT) day
+     (days come with Task 3); the warehouse moves to the new branch with it.
+     The driver must work in the NEW branch: send the new driver (or
+     "driverId": null) in the same request.
+   - currentOdometer: a correction by hand (the audit log keeps who and
+     from / to).
+   Response (200): { "message": "Vehicle updated successfully", "data": { ...vehicle object } }
+   Errors (besides those of 1 and the 404 of 4), all 400 BAD_REQUEST field branchId:
+     { ..., "message": "The vehicle still has stock (1 item(s)): unload it before changing the branch", "code": "BAD_REQUEST", "field": "branchId" }
+     { ..., "message": "The vehicle's custody balance is 50.00: settle it before changing the branch", "code": "BAD_REQUEST", "field": "branchId" }
+     { ..., "message": "The vehicle has an open day: close or delete it before changing the branch", "code": "BAD_REQUEST", "field": "branchId" }
+   and 400 BAD_REQUEST field driverId "The driver must work in the vehicle's
+   branch" when the (new or kept) driver is of another branch.
+
+6) Delete a vehicle
+   Method: DELETE
+   URL: /vehicles/:id                                  (vehicles.manage)
+   Soft delete, ONLY for a vehicle that never did anything (decision 20): no
+   stock movement in its warehouse, no journal line on its custody or with its
+   vehicleId (a deleted manual draft doesn't count), no expense and no day
+   that is not deleted. Then the vehicle, its warehouse, its custody account
+   and its documents are deleted together (the plate and the custody code stay
+   taken). Otherwise set "status": "INACTIVE" (متوقفة) with PATCH.
+   Response (200): { "message": "Vehicle deleted successfully", "data": null }
+   Error (400):
+     { "statusCode": 400, "message": "The vehicle has activity: set its status to INACTIVE instead", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+   Error (404): same as 4.
+
+---------------------------------------------------------
+VEHICLE DOCUMENTS (مستندات العربية: رخصة / تأمين / فحص)
+---------------------------------------------------------
+Document object:
+{
+  "id": "cmxgkxzqx0079f8ija19j6gid",
+  "vehicleId": "cmxgkxzpd0075f8ij91d7jni2",
+  "type": "INSURANCE",          <-- VEHICLE_LICENSE رخصة العربية / INSURANCE التأمين / INSPECTION الفحص الفني / OTHER أخرى
+  "number": "INS-9031",         <-- رقم المستند / الوثيقة
+  "issueDate": null,            <-- تاريخ الإصدار
+  "expiryDate": "2026-12-20T00:00:00.000Z",   <-- تاريخ الانتهاء
+  "notes": null,
+  "createdAt": "...", "updatedAt": "...", "deletedAt": null
+}
+The renewal (التجديد) = PATCH a new expiryDate (decision 5). The alerts report
+(documents about to expire) comes with Task 4.
+
+7) Add a document
+   Method: POST
+   URL: /vehicles/:id/documents                        (vehicles.manage)
+   Body: { type (required), number? (1-50, trimmed), issueDate? "YYYY-MM-DD",
+           expiryDate (required) "YYYY-MM-DD", notes? (<= 250) }
+   Request Example (W7-3a): { "type": "VEHICLE_LICENSE", "number": "RT-55120", "expiryDate": "2027-06-30" }
+   Response (201): { "message": "Vehicle document created successfully", "data": { ...document } }
+   Errors:
+   - 400 expiryDate before issueDate
+     { "statusCode": 400, "message": "expiryDate must be on or after issueDate", "error": "Bad Request", "code": "BAD_REQUEST", "field": "expiryDate" }
+   - 404 the vehicle (same as 4)
+   - 400 VALIDATION_FAILED (type unknown, expiryDate missing ...)
+
+8) The documents of a vehicle
+   Method: GET
+   URL: /vehicles/:id/documents                        (vehicles.view)
+   The active documents, the next to expire first.
+   Response (200): { "message": "Vehicle documents returned successfully", "data": [ ... ] }
+
+9) Update (renew) a document
+   Method: PATCH
+   URL: /vehicle-documents/:id                         (vehicles.manage)
+   Partial: type, number, issueDate, expiryDate, notes. null clears number /
+   issueDate / notes; null on type / expiryDate -> 400. The final expiryDate
+   must be on or after the final issueDate (same 400 as 7).
+   Response (200): { "message": "Vehicle document updated successfully", "data": { ...document } }
+   Error (404, missing / deleted / its vehicle deleted or of another branch):
+     { "statusCode": 404, "message": "Vehicle document with id X not found", "error": "Not Found", "code": "NOT_FOUND", "field": null }
+
+10) Delete a document
+   Method: DELETE
+   URL: /vehicle-documents/:id                         (vehicles.manage)
+   Soft delete. Response (200): { "message": "Vehicle document deleted successfully", "data": null }
+   Error (404): same as 9.
+
+Audit log (Week 5): POST / PATCH / DELETE of a vehicle -> ONE line CREATE /
+UPDATE / DELETE, entityType "Vehicle", entityCode = its code, branchId = its
+branch (the warehouse and the custody made with it have no line of their
+own); a document -> entityType "VehicleDocument", entityCode = the vehicle's
+code. A PATCH keeps { from, to } of every changed field (currentOdometer too).
+
+---------------------------------------------------------
+PROTECTIONS IN OLD MODULES (Week 7 rule 1; FRONTEND PART 0)
+---------------------------------------------------------
+  Where                                   What is refused                       Error
+  DELETE /inventory/:id                   a vehicle's warehouse                  400 BAD_REQUEST field id "This warehouse belongs to vehicle VEH-123456 (ن ص ر 1234)"
+  PATCH /accounts/:id  isCash false       a vehicle's custody                    400 BAD_REQUEST field isCash "This account is the custody of vehicle VEH-123456"
+  DELETE /accounts/:id                    a vehicle's custody                    400 BAD_REQUEST field id (same message)
+  POST /accounts  parentId                under a vehicle's custody              400 BAD_REQUEST field parentId (same message)
+                                          (under 1106 itself: a system account, the old message)
+  PATCH /branch/:id cashAccountId         a vehicle's custody                    400 BAD_REQUEST field cashAccountId (same message)
+  DELETE /employees/:id                   the driver of a vehicle not deleted    400 BAD_REQUEST field id "Employee is the driver of vehicle VEH-123456 (ن ص ر 1234)"
+Renaming the custody account (PATCH /accounts/:id name) is allowed; the next
+plate change renames it again.
+
+Suggested Arabic messages
+-------------------------
+  ALREADY_EXISTS + plateNumber            رقم اللوحة ده متسجل لعربية تانية
+  BELONGS_TO_DELETED + plateNumber        رقم اللوحة ده كان لعربية اتمسحت
+  BAD_REQUEST + driverId                  السواق لازم يكون من نفس فرع العربية
+  DOES_NOT_EXIST + driverId               السواق غير موجود أو محذوف
+  FORBIDDEN + branchId                    مسموح لك بفرعك بس
+  BAD_REQUEST + branchId (stock)          العربية عليها بضاعة: فرّغها الأول قبل تغيير الفرع
+  BAD_REQUEST + branchId (custody)        رصيد عهدة العربية مش صفر: سوّيه الأول قبل تغيير الفرع
+  BAD_REQUEST + branchId (open day)       العربية عليها يومية مفتوحة: اقفلها أو امسحها الأول
+  BAD_REQUEST + id (delete)               العربية عليها حركة: خلّي حالتها «متوقفة» بدل المسح
+  BAD_REQUEST + expiryDate                تاريخ الانتهاء لازم يكون بعد تاريخ الإصدار أو في نفس اليوم
+  NOT_FOUND                               العربية / المستند غير موجود
+  BAD_REQUEST + id (inventory delete)     المخزن ده مخزن عربية: بيتمسح مع العربية بس
+  BAD_REQUEST "custody of vehicle"        الحساب ده عهدة عربية: بيتعدل ويتمسح مع العربية بس
+  BAD_REQUEST + id (employee delete)      الموظف ده سواق عربية: غيّر سواق العربية الأول

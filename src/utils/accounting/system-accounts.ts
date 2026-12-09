@@ -9,6 +9,11 @@
  *
  * System accounts are never deleted. The other 12 default accounts (the 11
  * group accounts and the bank 1102) have no systemKey.
+ *
+ * Week 7 Task 1 (migration `week7_fleet`): 7 more system accounts for the
+ * fleet (الأسطول), 20 in all. Their ids are fixed; their CODES are the next
+ * free code under the parent on each database (1106 / 1107 / 5202 … 5206 on
+ * the default chart), because the accountant may have added a child there.
  */
 export const SystemAccount = {
   CASH: 'CASH', // 1101 الخزنة الرئيسية (also the cash box of a branch without cashAccountId)
@@ -24,6 +29,14 @@ export const SystemAccount = {
   COGS: 'COGS', // 5101 تكلفة البضاعة المباعة
   INVENTORY_VARIANCE: 'INVENTORY_VARIANCE', // 5102 فروق وتسويات المخزون (also rounding cents)
   GENERAL_EXPENSES: 'GENERAL_EXPENSES', // 5201 مصروفات عامة
+  // Week 7 Task 1: the fleet
+  VEHICLE_CUSTODY: 'VEHICLE_CUSTODY', // 1106 عهد العربيات (a GROUP: one custody leaf per vehicle under it)
+  EMPLOYEE_RECEIVABLES: 'EMPLOYEE_RECEIVABLES', // 1107 سلف وعهد الموظفين (+ employeeId on the line)
+  FLEET_FUEL: 'FLEET_FUEL', // 5202 وقود العربيات
+  FLEET_MAINTENANCE: 'FLEET_MAINTENANCE', // 5203 صيانة العربيات
+  FLEET_LICENSES: 'FLEET_LICENSES', // 5204 رخص وتأمين العربيات
+  FLEET_OTHER: 'FLEET_OTHER', // 5205 مصروفات عربيات أخرى
+  CUSTODY_VARIANCE: 'CUSTODY_VARIANCE', // 5206 فروق العهد
 } as const;
 export type SystemAccount = (typeof SystemAccount)[keyof typeof SystemAccount];
 
@@ -42,6 +55,13 @@ export const SYSTEM_ACCOUNT_IDS: Readonly<Record<SystemAccount, string>> = {
   COGS: 'acc-5101',
   INVENTORY_VARIANCE: 'acc-5102',
   GENERAL_EXPENSES: 'acc-5201',
+  VEHICLE_CUSTODY: 'acc-1106',
+  EMPLOYEE_RECEIVABLES: 'acc-1107',
+  FLEET_FUEL: 'acc-5202',
+  FLEET_MAINTENANCE: 'acc-5203',
+  FLEET_LICENSES: 'acc-5204',
+  FLEET_OTHER: 'acc-5205',
+  CUSTODY_VARIANCE: 'acc-5206',
 };
 
 /**

@@ -1,11 +1,17 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { generateUniqueCode } from '../utils/code-generator/code.generator';
 import { ok } from '../utils/response/response';
+import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertNotUsedByDeleted } from '../utils/unique/deleted-unique';
 import { AuditService } from '../audit/audit.service';
+import { toDate } from '../utils/document/document-lines';
 import { auditChanges } from '../audit/audit-changes';
 import { AuditAction } from '../../generated/prisma/enums.js';
 import type { AuthUser } from '../guards/auth.guard';
@@ -41,6 +47,11 @@ export class EmployeesService {
           nationalId: dto.nationalId,
           jobTitle: dto.jobTitle,
           hireDate: dto.hireDate ? new Date(dto.hireDate) : undefined,
+          // Week 7 Task 1 (optional)
+          drivingLicenseNumber: dto.drivingLicenseNumber,
+          drivingLicenseExpiry: dto.drivingLicenseExpiry
+            ? toDate(dto.drivingLicenseExpiry)
+            : undefined,
           branchId,
         },
       });
@@ -102,6 +113,11 @@ export class EmployeesService {
           jobTitle: dto.jobTitle,
           // null clears the date, undefined leaves it unchanged
           hireDate: dto.hireDate ? new Date(dto.hireDate) : dto.hireDate,
+          // Week 7 Task 1: null clears, undefined leaves it unchanged
+          drivingLicenseNumber: dto.drivingLicenseNumber,
+          drivingLicenseExpiry: dto.drivingLicenseExpiry
+            ? toDate(dto.drivingLicenseExpiry)
+            : dto.drivingLicenseExpiry,
         },
       });
       await this.audit.log(tx, {
@@ -121,6 +137,23 @@ export class EmployeesService {
   async remove(id: string, user: AuthUser) {
     const { data: before } = await this.findOne(id);
     await this.prisma.$transaction(async (tx) => {
+      // Week 7 Task 1: the driver of a (not deleted) vehicle stays until the
+      // vehicle gets another driver (PATCH /vehicles/:id driverId).
+      const vehicle = await tx.vehicle.findFirst({
+        where: { driverId: id, deletedAt: null },
+        select: { code: true, plateNumber: true },
+        orderBy: { createdDate: 'asc' },
+      });
+      if (vehicle) {
+        throw new BadRequestException(
+          errorBody(
+            400,
+            `Employee is the driver of vehicle ${vehicle.code} (${vehicle.plateNumber})`,
+            ErrorCode.BAD_REQUEST,
+            'id',
+          ),
+        );
+      }
       await tx.employee.update({
         where: { id },
         data: { deletedAt: new Date() },

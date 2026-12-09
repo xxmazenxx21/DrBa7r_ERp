@@ -28,7 +28,7 @@ import {
   toDate,
 } from '../utils/document/document-lines';
 import { SystemAccount } from '../utils/accounting/system-accounts';
-import { CreateVoucherDto } from './dto/create-voucher.dto';
+import { CreateVoucherDto, type VoucherParty } from './dto/create-voucher.dto';
 import { UpdateVoucherDto } from './dto/update-voucher.dto';
 import { VoucherQueryDto } from './dto/voucher-query.dto';
 import { AuditService } from '../audit/audit.service';
@@ -59,7 +59,7 @@ const KIND = {
 } as const;
 
 /** partyType -> the ONE id it needs (the other two must be empty). */
-const PARTY_FIELD: Record<VoucherPartyType, PartyField> = {
+const PARTY_FIELD: Record<VoucherParty, PartyField> = {
   [VoucherPartyType.CUSTOMER]: 'customerId',
   [VoucherPartyType.SUPPLIER]: 'supplierId',
   [VoucherPartyType.ACCOUNT]: 'accountId',
@@ -176,7 +176,7 @@ export class VouchersService {
    * A negative cash balance is allowed (decision 13): no balance check.
    */
   private async assertVoucher(db: Tx, input: VoucherInput) {
-    const required = PARTY_FIELD[input.partyType];
+    const required = PARTY_FIELD[input.partyType as VoucherParty];
     for (const field of PARTY_FIELDS) {
       if (field !== required && input[field]) {
         throw badRequest(
@@ -356,7 +356,7 @@ export class VouchersService {
     const partyId = (field: PartyField) =>
       dto[field] !== undefined
         ? dto[field]
-        : field === PARTY_FIELD[partyType]
+        : field === PARTY_FIELD[partyType as VoucherParty]
           ? current[field]
           : null;
     const input: VoucherInput = {
