@@ -22,8 +22,8 @@ One section per task. Each entry says:
 Every Week 7 task updates this file in the same commit. The Week 4, 5 and 6
 files stay as they are.
 
-Last update: Week 7 Task 1 (commit "week7 task 1: setup - fleet schema,
-accounts, permissions, vehicles").
+Last update: the CLAUDE.md split after Week 7 Task 1 (commit "docs: slim
+CLAUDE.md, move details to ARCHITECTURE.md and PROJECT_HISTORY.md").
 
 
 =====================================================================
@@ -213,3 +213,54 @@ size of the default chart, see 1.12 / 1.13.)
                      protections in the old modules.
      Why           : the project rule (docs in the same commit).
      Frontend      : no.
+
+
+=====================================================================
+CLAUDE.md split (docs only, after Task 1; owner request)
+=====================================================================
+(No code, test, migration or module doc changed. Nothing was deleted: every
+line of the old CLAUDE.md is now, word for word, in CLAUDE.md,
+doc/ARCHITECTURE.md or doc/PROJECT_HISTORY.md; only the two intro lines were
+rewritten and 7 headings got a section number.)
+
+S.1 File / module : CLAUDE.md
+    Week          : all (the project guide for Claude Code sessions)
+    Change        : BEFORE: ~205,000 characters (every module's details,
+                    every task log of Weeks 2 - 7).
+                    AFTER:  ~30,600 characters, only what a session needs
+                    before any task: the project + stack, environments and
+                    branches + the git workflow + tests before a merge, the
+                    Run commands, ALL the rules one line each (the "only
+                    writer" rules, Week 2 / 3 / 4 / 5 / 6 / 7 rules), short
+                    conventions, one line per module (with its section in
+                    doc/ARCHITECTURE.md), the frontend / changes-log rules,
+                    the current status (Week 6 Tasks 1 - 9 done, 10 - 11
+                    postponed; Week 7 progress with the 20 decisions), the
+                    Postponed list (unchanged) and "Where to read more". The
+                    "Keep this file updated" line now says: short form here,
+                    details in doc/ARCHITECTURE.md, task logs in
+                    doc/PROJECT_HISTORY.md, under 45,000 characters.
+    Why           : the old file filled the context of every session.
+    Frontend      : no.
+
+S.2 File / module : doc/ARCHITECTURE.md (new)
+    Week          : all
+    Change        : the old Run details (backups, scripts, the e2e harness),
+                    Windows install, Architecture (every module, with a
+                    numbered heading 3.5.1 ... 3.5.35), Database / Prisma,
+                    Conventions (numbered 5.1 ... 5.14), Known issues,
+                    Frontend change files and Changes to previous weeks, word
+                    for word, in the old order, with a table of contents.
+    Why           : the details stay available; read a module's section
+                    before changing it.
+    Frontend      : no.
+
+S.3 File / module : doc/PROJECT_HISTORY.md (new)
+    Week          : Weeks 2 - 7
+    Change        : the old "Week 2 progress" ... "Week 6 progress" sections
+                    and the Week 7 Task 1 log, word for word (what each task
+                    changed, the test numbers, the commit notes, the
+                    decisions and rules of Weeks 2 - 6 in their original
+                    form).
+    Why           : history, not needed before every task.
+    Frontend      : no.
