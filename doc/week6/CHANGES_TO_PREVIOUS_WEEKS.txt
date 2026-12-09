@@ -23,8 +23,8 @@ Every Week 6 task updates this file in the same commit. The Week 4 and Week 5
 files (doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt,
 doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt) stay as they are.
 
-Last update: Week 6 Task 8 (commit "week6 task 8: automatic backups, system
-status, health check").
+Last update: Week 6 Task 9 (commit "week6 task 9: Windows install - release
+zip, installer, service, start script").
 
 
 =====================================================================
@@ -742,3 +742,75 @@ Also in Task 8 (Week 6 files, listed for the review):
   - test/e2e/env.ts: BACKUP_DIR = a new temp folder, BACKUP_COPY_DIR unset.
   - doc/week6/dashboard.txt, FRONTEND PART 6: "the backup warning comes with
     Task 8" -> it comes from GET /system/status (PART 7.3).
+
+
+=====================================================================
+Task 9 - Windows install: release zip, installer, service, start script
+=====================================================================
+(New files, not listed one by one: scripts/start.js, scripts/release.ps1,
+installer/*.ps1, src/frontend-server.ts + src/frontend-server.spec.ts,
+doc/INSTALL_AR.md. No endpoint, answer, rule or migration changed: no PART 0
+entry; doc/week5/permissions.txt unchanged (185 endpoints). The Dockerfile
+and docker-compose.yml are NOT changed. npm run test:e2e: every old step
+unchanged and green.)
+
+9.1 File / module : src/main.ts
+    Week          : Week 1 (main.ts; Week 6 Task 2 split it with app.setup.ts)
+    Change        : + when FRONTEND_DIR is set: frontendConfig() checks it
+                    BEFORE Nest starts (no index.html / a bad WEB_PORT ->
+                    the API refuses to start), then after app.listen(PORT) a
+                    SECOND plain express server on WEB_PORT (default 8080)
+                    serves that folder: a file -> the file, any other GET /
+                    HEAD -> index.html (SPA fallback), no auth, index.html
+                    "Cache-Control: no-cache". FRONTEND_DIR not set (Docker,
+                    local dev, the e2e) -> exactly as before.
+    Why           : Task 9: on the client's laptop the frontend's static build
+                    is served by the same service, on its own port, so a
+                    frontend route (/products) never meets an API GET route.
+    Frontend      : no API change. How the build is served: FRONTEND PART 8.
+
+9.2 File / module : package.json, package-lock.json
+    Week          : Week 1
+    Change        : + dependencies dotenv ^17.4.2 (scripts/start.js) and
+                    express 5.2.1 (src/frontend-server.ts), both ALREADY in
+                    node_modules (dotenv via prisma / @nestjs/config, express
+                    via @nestjs/platform-express, which pins 5.2.1: same
+                    version, so the lock only gains the two root entries);
+                    + script "release" = powershell -ExecutionPolicy Bypass
+                    -File scripts/release.ps1.
+    Why           : code must not rely on a package it doesn't declare.
+    Frontend      : no.
+
+9.3 File / module : .gitignore, .dockerignore
+    Week          : Week 1
+    Change        : .gitignore + release/ ; .dockerignore + release.
+    Why           : npm run release writes release\drba7r-<version>-win-x64\
+                    and the zip there (hundreds of MB): never in git nor in
+                    the Docker build context.
+    Frontend      : no.
+
+9.4 File / module : README.md
+    Week          : all weeks
+    Change        : + "## Install on a client's Windows laptop" (the zip,
+                    install.ps1, the scripts, doc/INSTALL_AR.md); the
+                    week6flow line ("install is in INSTALL_AR.md").
+    Why           : the install must be found from the README.
+    Frontend      : no.
+
+9.5 File / module : CLAUDE.md
+    Week          : all weeks
+    Change        : + section "Windows install" (the folders, start.js, the
+                    scripts, "release must be built on Windows", the frontend
+                    build command); main.ts FRONTEND_DIR; npm test's spec
+                    list (+ frontend-server.spec.ts); Week 6 progress: Task 9
+                    done.
+    Why           : keep CLAUDE.md true.
+    Frontend      : no.
+
+Also in Task 9 (Week 6 files, listed for the review):
+  - doc/week6/system.txt: "restore.ps1 (Task 9)" -> how to run it.
+  - doc/week6/00-overview.txt: "Where we are: Tasks 1 - 9" + the Task 9
+    paragraph.
+  - doc/week6/week6flow.txt: the header and 1. say where the install is
+    (doc/INSTALL_AR.md); + 11.11 (the frontend build for the install).
+  - doc/FRONTEND_WEEK6_READ_FIRST.txt: "Last update" + PART 8.

@@ -13,7 +13,7 @@ a USB disk) and deletes the old ones. The admin screen shows the backup
 state, the list of backup files and a "backup now" (نسخة احتياطية دلوقتي)
 button. GET /health tells a script or a monitor that the system and its
 database answer. Restoring a backup is NOT an endpoint: it is a script run by
-hand (scripts/restore.sh on Docker, restore.ps1 on Windows with Task 9),
+hand (scripts/restore.sh on Docker, installer\restore.ps1 on Windows),
 section 6.
 Code: src/system (SystemController, BackupService; the pure parts in
 backup-files.ts with their unit tests backup-files.spec.ts). Decision 17. No
@@ -155,7 +155,14 @@ Docker / development, from the project folder:
      backup is brought up to date) and waits for GET /health.
   Then open GET /accounts/integrity as the admin: "ok": true.
   It uses pg_dump / pg_restore / psql INSIDE the db container (postgres:17).
-  Windows: restore.ps1 (Task 9).
+  Windows (Task 9, doc/INSTALL_AR.md): the same 6 steps with the PostgreSQL
+  17 tools of PG_BIN_DIR, run as Administrator:
+    powershell -ExecutionPolicy Bypass -File C:\DrBa7r\installer\restore.ps1 -File <file.dump>
+  (safety dump in C:\DrBa7r\backups, stop / start the service DrBa7r; if
+  pg_restore fails the service stays STOPPED, so it never starts on an empty
+  database). "Backup now" from the command line:
+  installer\backup-now.ps1 (the same file name, the second copy and
+  backup-status.json).
 Tried for real (Task 8): a backup of the big tests' data (W2-0 ... W6-18)
 restored into another database + the API on it (PORT=3001): trial balance
 15,050.40 = 15,050.40, integrity ok; and restore.sh itself on Docker (a

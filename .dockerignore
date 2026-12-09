@@ -12,3 +12,4 @@ coverage
 *.log
 *.pdf
 backups
+release

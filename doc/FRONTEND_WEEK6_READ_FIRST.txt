@@ -9,7 +9,12 @@ FRONTEND - READ THIS FIRST (Week 6 backend changes: reports, dashboard, delivery
 >>> doc/week6/reports.txt, doc/week6/accounting-reports.txt,
 >>> doc/week6/dashboard.txt, doc/week6/system.txt.
 
-Last update: Week 6 Task 8 (backups, system status, health check, النسخ
+Last update: Week 6 Task 9 (the Windows install, التسطيب عند العميل): NO API
+change. The client's laptop serves YOUR static build (dist/) on its own port
+(8080), next to the API (3000): how to build it for the install is in PART 8.
+No old screen changed (no PART 0 entry).
+
+Before that, Week 6 Task 8 (backups, system status, health check, النسخ
 الاحتياطي وحالة النظام): THREE new endpoints for the backup screen,
 GET /system/status and GET / POST /system/backups (+ the red warning on the
 Dashboard), PART 7; and GET /health (for scripts, not for screens). A new
@@ -56,7 +61,8 @@ they will open: PART 1.
 Changes to screens you already built (Weeks 1 - 5): PART 0 - check it first.
 The new permissions: PART 1. The daily report: PART 2. Sales and purchases:
 PART 3. Stock: PART 4. Financial statements and VAT: PART 5. Aging and the
-Dashboard: PART 6. The backup screen and the backup warning: PART 7.
+Dashboard: PART 6. The backup screen and the backup warning: PART 7. Your
+build in the client's Windows install: PART 8.
 The whole Week 6 plan (decisions, rules, modules by task, the 6 new
 permissions, the default roles, the 15 new endpoints):
 doc/week6/00-overview.txt. Who may call every endpoint:
@@ -892,3 +898,35 @@ it. Without it: no menu item, no warning (the three endpoints answer 403).
     update script (Task 10) and a monitor; the screens use GET /system/status.
 
 Checked on every run by npm run test:e2e (W6-19; W6-20 with E2E_BACKUP=1).
+
+
+=====================================================================
+PART 8 - YOUR BUILD IN THE CLIENT'S WINDOWS INSTALL (Task 9)
+=====================================================================
+Nothing in the API changed. This is how the frontend reaches the client:
+
+8.1 The build (in YOUR repo, nothing to change there)
+    VITE_API_URL=http://localhost:3000 npm run build      -> dist/
+    (PowerShell: $env:VITE_API_URL = 'http://localhost:3000'; npm run build)
+    The backend owner zips that dist/ with the backend:
+    npm run release -- -FrontendDir <your repo>\dist (on Windows).
+
+8.2 How it is served (src/frontend-server.ts)
+    The Windows service runs the API on http://localhost:3000 AND a second,
+    separate static server on http://localhost:8080 (WEB_PORT) for dist/:
+      - a file of dist/ -> that file (assets/… as built by Vite),
+      - ANY other GET path -> index.html (SPA fallback), so a refresh on
+        /sales-invoices/abc or window.location.assign("/login") works,
+      - index.html is sent with "Cache-Control: no-cache" (a new build shows
+        at once after an update), no auth (the API checks the token).
+    Your routes never clash with the API: they are on another port.
+    Same behavior as your vercel.json rewrite.
+
+8.3 Rules for the build
+    - Keep the app at the root path "/" (no base path) and the API URL in
+      VITE_API_URL only (src/services/api.js already does this).
+    - Other PCs of the office (install with -AllowNetwork): a build with
+      localhost:3000 calls the API of the PC that OPENED the page. For them,
+      build with the laptop's IP: VITE_API_URL=http://192.168.1.20:3000
+      (doc/INSTALL_AR.md section 2).
+    - CORS already allows any origin (8080 -> 3000 works).

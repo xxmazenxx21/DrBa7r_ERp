@@ -36,7 +36,7 @@ Base URL
 http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
 
 
-Where we are: Tasks 1 - 8 done
+Where we are: Tasks 1 - 9 done
 ------------------------------
 Task 1 (setup) added the permissions and the shared report rules. No new
 endpoint, and every old answer is the same except the permission lists:
@@ -223,6 +223,31 @@ src/system: SystemController + BackupService; doc/week6/system.txt):
     15,050.40 and integrity ok on the restored database.
   - e2e: W6-19 (GET /health), W6-20 (a real backup, only with E2E_BACKUP=1:
     it needs pg_dump 17). Answers and keys: FRONTEND PART 7.
+
+Task 9 (the Windows install, decisions 19 and 20) adds NO endpoint and
+changes no answer. The client gets ONE zip; an admin runs
+installer\install.ps1 and the system runs as a Windows service. The guide
+for the person who installs: doc/INSTALL_AR.md (Egyptian Arabic).
+  - scripts/start.js (plain Node, no Docker): loads C:\DrBa7r\config\.env
+    (or DRBA7R_ENV_FILE), then the Dockerfile's steps in the same order:
+    prisma migrate deploy, seed-admin.js, backfill-journal.js, main.js; a
+    failing step -> exit 1 and the service retries. The Dockerfile is
+    unchanged.
+  - main.ts: FRONTEND_DIR set -> the frontend's static build on WEB_PORT
+    (8080), a second express server with an SPA fallback, separate from the
+    API port (src/frontend-server.ts + unit tests). Not set -> nothing changes.
+  - scripts/release.ps1 (npm run release, ON WINDOWS ONLY: bcrypt and the
+    Prisma engines are per OS): npm ci + build, app\ + portable Node 22 +
+    WinSW + installer\*.ps1 + -FrontendDir + VERSION ->
+    release\drba7r-<version>-win-x64.zip. PostgreSQL 17 is not in the zip.
+  - installer\install.ps1 (PostgreSQL 17 unattended when missing, role and
+    database drba7r, C:\DrBa7r, config\.env locked to Administrators +
+    SYSTEM, the service DrBa7r, /health, firewall with -AllowNetwork, first
+    backup, desktop shortcut), backup-now.ps1, restore.ps1, uninstall.ps1;
+    common.ps1 = their shared helpers.
+  - Tried on Linux (start.js + the frontend server); the Windows checklist
+    (zip, install, reboot, backup + restore, the locked .env) is run by the
+    owner on a Windows VM.
 
 
 The Week 6 story

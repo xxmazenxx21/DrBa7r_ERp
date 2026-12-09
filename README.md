@@ -186,6 +186,23 @@ Host: localhost   Port: 5433   User: erp   Password: erp_password   Database: er
 
 ---
 
+## Install on a client's Windows laptop
+
+The client never installs Node or Docker: they get **one zip** and an admin runs one command; the system then runs as the Windows service `DrBa7r` that starts with Windows (Docker stays for development). The full guide, in Egyptian Arabic, for the person who installs: [`doc/INSTALL_AR.md`](doc/INSTALL_AR.md).
+
+1. Build the frontend (its repo): `VITE_API_URL=http://localhost:3000 npm run build` → `dist/`.
+2. Build the zip **on Windows x64** (bcrypt and the Prisma engines are per OS): `npm run release -- -FrontendDir <frontend>\dist` → `release\drba7r-<version>-win-x64.zip` (app, portable Node 22, WinSW, `installer\*.ps1`, the frontend, `VERSION`).
+3. On the laptop, PowerShell **as Administrator**, from the extracted zip, with the PostgreSQL 17 installer from EDB:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\installer\install.ps1 -PostgresInstaller C:\DrBa7r-setup\postgresql-17.6-1-windows-x64.exe -AdminUsername owner -BackupCopyDir "D:\DrBa7r-backups"
+   ```
+   It installs everything into `C:\DrBa7r` (`config\.env` readable by Administrators only), opens `http://localhost:8080`, and refuses to run again on an installed machine.
+4. Afterwards: `C:\DrBa7r\installer\backup-now.ps1`, `restore.ps1 -File <dump>`, `uninstall.ps1` (removes the service only). Logs: `C:\DrBa7r\logs`.
+
+The service runs `scripts/start.js`: it loads the env file and does what the Dockerfile's CMD does (migrations → admin seed → journal backfill → API), plus the frontend's static build on `WEB_PORT` when `FRONTEND_DIR` is set.
+
+---
+
 ## API documentation (for the frontend)
 
 > **Frontend, read in this order:**
@@ -193,7 +210,7 @@ Host: localhost   Port: 5433   User: erp   Password: erp_password   Database: er
 >    [`doc/FRONTEND_WEEK6_READ_FIRST.txt`](doc/FRONTEND_WEEK6_READ_FIRST.txt): what is new / changed in Week 6 (updated with every Week 6 task; PART 0 = changes to screens you already built)
 >    [`doc/week6/00-overview.txt`](doc/week6/00-overview.txt): the Week 6 plan: the 20 decisions, the 7 rules, modules by task, the 6 new permissions (68 in all) and the default roles, the shared report rules
 >    ([`doc/week6/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week6/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 6 makes to Week 1–5 modules and docs, task by task)
->    [`doc/week6/week6flow.txt`](doc/week6/week6flow.txt): the whole Week 6 flow so far (a reports primer, W6-0 … W6-20 step by step with the real answers, the backup; install / update are added with Tasks 9 - 11): read it after PART 0
+>    [`doc/week6/week6flow.txt`](doc/week6/week6flow.txt): the whole Week 6 flow so far (a reports primer, W6-0 … W6-20 step by step with the real answers, the backup; the install itself is in [`doc/INSTALL_AR.md`](doc/INSTALL_AR.md); the update is added with Tasks 10 - 11): read it after PART 0
 >    Module docs: [`doc/week6/reports.txt`](doc/week6/reports.txt) (the shared report rules, daily, sales, purchases, stock value / reorder / expiry), [`doc/week6/accounting-reports.txt`](doc/week6/accounting-reports.txt) (income statement, balance sheet, VAT, aging), [`doc/week6/dashboard.txt`](doc/week6/dashboard.txt) (the Dashboard blocks and their permissions), [`doc/week6/system.txt`](doc/week6/system.txt) (backups, system status, `/health`, restore)
 > 1. [`doc/FRONTEND_WEEK5_READ_FIRST.txt`](doc/FRONTEND_WEEK5_READ_FIRST.txt): what is new / changed in Week 5 (permissions, audit log, settings, import; updated with every Week 5 task)
 > 2. [`doc/week5/week5flow.txt`](doc/week5/week5flow.txt): the whole Week 5 flow (a primer on permissions, roles, branch scope, hidden cost, the audit log, settings, barcode, import; the big test step by step with the real answers) in one file

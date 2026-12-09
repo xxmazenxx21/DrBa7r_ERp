@@ -1,10 +1,11 @@
 DrBa7r ERP - WEEK 6 FLOW (reports / التقارير, dashboard / لوحة المتابعة), start to finish
 =====================================================================================
 
->>> THIS FILE COVERS TASKS 1 - 8 (W6-0 ... W6-20). The installation on
->>> Windows (Task 9), the update with one command (Task 10) and the last
->>> steps of the big test (Task 11) come later and will be ADDED to this
->>> file.
+>>> THIS FILE COVERS TASKS 1 - 9 (W6-0 ... W6-20). The installation on
+>>> Windows (Task 9) changes no API: it is in doc/INSTALL_AR.md, and what it
+>>> means for the frontend build is 11.11 below. The update with one command
+>>> (Task 10) and the last steps of the big test (Task 11) come later and
+>>> will be ADDED to this file.
 
 This file is SELF-CONTAINED: you can understand and build the Week 6 report
 screens and the Dashboard from it alone, even if you have never built a
@@ -71,7 +72,10 @@ Week 6 READS it back for the people who run the company:
     by itself, a second copy, the old ones deleted; ONE admin screen (the
     state, the list, "backup now") and a red warning on the Dashboard when
     the last backup is old; GET /health for scripts,
-  - later (Tasks 9 - 11, added here when done): installation, update.
+  - installation on Windows (Task 9): ONE zip + installer\install.ps1, the
+    system as a Windows service, the frontend's dist served on port 8080
+    (doc/INSTALL_AR.md; for the frontend: 11.11),
+  - later (Tasks 10 - 11, added here when done): update.
 No old number changed: the trial balance is still 15,050.40 = 15,050.40,
 Maadi 73 brushes, integrity ok. Printing and Excel export are done in the
 FRONTEND (decision 15): the backend answers JSON only.
@@ -220,8 +224,12 @@ The 20 decisions (approved by the owner on 2026-12-07)
      each month for a year, a copy in an outside folder, a button; restore
      with a script. UI: one screen (state, list, button) + the Dashboard
      warning, only for backup.manage (section 11.10).
- 18 - 20. Update, installation, first administrator (Tasks 9 - 10, added to
-     this file later).
+ 18. Update with one command (Task 10, added to this file later).
+ 19 - 20. Installation (Task 9): a normal Windows install, PostgreSQL 17 and
+     the system as services; the installer asks for the first system
+     administrator's name and password and makes a random JWT_SECRET. No
+     admin / admin123 at a client. UI: nothing new (doc/INSTALL_AR.md,
+     11.11 for the build).
 
 The 7 rules of Week 6 (the UI relies on them)
   1. Reports only READ (opening a report never changes anything).
@@ -860,6 +868,13 @@ sara (بياع: Dashboard only, Nasr City, no cost).
        bar at the top "⚠ آخر نسخة احتياطية قديمة أو فشلت. افتح شاشة النسخ
        الاحتياطي." linking to this screen. Other users: never call it.
      - GET /health is NOT for a screen.
+11.11 The build for the client's Windows install (Task 9, no API change):
+     VITE_API_URL=http://localhost:3000 npm run build -> dist/, zipped by
+     npm run release -- -FrontendDir <dist> (on Windows). The service serves
+     it on http://localhost:8080 (WEB_PORT): a file -> the file, any other
+     path -> index.html (like vercel.json), index.html not cached. Other PCs
+     of the office need a build with the laptop's IP in VITE_API_URL.
+     FRONTEND PART 8.
 
 
 =====================================================================
