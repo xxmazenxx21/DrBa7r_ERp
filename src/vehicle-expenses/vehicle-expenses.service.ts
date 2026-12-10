@@ -30,6 +30,7 @@ import {
   invalidStatus,
   toDate,
 } from '../utils/document/document-lines';
+import { lockVehicle } from '../vehicles/vehicle-lock';
 import { CreateVehicleExpenseDto } from './dto/create-vehicle-expense.dto';
 import { UpdateVehicleExpenseDto } from './dto/update-vehicle-expense.dto';
 import { VehicleExpenseQueryDto } from './dto/vehicle-expense-query.dto';
@@ -463,11 +464,13 @@ export class VehicleExpensesService {
   /**
    * POST /:id/post (ترحيل), ONE transaction:
    * 1. DRAFT -> POSTED with a conditional update (twice -> 409 INVALID_STATUS).
-   * 2. Every rule checked again on the saved expense (the driver, the cash
+   * 2. The vehicle's row locked, before the entry takes its number (the lock
+   *    order rule of lockVehicle(): the same order as the close of a day).
+   * 3. Every rule checked again on the saved expense (the driver, the cash
    *    account or the supplier may have been deleted since the save).
-   * 3. The journal entry (JournalService.recordDocument VX, POSTED, dated
+   * 4. The journal entry (JournalService.recordDocument VX, POSTED, dated
    *    expenseDate) and its id saved on the expense (journalEntryId).
-   * 4. The vehicle's odometer = the highest reading (when there is one).
+   * 5. The vehicle's odometer = the highest reading (when there is one).
    * Example: FUEL 650 from the cash box -> 5202 وقود العربيات debit 650
    * (vehicleId) / 1101 الخزنة credit 650.
    */
@@ -492,6 +495,7 @@ export class VehicleExpensesService {
       const expense = await tx.vehicleExpense.findUniqueOrThrow({
         where: { id },
       });
+      await lockVehicle(tx, expense.vehicleId);
       await assertExists(tx.vehicle, 'vehicleId', expense.vehicleId);
       await this.assertExpense(tx, expense);
       const entry = await this.journal.recordDocument(
@@ -524,8 +528,8 @@ export class VehicleExpensesService {
 
   /**
    * POST /:id/cancel (إلغاء), ONE transaction: POSTED -> CANCELLED (not
-   * POSTED -> 409), then its entry is reversed (same date, the original
-   * becomes CANCELLED). The odometer never goes back (decision 17).
+   * POSTED -> 409), the vehicle's row locked (lock order, as in post), then
+   * its entry is reversed (same date, the original becomes CANCELLED). The odometer never goes back (decision 17).
    */
   async cancel(id: string, authUser: AuthUser) {
     await this.prisma.$transaction(async (tx) => {
@@ -545,11 +549,12 @@ export class VehicleExpensesService {
       if (claimed.count === 0) {
         throw await this.refuse(id, authUser, 'POSTED', 'cancelled');
       }
-      await this.journal.reverseDocument(tx, 'VX', id, authUser.sub);
       const expense = await tx.vehicleExpense.findUniqueOrThrow({
         where: { id },
-        select: { code: true, branchId: true },
+        select: { code: true, branchId: true, vehicleId: true },
       });
+      await lockVehicle(tx, expense.vehicleId);
+      await this.journal.reverseDocument(tx, 'VX', id, authUser.sub);
       await this.audit.log(tx, {
         user: authUser,
         action: AuditAction.CANCEL,

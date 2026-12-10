@@ -85,7 +85,9 @@ The rules (create, update, and checked AGAIN when posting)
   - exactly ONE of cashAccountId / supplierId: both or none -> 400
     BAD_REQUEST field cashAccountId "Send cashAccountId OR supplierId".
   - cashAccountId: an active LEAF account with isCash (GET /accounts/cash, the
-    van's custody too): missing -> 400 DOES_NOT_EXIST; not cash -> 400
+    van's custody too: here it is allowed, the driver pays from what he has;
+    only the box that RECEIVES the money of a vehicle day can't be a custody,
+    vehicle-days.txt 4): missing -> 400 DOES_NOT_EXIST; not cash -> 400
     BAD_REQUEST "cashAccountId must be a cash account (a leaf account with isCash)".
   - supplierId: an active supplier; else 400 DOES_NOT_EXIST field supplierId.
   - an odometer lower than the vehicle's current one is accepted (an old
@@ -200,6 +202,8 @@ VEHICLE EXPENSES APIs
 
 6) POST /vehicle-expenses/:id/post              -> 201 the expense, status POSTED, journalEntry { id, code }
    No body. Checks every rule again, writes the entry, raises the odometer.
+   Post and cancel lock the vehicle first: at the same moment as closing its
+   day they wait for each other, both succeed.
    Not DRAFT (posted twice) -> 409 INVALID_STATUS "... only a DRAFT vehicle expense can be posted".
 
 7) POST /vehicle-expenses/:id/cancel            -> 201 the expense, status CANCELLED

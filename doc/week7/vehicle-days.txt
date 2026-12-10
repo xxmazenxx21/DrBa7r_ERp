@@ -99,7 +99,8 @@ VEHICLE DAYS APIs
    Errors:
      400 BAD_REQUEST odometerEnd      "odometerEnd must be greater than or equal to odometerStart"
      400 BAD_REQUEST cashAccountId    "cashAccountId must be a cash account (a leaf account with isCash)"
-     400 BAD_REQUEST cashAccountId    "cashAccountId can't be the custody of the same vehicle"
+     400 BAD_REQUEST cashAccountId    "cashAccountId can't be a vehicle custody account: use a cash box or a bank"
+                                      (the custody of ANY vehicle, not only this one)
      400 DOES_NOT_EXIST / BAD_REQUEST driverId   (like 1)
      409 INVALID_STATUS status        "This vehicle day is POSTED: only a DRAFT vehicle day can be edited"
 
@@ -122,7 +123,8 @@ VEHICLE DAYS APIs
 
 7) POST /vehicle-days/:id/post                  -> 201 the day, status POSTED (قفل اليومية)
    No body. Type handedAmount first (PATCH). ONE transaction: DRAFT -> POSTED,
-   the vehicle locked, then
+   the vehicle locked (two closes, or a close and an expense of the same
+   vehicle, wait for each other), then
      expectedAmount = the custody's balance up to dayDate (the counted lines
                       with entryDate <= dayDate)
      cashShortage   = expectedAmount - handedAmount
@@ -135,7 +137,8 @@ VEHICLE DAYS APIs
      400 BAD_REQUEST handedAmount     "handedAmount is required to close the day"
      400 BAD_REQUEST handedAmount     "The custody balance is -50.00: handedAmount must be 0 (the driver is paid back)"
      400 BAD_REQUEST dayDate          "The vehicle has a later closed day (VD-..., 2026-12-08)"
-     400 on driverId / cashAccountId  deleted since they were saved (like 4)
+     400 on driverId / cashAccountId  the same checks as 4, again: deleted since they were
+                                      saved, or a vehicle custody account
    After a 400 the day is still open.
 
 8) POST /vehicle-days/:id/cancel                -> 201 the day, status CANCELLED
@@ -251,7 +254,7 @@ Suggested Arabic messages
   BAD_REQUEST + driverId              اختر سواق من نفس فرع العربية
   BAD_REQUEST + odometerEnd           عداد آخر اليوم لازم يكون أكبر من أو يساوي عداد أول اليوم
   BAD_REQUEST + handedAmount          اكتب المبلغ اللي السواق سلّمه (لو العهدة بالسالب لازم يكون صفر)
-  BAD_REQUEST + cashAccountId         اختر خزنة أو بنك (مش عهدة نفس العربية)
+  BAD_REQUEST + cashAccountId         اختر خزنة أو بنك (مش عهدة عربية)
   ... + deliveries.N.salesInvoiceId   الفاتورة لازم تكون مترحّلة ومن نفس الفرع ومتسلمتش قبل كده
   BAD_REQUEST + id                    ألغي آخر يومية مقفولة للعربية الأول
   INVALID_STATUS                      لا يمكن تنفيذ العملية على يومية بهذه الحالة

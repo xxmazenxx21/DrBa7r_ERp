@@ -22,7 +22,7 @@ One section per task. Each entry says:
 Every Week 7 task updates this file in the same commit. The Week 4, 5 and 6
 files stay as they are.
 
-Last update: Week 7 Task 4 (fleet reports + employee statement).
+Last update: the fix after Week 7 Task 4 (the vehicle lock, the receiving box).
 
 
 =====================================================================
@@ -516,3 +516,13 @@ untouched. No migration. The reports only read.)
     Change        : the fleet reports, Task 4's log.
     Why           : the project rule.
     Frontend      : no.
+
+
+=====================================================================
+Fix after Task 4 - the vehicle lock + the box that receives the money
+=====================================================================
+Nothing of Weeks 1 - 6 changed (the fix is inside Week 7 Tasks 2 and 3), but
+ONE message of Task 3 did: closing a vehicle day into a custody account now
+answers "cashAccountId can't be a vehicle custody account: use a cash box or
+a bank" (before: "cashAccountId can't be the custody of the same vehicle").
+See PART 0 entry 0.16.

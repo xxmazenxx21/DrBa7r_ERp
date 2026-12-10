@@ -34,6 +34,7 @@ import { CreateVehicleDayDto } from './dto/create-vehicle-day.dto';
 import { UpdateVehicleDayDto } from './dto/update-vehicle-day.dto';
 import { VehicleDayDeliveriesDto } from './dto/vehicle-day-deliveries.dto';
 import { VehicleDayQueryDto } from './dto/vehicle-day-query.dto';
+import { lockVehicle } from '../vehicles/vehicle-lock';
 import { vehicleDaySummary } from './vehicle-day-summary';
 
 type Tx = Prisma.TransactionClient;
@@ -95,8 +96,9 @@ const detailInclude = {
  * any shortage on him (buildVehicleDayEntry, fleet-entries.ts).
  * Every status change is ONE conditional updateMany (twice -> 409
  * INVALID_STATUS). Everything that depends on the vehicle's OTHER days (open,
- * close, cancel) runs with the vehicle's row locked, so two requests on the
- * same vehicle happen one after the other. Branch scope by the day's branchId.
+ * close, cancel) runs with the vehicle's row locked (lockVehicle(), before
+ * any numbering), so two requests on the same vehicle happen one after the
+ * other. Branch scope by the day's branchId.
  */
 @Injectable()
 export class VehicleDaysService {
@@ -130,11 +132,6 @@ export class VehicleDaysService {
     return { ...day, summary: await vehicleDaySummary(this.prisma, day) };
   }
 
-  /** Locks the vehicle's row until the transaction ends. */
-  private async lockVehicle(tx: Tx, vehicleId: string) {
-    await tx.$queryRaw`SELECT id FROM "Vehicle" WHERE id = ${vehicleId} FOR UPDATE`;
-  }
-
   /** An active employee (400 DOES_NOT_EXIST) of the vehicle's branch (400 BAD_REQUEST). */
   private async assertDriver(db: Tx, driverId: string, branchId: string) {
     const driver = await assertExists(db.employee, 'driverId', driverId);
@@ -148,16 +145,17 @@ export class VehicleDaysService {
 
   /**
    * The cash box that receives the money: an active leaf with isCash, and not
-   * the custody being settled (it would never come back to 0).
+   * the custody of ANY vehicle (its own would never come back to 0; another
+   * one's would put this driver's money on another driver).
    */
-  private async assertCash(db: Tx, cashAccountId: string, vehicleId: string) {
+  private async assertCash(db: Tx, cashAccountId: string) {
     await this.accounts.assertCashAccount(db, cashAccountId);
-    const own = await db.vehicle.count({
-      where: { id: vehicleId, custodyAccountId: cashAccountId },
+    const custody = await db.vehicle.count({
+      where: { custodyAccountId: cashAccountId },
     });
-    if (own > 0) {
+    if (custody > 0) {
       throw badRequest(
-        "cashAccountId can't be the custody of the same vehicle",
+        "cashAccountId can't be a vehicle custody account: use a cash box or a bank",
         'cashAccountId',
       );
     }
@@ -251,7 +249,7 @@ export class VehicleDaysService {
   async create(dto: CreateVehicleDayDto, authUser: AuthUser) {
     const dayDate = toDate(dto.dayDate);
     const { id } = await this.prisma.$transaction(async (tx) => {
-      await this.lockVehicle(tx, dto.vehicleId);
+      await lockVehicle(tx, dto.vehicleId);
       const vehicle = await assertExists(
         tx.vehicle,
         'vehicleId',
@@ -358,7 +356,7 @@ export class VehicleDaysService {
         await this.assertDriver(tx, dto.driverId, after.branchId);
       }
       if (dto.cashAccountId) {
-        await this.assertCash(tx, dto.cashAccountId, after.vehicleId);
+        await this.assertCash(tx, dto.cashAccountId);
       }
       if (
         after.odometerStart !== null &&
@@ -529,8 +527,8 @@ export class VehicleDaysService {
   /**
    * POST /:id/post (قفل اليوم والتسوية), ONE transaction:
    * 1. DRAFT -> POSTED with a conditional update (twice -> 409 INVALID_STATUS).
-   * 2. The vehicle's row locked: two closes of one vehicle can't read the
-   *    custody at the same time.
+   * 2. The vehicle's row locked (before the entry takes its number): two
+   *    closes of one vehicle can't read the custody at the same time.
    * 3. handedAmount is there; no later closed day; the driver and the cash
    *    box still exist (they may have been deleted since the save).
    * 4. expectedAmount = the custody's balance up to dayDate (balances.ts).
@@ -554,7 +552,7 @@ export class VehicleDaysService {
         where: { id },
         include: { vehicle: { select: { custodyAccountId: true } } },
       });
-      await this.lockVehicle(tx, day.vehicleId);
+      await lockVehicle(tx, day.vehicleId);
 
       const handed = day.handedAmount;
       if (handed === null) {
@@ -572,7 +570,7 @@ export class VehicleDaysService {
       }
       await this.assertDriver(tx, day.driverId, day.branchId);
       if (day.cashAccountId) {
-        await this.assertCash(tx, day.cashAccountId, day.vehicleId);
+        await this.assertCash(tx, day.cashAccountId);
       }
 
       const expected = await custodyBalance(tx, day.vehicle.custodyAccountId, {
@@ -636,7 +634,7 @@ export class VehicleDaysService {
         where: { id },
         select: { code: true, branchId: true, vehicleId: true, dayDate: true },
       });
-      await this.lockVehicle(tx, day.vehicleId);
+      await lockVehicle(tx, day.vehicleId);
       const later = await this.laterPostedDay(tx, day.vehicleId, day.dayDate);
       if (later) {
         throw badRequest(

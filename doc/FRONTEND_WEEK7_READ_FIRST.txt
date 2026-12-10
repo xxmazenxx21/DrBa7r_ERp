@@ -4,7 +4,9 @@ FRONTEND - READ THIS FIRST (Week 7 backend changes: the fleet, الأسطول)
 >>> This file is updated with every Week 7 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 7 Task 4 (the fleet reports, تقارير الأسطول, + the employee
+Last update: a fix after Week 7 Task 4: closing a vehicle day, one message
+changed (PART 0 entry 0.16).
+Before it, Task 4 (the fleet reports, تقارير الأسطول, + the employee
 statement): 4 new endpoints that only read (PART 4); GET /employees/:id has
 balance: PART 0 entry 0.15.
 Before it, Task 3 (the vehicle day, يومية العربية): 8 new endpoints
@@ -273,6 +275,17 @@ body, what you must do and a suggested Arabic message.
             «كشف حساب» (PART 4). Deleting an employee with a balance is refused
             since Task 2: now you can show why.
 
+0.16 Vehicle day screen - the box that receives the money (fix after Task 4)
+    Requests: PATCH /vehicle-days/:id { "cashAccountId": ... },
+              POST /vehicle-days/:id/post
+    BEFORE: only the SAME vehicle's custody was refused:
+            "cashAccountId can't be the custody of the same vehicle"
+    AFTER:  the custody of ANY vehicle -> 400 { "statusCode": 400, "message":
+            "cashAccountId can't be a vehicle custody account: use a cash box or a bank",
+            "error": "Bad Request", "code": "BAD_REQUEST", "field": "cashAccountId" }
+    You must: leave the custody accounts out of that dropdown (PART 3, 4).
+            Message: «اختر خزنة أو بنك، مش عهدة عربية».
+
 
 =====================================================================
 PART 1 - THE VEHICLES (العربيات) AND THEIR DOCUMENTS (Task 1)
@@ -473,6 +486,11 @@ The screen
    types odometerEnd, handedAmount, and goodsShortageAmount only when he
    decides that the driver pays for the goods missing in the count (0 = the
    company takes the loss); cashAccountId empty = the branch's cash box.
+   cashAccountId (الخزنة اللي استلمت): offer GET /accounts/cash WITHOUT the
+   custody accounts of the vehicles (custodyAccountId of GET /vehicles). A
+   custody (this vehicle's or another's) -> on PATCH and on post 400
+   BAD_REQUEST field cashAccountId "cashAccountId can't be a vehicle custody account: use a cash box or a bank"
+   («اختر خزنة أو بنك، مش عهدة عربية»).
    PATCH, then POST /:id/post. Show the shortage before closing: expected -
    handed (> 0 «عجز على السواق», < 0 «زيادة»). expected < 0 (he paid from his
    own pocket): handedAmount must be 0, «هيترد للسواق».

@@ -68,7 +68,7 @@ It DROPS and re-creates the `_test` database every run; the clock is fixed at 20
 - `AccountsService.lockedTransaction()` for every write that adds / removes accounts or changes `isCash` / a branch cash box.
 - `src/utils/permissions/permissions.ts` (`P.X`) is the ONLY place a permission string is written.
 - `SystemAccount` / `SYSTEM_ACCOUNT_IDS` (`src/utils/accounting/system-accounts.ts`): never hard-code an `acc-…` id.
-- A vehicle day opens / closes / cancels only with the vehicle's row locked (`lockVehicle`, `src/vehicle-days`); its expected money = `custodyBalance()` of `balances.ts`.
+- `lockVehicle()` (`src/vehicles/vehicle-lock.ts`, FOR NO KEY UPDATE): the ONLY vehicle lock, always BEFORE any numbering / entry; a vehicle day opens / closes / cancels and a VX posts / cancels only with it. A day's expected money = `custodyBalance()` of `balances.ts`.
 - `JournalService.documentCashAccountId(tx, branchId, warehouseId)`: the ONE function for the cash account of a sales invoice / return (a van's warehouse → its custody).
 - `src/utils/clock.ts` (`now()`, `cairoDate()`, `todayDate()`): the ONLY source of "today" for a business date.
 - An import uses the services' `createWith` / `openWith`, never its own copy of a rule.
