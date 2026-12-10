@@ -5,7 +5,7 @@
  * Tokens: w7token (admin, مدير النظام), ctx.w6sara (sara, بياع, Nasr City:
  * vehicles.view since Week 7 Task 1, no vehicles.manage).
  * The steps are added task by task (Task 1: W7-0 ... W7-4, Task 2: W7-5a ...
- * W7-9).
+ * W7-9, Task 3: W7-10 ... W7-21).
  */
 import {
   entriesOf,
@@ -13,7 +13,9 @@ import {
   expectError,
   expectStatus,
   id,
+  itemCard,
   Json,
+  lastMovement,
   list,
   text,
 } from '../app';
@@ -36,6 +38,27 @@ const counts = async () => {
   expectStatus(expenses, 200);
   return [entries.body.data.meta.total, expenses.body.data.meta.total];
 };
+
+/** [quantity, avgCost] of a product in a warehouse (read-only). */
+const stockOf = async (productId: string, warehouseId: string) => {
+  const card = await itemCard(api(), productId, warehouseId, ctx.w7token);
+  return [card.quantity, card.avgCost];
+};
+
+/** [product name, quantity] of every line of a load / unload / van stock. */
+const goods = (lines: Json, key = 'quantity') =>
+  list(lines)
+    .map((l) => [text(l.product.name), text(l[key])])
+    .sort();
+
+/** Every cost-like key inside a value (the day's summary must have none). */
+const costKeys = (value: unknown): string[] =>
+  value !== null && typeof value === 'object'
+    ? Object.entries(value).flatMap(([key, v]) => [
+        ...(/cost|profit|margin|stockValue/i.test(key) ? [key] : []),
+        ...costKeys(v),
+      ])
+    : [];
 
 export function week7(): void {
   it('W7-0 Login as admin -> 201, data.access_token (@w7token), user.role.isSuperAdmin true, 79 permissions', async () => {
@@ -423,5 +446,580 @@ export function week7(): void {
       employeeLinesWithoutEmployeeId: 0,
       vehicleLinesOnNonExpenseAccounts: 0,
     });
+  });
+
+  it('W7-10 Open the day (فتح اليومية) 2026-12-07, odometer 50000 -> 201, VD-2026-000001 DRAFT, driver سعيد (from the van), branch Maadi (@w7day)', async () => {
+    const res = await api().post(
+      '/vehicle-days',
+      {
+        vehicleId: ctx.w7vehicle,
+        dayDate: '2026-12-07',
+        odometerStart: 50000,
+      },
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    const d = res.body.data;
+    expect([
+      d.code,
+      d.status,
+      d.dayDate,
+      d.driver.fullName,
+      d.branchId,
+      d.vehicle.plateNumber,
+    ]).toEqual([
+      'VD-2026-000001',
+      'DRAFT',
+      '2026-12-07T00:00:00.000Z',
+      'سعيد محمود',
+      ctx.w2branch,
+      PLATE,
+    ]);
+    ctx.w7day = id(d.id);
+  });
+
+  it('W7-11a Loading (تحميل): transfer Maadi -> the van, 3 cartons of فرشة + 20 معجون نعناع -> 201, ST-2026-000002 DRAFT (@w7load)', async () => {
+    const paste = await api().get(
+      '/products/barcode/6221000000031',
+      ctx.w7token,
+    );
+    expectStatus(paste, 200);
+    ctx.w7paste = id(paste.body.data.product.id);
+    const res = await api().post(
+      '/stock-transfers',
+      {
+        transferDate: '2026-12-07',
+        fromWarehouseId: ctx.w2warehouse,
+        toWarehouseId: ctx.w7warehouse,
+        lines: [
+          {
+            productId: ctx.w2brush,
+            itemUnitId: ctx.w2carton,
+            quantity: 3,
+          },
+          { productId: ctx.w7paste, itemUnitId: ctx.w2piece, quantity: 20 },
+        ],
+      },
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    expect([res.body.data.code, res.body.data.status]).toEqual([
+      'ST-2026-000002',
+      'DRAFT',
+    ]);
+    ctx.w7load = id(res.body.data.id);
+  });
+
+  it('W7-11b Post it -> POSTED, JE-2026-000022: 1104 (the van) Dr 884.54 / 1104 (Maadi) Cr 884.54; the van: فرشة 36 @ 10.6818, معجون 20 @ 25; Maadi: فرشة 37, معجون 20', async () => {
+    const res = await api().post(
+      `/stock-transfers/${ctx.w7load}/post`,
+      undefined,
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    expect(res.body.data.status).toBe('POSTED');
+    const [entry] = await entriesOf(api(), 'ST-2026-000002', ctx.w7token);
+    expect(entry.code).toBe('JE-2026-000022');
+    expect(entryLines(entry)).toEqual(['1104 Dr 884.54', '1104 Cr 884.54']);
+    expect(list(entry.lines).map((l) => l.warehouseId)).toEqual([
+      ctx.w7warehouse,
+      ctx.w2warehouse,
+    ]);
+    expect(await stockOf(ctx.w2brush, ctx.w7warehouse)).toEqual([
+      '36',
+      '10.6818',
+    ]);
+    expect(await stockOf(ctx.w7paste, ctx.w7warehouse)).toEqual(['20', '25']);
+    expect((await stockOf(ctx.w2brush, ctx.w2warehouse))[0]).toBe('37');
+    expect((await stockOf(ctx.w7paste, ctx.w2warehouse))[0]).toBe('20');
+  });
+
+  it('W7-12 The customer "سوبر ماركت النور" -> 201 (@w7customer)', async () => {
+    const res = await api().post(
+      '/customer',
+      { name: 'سوبر ماركت النور' },
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    ctx.w7customer = id(res.body.data.id);
+  });
+
+  it('W7-13a The van sale: النور, CREDIT, 2 cartons x 180 + 10 معجون x 35, tax 14%, paid 500, from the van -> 201, SI-2026-000005 DRAFT, 710.00 / 99.40 / 809.40 (@w7vanInvoice)', async () => {
+    const res = await api().post(
+      '/sales-invoices',
+      {
+        invoiceDate: '2026-12-07',
+        paymentType: 'CREDIT',
+        customerId: ctx.w7customer,
+        branchId: ctx.w2branch,
+        warehouseId: ctx.w7warehouse,
+        taxPercent: 14,
+        paidAmount: 500,
+        lines: [
+          {
+            productId: ctx.w2brush,
+            itemUnitId: ctx.w2carton,
+            quantity: 2,
+            unitPrice: 180,
+          },
+          {
+            productId: ctx.w7paste,
+            itemUnitId: ctx.w2piece,
+            quantity: 10,
+            unitPrice: 35,
+          },
+        ],
+      },
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    const d = res.body.data;
+    expect([d.code, d.status, d.subTotal, d.taxValue, d.netTotal]).toEqual([
+      'SI-2026-000005',
+      'DRAFT',
+      '710',
+      '99.4',
+      '809.4',
+    ]);
+    ctx.w7vanInvoice = id(d.id);
+  });
+
+  it('W7-13b Post it -> POSTED, totalCost 506.36, grossProfit 203.64; JE-2026-000023: 7 lines, 1815.76 each side, the 500 paid on the custody 110601 (not 1101)', async () => {
+    const res = await api().post(
+      `/sales-invoices/${ctx.w7vanInvoice}/post`,
+      undefined,
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    expect(res.body.data.status).toBe('POSTED');
+    const one = await api().get(
+      `/sales-invoices/${ctx.w7vanInvoice}`,
+      ctx.w7token,
+    );
+    expectStatus(one, 200);
+    expect([one.body.data.totalCost, one.body.data.grossProfit]).toEqual([
+      '506.36',
+      '203.64',
+    ]);
+    const [entry] = await entriesOf(api(), 'SI-2026-000005', ctx.w7token);
+    expect([entry.code, entry.totalDebit, entry.totalCredit]).toEqual([
+      'JE-2026-000023',
+      '1815.76',
+      '1815.76',
+    ]);
+    const lines = entryLines(entry);
+    expect(lines).toHaveLength(7);
+    expect(lines).toContain('110601 Dr 500');
+    expect(lines.filter((l) => l.startsWith('1101 '))).toEqual([]);
+  });
+
+  it('W7-14a Collection (تحصيل): RV 300 from صيدلية الشفاء into the custody 110601 -> 201, RV-2026-000002 DRAFT (@w7rv)', async () => {
+    const res = await api().post(
+      '/receipt-vouchers',
+      {
+        voucherDate: '2026-12-07',
+        branchId: ctx.w2branch,
+        cashAccountId: ctx.w7custody,
+        partyType: 'CUSTOMER',
+        customerId: ctx.w3customer,
+        amount: 300,
+      },
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    expect([res.body.data.code, res.body.data.status]).toEqual([
+      'RV-2026-000002',
+      'DRAFT',
+    ]);
+    ctx.w7rv = id(res.body.data.id);
+  });
+
+  it('W7-14b Post it -> POSTED, JE-2026-000024: 110601 Dr 300 / 1103 Cr 300; الشفاء 559.52', async () => {
+    const res = await api().post(
+      `/receipt-vouchers/${ctx.w7rv}/post`,
+      undefined,
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    expect([res.body.data.status, res.body.data.journalEntry.code]).toEqual([
+      'POSTED',
+      'JE-2026-000024',
+    ]);
+    const [entry] = await entriesOf(api(), 'RV-2026-000002', ctx.w7token);
+    expect(entryLines(entry)).toEqual(['110601 Dr 300', '1103 Cr 300']);
+    expect(await balanceOf(`/customer/${ctx.w3customer}`)).toBe('559.52');
+  });
+
+  it('W7-15 The delivery: SI-2026-000003 of صيدلية الشفاء, delivered -> 200, one delivery', async () => {
+    const res = await api().put(
+      `/vehicle-days/${ctx.w7day}/deliveries`,
+      { deliveries: [{ salesInvoiceId: ctx.w4invoice, delivered: true }] },
+      ctx.w7token,
+    );
+    expectStatus(res, 200);
+    expect(
+      list(res.body.data.deliveries).map((d) => [
+        d.salesInvoice.code,
+        d.salesInvoice.customer.name,
+        d.delivered,
+      ]),
+    ).toEqual([['SI-2026-000003', 'صيدلية الشفاء', true]]);
+  });
+
+  it('W7-16a Fuel again: 30 L for 390 from the custody, odometer 50240 -> 201, VX-2026-000003 DRAFT (@w7fuel2)', async () => {
+    const res = await api().post(
+      '/vehicle-expenses',
+      {
+        vehicleId: ctx.w7vehicle,
+        expenseDate: '2026-12-07',
+        type: 'FUEL',
+        amount: 390,
+        liters: 30,
+        odometer: 50240,
+        cashAccountId: ctx.w7custody,
+      },
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    expect([res.body.data.code, res.body.data.status]).toEqual([
+      'VX-2026-000003',
+      'DRAFT',
+    ]);
+    ctx.w7fuel2 = id(res.body.data.id);
+  });
+
+  it('W7-16b Post it -> POSTED, JE-2026-000025: 5202 Dr 390 / 110601 Cr 390; the odometer 50240', async () => {
+    const res = await api().post(
+      `/vehicle-expenses/${ctx.w7fuel2}/post`,
+      undefined,
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    expect([res.body.data.status, res.body.data.journalEntry.code]).toEqual([
+      'POSTED',
+      'JE-2026-000025',
+    ]);
+    const [entry] = await entriesOf(api(), 'VX-2026-000003', ctx.w7token);
+    expect(entryLines(entry)).toEqual(['5202 Dr 390', '110601 Cr 390']);
+    const van = await api().get(`/vehicles/${ctx.w7vehicle}`, ctx.w7token);
+    expect(van.body.data.currentOdometer).toBe(50240);
+  });
+
+  it('W7-17a Count the van (جرد): SC-2026-000002 DRAFT, lines فرشة 12 and معجون نعناع 10 (@w7count)', async () => {
+    const res = await api().post(
+      '/stock-counts',
+      { countDate: '2026-12-07', warehouseId: ctx.w7warehouse },
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    const c = res.body.data;
+    expect([c.code, c.status]).toEqual(['SC-2026-000002', 'DRAFT']);
+    expect(goods(c.lines, 'systemQuantity')).toEqual([
+      ['فرشة', '12'],
+      ['معجون نعناع', '10'],
+    ]);
+    ctx.w7count = id(c.id);
+  });
+
+  it('W7-17b Type the count: فرشة 11 (one is missing), معجون 10 -> 200', async () => {
+    const count = await api().get(`/stock-counts/${ctx.w7count}`, ctx.w7token);
+    expectStatus(count, 200);
+    const res = await api().patch(
+      `/stock-counts/${ctx.w7count}/lines`,
+      {
+        lines: list(count.body.data.lines).map((l) => ({
+          lineId: id(l.id),
+          countedQuantity: text(l.productId) === ctx.w2brush ? 11 : 10,
+        })),
+      },
+      ctx.w7token,
+    );
+    expectStatus(res, 200);
+    expect(goods(res.body.data.lines, 'countedQuantity')).toEqual([
+      ['فرشة', '11'],
+      ['معجون نعناع', '10'],
+    ]);
+  });
+
+  it('W7-17c Post the count -> POSTED, ADJUSTMENT -1 فرشة; JE-2026-000026: 5102 Dr 10.68 / 1104 (the van) Cr 10.68', async () => {
+    const res = await api().post(
+      `/stock-counts/${ctx.w7count}/post`,
+      undefined,
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    expect(res.body.data.status).toBe('POSTED');
+    const m = lastMovement(
+      await itemCard(api(), ctx.w2brush, ctx.w7warehouse, ctx.w7token),
+    );
+    expect([m.type, m.quantity, m.sourceCode]).toEqual([
+      'ADJUSTMENT',
+      '-1',
+      'SC-2026-000002',
+    ]);
+    const [entry] = await entriesOf(api(), 'SC-2026-000002', ctx.w7token);
+    expect(entry.code).toBe('JE-2026-000026');
+    expect(entryLines(entry)).toEqual(['5102 Dr 10.68', '1104 Cr 10.68']);
+    expect(list(entry.lines)[1].warehouseId).toBe(ctx.w7warehouse);
+  });
+
+  it('W7-18a Unloading (تفريغ): transfer the van -> Maadi, 11 فرشة + 10 معجون -> 201, ST-2026-000003 DRAFT (@w7unload)', async () => {
+    const res = await api().post(
+      '/stock-transfers',
+      {
+        transferDate: '2026-12-07',
+        fromWarehouseId: ctx.w7warehouse,
+        toWarehouseId: ctx.w2warehouse,
+        lines: [
+          { productId: ctx.w2brush, itemUnitId: ctx.w2piece, quantity: 11 },
+          { productId: ctx.w7paste, itemUnitId: ctx.w2piece, quantity: 10 },
+        ],
+      },
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    expect([res.body.data.code, res.body.data.status]).toEqual([
+      'ST-2026-000003',
+      'DRAFT',
+    ]);
+    ctx.w7unload = id(res.body.data.id);
+  });
+
+  it('W7-18b Post it -> POSTED, JE-2026-000027 367.50; the van is empty (its inventory 0.00); Maadi: فرشة 48, معجون 30', async () => {
+    const res = await api().post(
+      `/stock-transfers/${ctx.w7unload}/post`,
+      undefined,
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    expect(res.body.data.status).toBe('POSTED');
+    const [entry] = await entriesOf(api(), 'ST-2026-000003', ctx.w7token);
+    expect([entry.code, entry.totalDebit]).toEqual(['JE-2026-000027', '367.5']);
+    expect((await stockOf(ctx.w2brush, ctx.w2warehouse))[0]).toBe('48');
+    expect((await stockOf(ctx.w7paste, ctx.w2warehouse))[0]).toBe('30');
+    const van = await api().get(`/vehicles/${ctx.w7vehicle}`, ctx.w7token);
+    expect(list(van.body.data.stock)).toEqual([]);
+    // the van's inventory value in the ledger
+    const integrity = await api().get('/accounts/integrity', ctx.w7token);
+    const value = list(integrity.body.data.checks).find(
+      (c) => text(c.name) === 'INVENTORY_VALUE',
+    );
+    const row = list(value!.details.warehouses).find(
+      (w) => text(w.warehouseId) === ctx.w7warehouse,
+    );
+    expect([row?.ledger, row?.difference]).toEqual(['0.00', '0.00']);
+  });
+
+  it('W7-19 The day so far: loads, unloads, sales, counts, deliveries, custody 0.00 + 1300.00 - 390.00 = expected 910.00, vanStock [], km null; no cost key in it', async () => {
+    const res = await api().get(`/vehicle-days/${ctx.w7day}`, ctx.w7token);
+    expectStatus(res, 200);
+    expect(res.body.data.status).toBe('DRAFT');
+    expect(res.body.data.journalEntry).toBeNull();
+    const s = res.body.data.summary;
+
+    expect(list(s.loads).map((t) => [t.code, goods(t.lines)])).toEqual([
+      [
+        'ST-2026-000002',
+        [
+          ['فرشة', '36'],
+          ['معجون نعناع', '20'],
+        ],
+      ],
+    ]);
+    expect(list(s.unloads).map((t) => [t.code, goods(t.lines)])).toEqual([
+      [
+        'ST-2026-000003',
+        [
+          ['فرشة', '11'],
+          ['معجون نعناع', '10'],
+        ],
+      ],
+    ]);
+    expect([
+      s.sales.count,
+      s.sales.netTotal,
+      s.sales.paid,
+      s.sales.remaining,
+    ]).toEqual([1, '809.40', '500.00', '309.40']);
+    expect(
+      list(s.sales.invoices).map((i) => [
+        i.code,
+        i.customer.name,
+        i.netTotal,
+        i.paid,
+      ]),
+    ).toEqual([['SI-2026-000005', 'سوبر ماركت النور', '809.40', '500.00']]);
+    expect(s.returns).toEqual({
+      count: 0,
+      netTotal: '0.00',
+      refund: '0.00',
+      returns: [],
+    });
+    expect(
+      list(s.counts).map((c) => [c.code, goods(c.lines, 'difference')]),
+    ).toEqual([['SC-2026-000002', [['فرشة', '-1']]]]);
+    expect(
+      list(s.deliveries).map((d) => [
+        d.code,
+        d.customer.name,
+        d.netTotal,
+        d.delivered,
+      ]),
+    ).toEqual([['SI-2026-000003', 'صيدلية الشفاء', '779.76', true]]);
+
+    expect(s.custody.opening).toBe('0.00');
+    expect(
+      list(s.custody.lines).map((l) => [
+        l.sourceType,
+        l.sourceCode,
+        l.in,
+        l.out,
+      ]),
+    ).toEqual([
+      ['PV', 'PV-2026-000003', '500.00', '0.00'],
+      ['SI', 'SI-2026-000005', '500.00', '0.00'],
+      ['RV', 'RV-2026-000002', '300.00', '0.00'],
+      ['VX', 'VX-2026-000003', '0.00', '390.00'],
+    ]);
+    expect([s.custody.in, s.custody.out, s.custody.expected]).toEqual([
+      '1300.00',
+      '390.00',
+      '910.00',
+    ]);
+    expect(list(s.vanStock)).toEqual([]);
+    expect(s.km).toBeNull();
+    expect(s.driverCharge).toBe('0.00');
+    expect(costKeys(s)).toEqual([]);
+  });
+
+  it('W7-20a The end of the day: odometer 50240, handed in 900, goods shortage 10.68 on the driver -> 200, still DRAFT', async () => {
+    const res = await api().patch(
+      `/vehicle-days/${ctx.w7day}`,
+      { odometerEnd: 50240, handedAmount: 900, goodsShortageAmount: 10.68 },
+      ctx.w7token,
+    );
+    expectStatus(res, 200);
+    const d = res.body.data;
+    expect([
+      d.status,
+      d.odometerEnd,
+      d.handedAmount,
+      d.goodsShortageAmount,
+      d.expectedAmount,
+      d.cashShortage,
+    ]).toEqual(['DRAFT', 50240, '900', '10.68', null, null]);
+  });
+
+  it('W7-20b Close the day (قفل اليومية) -> POSTED, expected 910.00, shortage 10.00, km 240, driverCharge 20.68; JE-2026-000028: 1101 Dr 900, 110601 Cr 910, 1107 (سعيد) Dr 10 + Dr 10.68, 5102 Cr 10.68 = 920.68; the custody 0.00, سعيد 20.68', async () => {
+    const res = await api().post(
+      `/vehicle-days/${ctx.w7day}/post`,
+      undefined,
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    const d = res.body.data;
+    expect([
+      d.status,
+      d.expectedAmount,
+      d.cashShortage,
+      d.summary.custody.expected,
+      d.summary.km,
+      d.summary.driverCharge,
+      d.journalEntry.code,
+    ]).toEqual([
+      'POSTED',
+      '910',
+      '10',
+      '910.00',
+      240,
+      '20.68',
+      'JE-2026-000028',
+    ]);
+    // the custody part doesn't list the day's own settlement
+    expect([d.summary.custody.in, d.summary.custody.out]).toEqual([
+      '1300.00',
+      '390.00',
+    ]);
+
+    const [entry] = await entriesOf(api(), 'VD-2026-000001', ctx.w7token);
+    expect([
+      entry.code,
+      entry.sourceType,
+      entry.entryDate,
+      entry.branchId,
+      entry.description,
+      entry.totalDebit,
+      entry.totalCredit,
+    ]).toEqual([
+      'JE-2026-000028',
+      'VD',
+      '2026-12-07T00:00:00.000Z',
+      ctx.w2branch,
+      `يومية عربية VD-2026-000001 - ${PLATE} - سعيد محمود`,
+      '920.68',
+      '920.68',
+    ]);
+    expect(entryLines(entry)).toEqual([
+      '1101 Dr 900',
+      '110601 Cr 910',
+      '1107 Dr 10',
+      '1107 Dr 10.68',
+      '5102 Cr 10.68',
+    ]);
+    expect(
+      list(entry.lines).map((l) => [
+        l.employee?.fullName ?? null,
+        l.branchId,
+        l.description,
+      ]),
+    ).toEqual([
+      [null, ctx.w2branch, entry.description],
+      [null, ctx.w2branch, entry.description],
+      ['سعيد محمود', ctx.w2branch, 'عجز نقدية'],
+      ['سعيد محمود', ctx.w2branch, 'عجز بضاعة'],
+      [null, ctx.w2branch, 'عجز بضاعة على السواق'],
+    ]);
+
+    const van = await api().get(`/vehicles/${ctx.w7vehicle}`, ctx.w7token);
+    expect([
+      van.body.data.custodyBalance,
+      van.body.data.currentOdometer,
+    ]).toEqual(['0.00', 50240]);
+    expect(await balanceOf('/accounts/acc-1107')).toBe('20.68');
+    expect(await balanceOf('/accounts/acc-5102')).toBe('32.04');
+  });
+
+  it('W7-21 (a) Close it again -> 409 INVALID_STATUS; (b) another day on 2026-12-07 -> 400 BAD_REQUEST dayDate; total debit = total credit, integrity ok', async () => {
+    const again = await api().post(
+      `/vehicle-days/${ctx.w7day}/post`,
+      undefined,
+      ctx.w7token,
+    );
+    expectError(again, 409, 'INVALID_STATUS', 'status');
+
+    const same = await api().post(
+      '/vehicle-days',
+      { vehicleId: ctx.w7vehicle, dayDate: '2026-12-07' },
+      ctx.w7token,
+    );
+    expectError(
+      same,
+      400,
+      'BAD_REQUEST',
+      'dayDate',
+      'The vehicle already has a day on 2026-12-07 (VD-2026-000001)',
+    );
+
+    // read-only checks: the books after Task 3
+    const integrity = await api().get('/accounts/integrity', ctx.w7token);
+    expectStatus(integrity, 200);
+    expect(integrity.body.data.ok).toBe(true);
+    const checks = new Map(
+      list(integrity.body.data.checks).map((c) => [text(c.name), c.details]),
+    );
+    expect(checks.get('LEDGER_BALANCED')!.difference).toBe('0.00');
+    // the 11 of W5-24 + PV, VX x 3, ST x 2, SI, RV, SC, VD
+    expect(checks.get('DOCUMENTS_HAVE_ENTRIES')!.documents).toBe(21);
+    expect(checks.get('INVENTORY_VALUE')!.total.difference).toBe('0.01');
   });
 }

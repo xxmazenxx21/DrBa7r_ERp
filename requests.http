@@ -1660,7 +1660,8 @@ Authorization: Bearer {{w6token}}
 # Same story names as before: w2branch (Maadi), w3nasrBranch (Nasr City),
 # @w6sara (sara, بياع, Nasr City: vehicles.view since Week 7 Task 1, no
 # vehicles.manage).
-# The steps come task by task (Task 1: W7-0 ... W7-4, Task 2: W7-5a ... W7-9);
+# The steps come task by task (Task 1: W7-0 ... W7-4, Task 2: W7-5a ... W7-9,
+# Task 3: W7-10 ... W7-21);
 # the expected result is in the comment above each request. The same steps are checked by
 # npm run test:e2e (test/e2e/steps/week7.ts).
 
@@ -1872,13 +1873,225 @@ Authorization: Bearer {{w7token}}
 GET {{baseUrl}}/accounts/integrity
 Authorization: Bearer {{w7token}}
 
+### W7-10 Open the day (فتح اليومية) 2026-12-07, odometer 50000 -> 201, VD-2026-000001 DRAFT, driver سعيد (from the van), branch Maadi (@w7day)
+# @name w7day
+POST {{baseUrl}}/vehicle-days
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "vehicleId": "{{w7vehicle.response.body.$.data.id}}",
+  "dayDate": "2026-12-07",
+  "odometerStart": 50000
+}
+
+### W7-11 (read) The paste معجون نعناع of W5-19, by its barcode -> 200 (@w7paste)
+# @name w7paste
+GET {{baseUrl}}/products/barcode/6221000000031
+Authorization: Bearer {{w7token}}
+
+### W7-11a Loading (تحميل): transfer Maadi -> the van, 3 cartons of فرشة + 20 معجون نعناع -> 201, ST-2026-000002 DRAFT (@w7load)
+# @name w7load
+POST {{baseUrl}}/stock-transfers
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "transferDate": "2026-12-07",
+  "fromWarehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "toWarehouseId": "{{w7vehicle.response.body.$.data.warehouseId}}",
+  "lines": [
+    { "productId": "{{w2brush.response.body.$.data.id}}", "itemUnitId": "{{w2carton.response.body.$.data.id}}", "quantity": 3 },
+    { "productId": "{{w7paste.response.body.$.data.product.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 20 }
+  ]
+}
+
+### W7-11b Post it -> 201 POSTED, JE-2026-000022: 1104 (the van) Dr 884.54 / 1104 (Maadi) Cr 884.54; the van: فرشة 36 @ 10.6818, معجون 20 @ 25; Maadi: فرشة 37, معجون 20
+POST {{baseUrl}}/stock-transfers/{{w7load.response.body.$.data.id}}/post
+Authorization: Bearer {{w7token}}
+
+### W7-12 The customer "سوبر ماركت النور" -> 201 (@w7customer)
+# @name w7customer
+POST {{baseUrl}}/customer
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "name": "سوبر ماركت النور"
+}
+
+### W7-13a The van sale: النور, CREDIT, 2 cartons x 180 + 10 معجون x 35, tax 14%, paid 500, from the van's warehouse -> 201, SI-2026-000005 DRAFT, subTotal 710 / taxValue 99.4 / netTotal 809.4 (@w7vanInvoice)
+# @name w7vanInvoice
+POST {{baseUrl}}/sales-invoices
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "invoiceDate": "2026-12-07",
+  "paymentType": "CREDIT",
+  "customerId": "{{w7customer.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w7vehicle.response.body.$.data.warehouseId}}",
+  "taxPercent": 14,
+  "paidAmount": 500,
+  "lines": [
+    { "productId": "{{w2brush.response.body.$.data.id}}", "itemUnitId": "{{w2carton.response.body.$.data.id}}", "quantity": 2, "unitPrice": 180 },
+    { "productId": "{{w7paste.response.body.$.data.product.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 10, "unitPrice": 35 }
+  ]
+}
+
+### W7-13b Post it -> 201 POSTED, totalCost 506.36, grossProfit 203.64; JE-2026-000023: 7 lines, 1815.76 each side, the 500 paid on the custody 110601 (NOT 1101)
+POST {{baseUrl}}/sales-invoices/{{w7vanInvoice.response.body.$.data.id}}/post
+Authorization: Bearer {{w7token}}
+
+### W7-14a Collection (تحصيل): RV 300 from صيدلية الشفاء into the custody 110601 -> 201, RV-2026-000002 DRAFT (@w7rv)
+# @name w7rv
+POST {{baseUrl}}/receipt-vouchers
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "voucherDate": "2026-12-07",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "cashAccountId": "{{w7vehicle.response.body.$.data.custodyAccountId}}",
+  "partyType": "CUSTOMER",
+  "customerId": "{{w3customer.response.body.$.data.id}}",
+  "amount": 300
+}
+
+### W7-14b Post it -> 201 POSTED, JE-2026-000024: 110601 Dr 300 / 1103 Cr 300; الشفاء "559.52"
+POST {{baseUrl}}/receipt-vouchers/{{w7rv.response.body.$.data.id}}/post
+Authorization: Bearer {{w7token}}
+
+### W7-15 The delivery: سعيد took SI-2026-000003 to صيدلية الشفاء -> 200, one delivery, delivered true
+PUT {{baseUrl}}/vehicle-days/{{w7day.response.body.$.data.id}}/deliveries
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "deliveries": [
+    { "salesInvoiceId": "{{w4invoice.response.body.$.data.id}}", "delivered": true }
+  ]
+}
+
+### W7-16a Fuel again: 30 L for 390 from the custody, odometer 50240 -> 201, VX-2026-000003 DRAFT (@w7fuel2)
+# @name w7fuel2
+POST {{baseUrl}}/vehicle-expenses
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "vehicleId": "{{w7vehicle.response.body.$.data.id}}",
+  "expenseDate": "2026-12-07",
+  "type": "FUEL",
+  "amount": 390,
+  "liters": 30,
+  "odometer": 50240,
+  "cashAccountId": "{{w7vehicle.response.body.$.data.custodyAccountId}}"
+}
+
+### W7-16b Post it -> 201 POSTED, JE-2026-000025: 5202 Dr 390 / 110601 Cr 390; the van's odometer 50240
+POST {{baseUrl}}/vehicle-expenses/{{w7fuel2.response.body.$.data.id}}/post
+Authorization: Bearer {{w7token}}
+
+### W7-17a Count the van (جرد العربية) -> 201, SC-2026-000002 DRAFT, lines: فرشة 12, معجون نعناع 10 (@w7count)
+# @name w7count
+POST {{baseUrl}}/stock-counts
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "countDate": "2026-12-07",
+  "warehouseId": "{{w7vehicle.response.body.$.data.warehouseId}}"
+}
+
+### W7-17b Type the count: فرشة 11 (one is missing), معجون 10 -> 200
+# (the lines come by product code, which is random: they are found by the product's name)
+PATCH {{baseUrl}}/stock-counts/{{w7count.response.body.$.data.id}}/lines
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "lines": [
+    { "lineId": "{{w7count.response.body.$.data.lines[?(@.product.name=='فرشة')].id}}", "countedQuantity": 11 },
+    { "lineId": "{{w7count.response.body.$.data.lines[?(@.product.name=='معجون نعناع')].id}}", "countedQuantity": 10 }
+  ]
+}
+
+### W7-17c Post the count -> 201 POSTED, ADJUSTMENT -1 فرشة; JE-2026-000026: 5102 Dr 10.68 / 1104 (the van) Cr 10.68
+POST {{baseUrl}}/stock-counts/{{w7count.response.body.$.data.id}}/post
+Authorization: Bearer {{w7token}}
+
+### W7-18a Unloading (تفريغ): transfer the van -> Maadi, 11 فرشة + 10 معجون -> 201, ST-2026-000003 DRAFT (@w7unload)
+# @name w7unload
+POST {{baseUrl}}/stock-transfers
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "transferDate": "2026-12-07",
+  "fromWarehouseId": "{{w7vehicle.response.body.$.data.warehouseId}}",
+  "toWarehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "lines": [
+    { "productId": "{{w2brush.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 11 },
+    { "productId": "{{w7paste.response.body.$.data.product.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 10 }
+  ]
+}
+
+### W7-18b Post it -> 201 POSTED, JE-2026-000027 367.50; the van is empty (its inventory 0.00); Maadi: فرشة 48, معجون 30
+POST {{baseUrl}}/stock-transfers/{{w7unload.response.body.$.data.id}}/post
+Authorization: Bearer {{w7token}}
+
+### W7-19 The day so far (الملخص) -> 200, DRAFT; loads ST-2026-000002 (فرشة 36, معجون 20); unloads ST-2026-000003 (فرشة 11, معجون 10); sales 1 · 809.40 · paid 500.00 · remaining 309.40; counts SC-2026-000002 فرشة -1; deliveries SI-2026-000003 779.76 delivered; custody opening 0.00, PV 500.00 + SI 500.00 + RV 300.00 in, VX 390.00 out, in 1300.00 / out 390.00 / expected 910.00; vanStock []; km null
+GET {{baseUrl}}/vehicle-days/{{w7day.response.body.$.data.id}}
+Authorization: Bearer {{w7token}}
+
+### W7-20a The end of the day: odometer 50240, handed in 900, goods shortage 10.68 on the driver -> 200, still DRAFT
+PATCH {{baseUrl}}/vehicle-days/{{w7day.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "odometerEnd": 50240,
+  "handedAmount": 900,
+  "goodsShortageAmount": 10.68
+}
+
+### W7-20b Close the day (قفل اليومية) -> 201 POSTED, expectedAmount "910", cashShortage "10", summary.km 240, summary.driverCharge "20.68"; JE-2026-000028: 1101 Dr 900, 110601 Cr 910, 1107 (سعيد) Dr 10 "عجز نقدية" + Dr 10.68 "عجز بضاعة", 5102 Cr 10.68 = 920.68; the custody 0.00, سعيد 20.68
+POST {{baseUrl}}/vehicle-days/{{w7day.response.body.$.data.id}}/post
+Authorization: Bearer {{w7token}}
+
+### W7-20b (check) The settlement entry -> 200, sourceType VD, 5 lines, 920.68 = 920.68, "يومية عربية VD-2026-000001 - ن ص ر 1234 - سعيد محمود"
+GET {{baseUrl}}/journal-entries?sourceCode=VD-2026-000001
+Authorization: Bearer {{w7token}}
+
+### W7-21a Close it again -> 409 INVALID_STATUS
+POST {{baseUrl}}/vehicle-days/{{w7day.response.body.$.data.id}}/post
+Authorization: Bearer {{w7token}}
+
+### W7-21b Another day for the van on 2026-12-07 -> 400 BAD_REQUEST, field dayDate ("The vehicle already has a day on 2026-12-07 (VD-2026-000001)")
+POST {{baseUrl}}/vehicle-days
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "vehicleId": "{{w7vehicle.response.body.$.data.id}}",
+  "dayDate": "2026-12-07"
+}
+
+### W7-21 (check) The books -> 200, ok true; LEDGER_BALANCED difference "0.00"; INVENTORY_VALUE total difference "0.01"
+GET {{baseUrl}}/accounts/integrity
+Authorization: Bearer {{w7token}}
+
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after the four big tests; same data)
 ### =====================================================================
-# NOTE (Week 7 Task 2): the Week 7 steps above now run before these samples.
-# In the comments of every MORE EXAMPLES section below, add 3 to the entry
-# numbers (JE-...), 1 to the payment-voucher numbers from PV-2026-000003 on,
-# 450 to the trial balance (15,500.40), and take 1,150 off the cash 1101.
+# NOTE (Week 7 Tasks 2, 3): the Week 7 steps above now run before these
+# samples. In the comments of every MORE EXAMPLES section below, add to the
+# numbers of NEW documents: entries JE + 10, transfers ST + 2, and 1 each for
+# PV, RV, SI and SC. The balances: trial balance 16,309.80 (15,050.40 before),
+# cash 1101 - 250.00, Maadi فرشة 48 (73) and معجون نعناع 30 (40), the customers
+# 868.92 (859.52; الشفاء alone 559.52), the stock 2,449.10 (2,966.14).
 # (They are rewritten in Week 7 Task 5.)
 
 ### Currencies (default first)

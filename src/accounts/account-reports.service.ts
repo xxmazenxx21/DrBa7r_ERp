@@ -248,7 +248,7 @@ export class AccountReportsService {
 
   /**
    * 3 DOCUMENTS_HAVE_ENTRIES: every active PI / PR / SI / SR / ST / SC / RV
-   * / PV / VX that is POSTED has its original entry (POSTED), every CANCELLED
+   * / PV / VX / VD that is POSTED has its original entry (POSTED), every CANCELLED
    * one its original (CANCELLED) + the reversal. A document with no entry is
    * fine when the entry it would get has no amount at all (every amount 0,
    * a count with no difference, a transfer of 0 value): recordDocument()
@@ -262,7 +262,7 @@ export class AccountReportsService {
       status: { in: [DocumentStatus.POSTED, DocumentStatus.CANCELLED] },
     };
     const select = { id: true, code: true, status: true };
-    const [pi, pr, si, sr, st, sc, vouchers, vx] = await Promise.all([
+    const [pi, pr, si, sr, st, sc, vouchers, vx, vd] = await Promise.all([
       this.prisma.purchaseInvoice.findMany({ where, select }),
       this.prisma.purchaseReturn.findMany({ where, select }),
       this.prisma.salesInvoice.findMany({ where, select }),
@@ -274,6 +274,7 @@ export class AccountReportsService {
         select: { ...select, voucherType: true },
       }),
       this.prisma.vehicleExpense.findMany({ where, select }),
+      this.prisma.vehicleDay.findMany({ where, select }),
     ]);
     type Doc = { id: string; code: string; status: DocumentStatus };
     const docs: [EntryDocumentType, Doc][] = [
@@ -288,12 +289,13 @@ export class AccountReportsService {
         d,
       ]),
       ...vx.map((d): [EntryDocumentType, Doc] => ['VX', d]),
+      ...vd.map((d): [EntryDocumentType, Doc] => ['VD', d]),
     ];
     const entries = await this.prisma.journalEntry.findMany({
       where: {
         sourceKey: { not: null },
         sourceType: {
-          in: ['PI', 'PR', 'SI', 'SR', 'ST', 'SC', 'RV', 'PV', 'VX'],
+          in: ['PI', 'PR', 'SI', 'SR', 'ST', 'SC', 'RV', 'PV', 'VX', 'VD'],
         },
       },
       select: { sourceKey: true, status: true, deletedAt: true },

@@ -64,6 +64,7 @@ const ORDER = [
   'vehicles', // Week 7 Task 1
   'vehicle-documents', // Week 7 Task 1
   'vehicle-expenses', // Week 7 Task 2
+  'vehicle-days', // Week 7 Task 3
 ];
 
 function controllerFiles(dir) {

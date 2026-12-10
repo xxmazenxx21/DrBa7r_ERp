@@ -19,7 +19,7 @@ Last column = which DEFAULT role passes (a role edited later on the roles screen
 may differ): A = role-admin (مدير), C = role-accountant (محاسب),
 S = role-sales (بياع), K = role-storekeeper (أمين مخزن), V = role-viewer (عرض فقط).
 
-Endpoints: 201 (@Permissions 176, @PermissionsAny 7, @AnyUser 15, @Public 3)
+Endpoints: 209 (@Permissions 184, @PermissionsAny 7, @AnyUser 15, @Public 3)
 
 AppController   (src/app.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
@@ -335,3 +335,14 @@ VehicleExpensesController   (src/vehicle-expenses/vehicle-expenses.controller.ts
   DELETE  /vehicle-expenses/:id                        vehicle-expenses.create                                                    A C . . .
   POST    /vehicle-expenses/:id/post                   vehicle-expenses.post                                                      A C . . .
   POST    /vehicle-expenses/:id/cancel                 vehicle-expenses.cancel                                                    A C . . .
+
+VehicleDaysController   (src/vehicle-days/vehicle-days.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /vehicle-days                                vehicle-days.create                                                        A C . . .
+  GET     /vehicle-days                                vehicle-days.view                                                          A C . K .
+  GET     /vehicle-days/:id                            vehicle-days.view                                                          A C . K .
+  PATCH   /vehicle-days/:id                            vehicle-days.create                                                        A C . . .
+  DELETE  /vehicle-days/:id                            vehicle-days.create                                                        A C . . .
+  PUT     /vehicle-days/:id/deliveries                 vehicle-days.create                                                        A C . . .
+  POST    /vehicle-days/:id/post                       vehicle-days.post                                                          A C . . .
+  POST    /vehicle-days/:id/cancel                     vehicle-days.cancel                                                        A C . . .

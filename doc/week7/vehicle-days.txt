@@ -1,0 +1,259 @@
+VEHICLE DAYS (يوميات العربيات, VD) - Week 7 Task 3
+=================================================
+
+Access (Week 5 permissions, see doc/week5/permissions.txt):
+  GET /vehicle-days, GET /vehicle-days/:id                     : vehicle-days.view
+  POST /vehicle-days, PATCH / DELETE /vehicle-days/:id,
+  PUT /vehicle-days/:id/deliveries                             : vehicle-days.create
+  POST /vehicle-days/:id/post                                  : vehicle-days.post
+  POST /vehicle-days/:id/cancel                                : vehicle-days.cancel
+  - the four keys: مدير and محاسب (and the system administrator);
+    أمين مخزن has vehicle-days.view only.
+  - branch scope (like a document, Week 5), by the day's branchId = its
+    vehicle's branch: a user without branches.all sees only his branch's days
+    (?branchId of another branch -> an empty list); another branch's day ->
+    404 on every route; opening a day for a vehicle of another branch -> 403
+    FORBIDDEN field vehicleId "You can only work on your own branch".
+
+All answers are { message, data }; errors { statusCode, message, error, code, field }.
+Unknown body / query fields -> 400 "property X should not exist".
+
+What is it?
+-----------
+ONE document per vehicle per day, numbers VD-2026-000001 (by dayDate's year):
+  - DRAFT     = مفتوحة. Opened in the morning with the odometer. All day long
+    the server COLLECTS by itself what happened to the vehicle on that date:
+    loading, sales, collection, expenses, count, unloading (the "summary").
+    Nothing to type for that: each one is its own document.
+  - POSTED    = مقفولة. In the evening the accountant types what the driver
+    handed in and closes the day: the settlement entry brings the custody
+    (العهدة) back to 0.00 and puts any shortage on the driver.
+  - CANCELLED = ملغية. The settlement entry is reversed.
+
+Fields (Arabic label = what the screen shows)
+---------------------------------------------
+  id                   string
+  code                 string                      رقم اليومية: VD-2026-000001 (server)
+  dayDate              "2026-12-07T00:00:00.000Z"  تاريخ اليومية (send "2026-12-07"; never changes)
+  status               DRAFT | POSTED | CANCELLED  الحالة: مفتوحة / مقفولة / ملغية
+  vehicleId            string                      العربية (never changes)
+  branchId             string                      الفرع (server: the vehicle's)
+  driverId             string                      السواق (not sent = the vehicle's driver)
+  odometerStart        50000 | null                عداد أول اليوم (كم)
+  odometerEnd          50240 | null                عداد آخر اليوم (كم), >= odometerStart
+  handedAmount         "900" | null                اللي السواق سلّمه (>= 0; required to close)
+  cashAccountId        string | null               الخزنة اللي استلمت (null = the branch's cash box)
+  goodsShortageAmount  "10.68"                     عجز بضاعة على السواق (>= 0, default 0)
+  expectedAmount       "910" | null                المتوقع: the custody balance (server, at closing)
+  cashShortage         "10" | null                 العجز: expected - handed; minus = زيادة (server, at closing)
+  notes                string | null               ملاحظات (max 500)
+  journalEntryId       string | null               قيد التسوية (set at closing; stays after cancel;
+                                                   null on a closed day whose amounts are all 0)
+  postedDate / postedBy, cancelledDate / cancelledBy, createdDate / createdBy,
+  modifiedDate / modifiedBy, deletedAt (null)
+  + objects: vehicle { id, code, plateNumber, name }, driver { id, code,
+    fullName }, branch { id, code, name }, cashAccount { id, code, name } | null,
+    journalEntry { id, code } | null.
+  GET /:id and every create / update / close / cancel answer also have:
+    deliveries [ { id, salesInvoiceId, delivered, notes, salesInvoice { id,
+      code, invoiceDate, status, netTotal, customer { id, code, name } } } ],
+    summary (below), createdByUser / modifiedByUser / postedByUser /
+    cancelledByUser { id, username } | null.
+
+---------------------------------------------------------
+VEHICLE DAYS APIs
+---------------------------------------------------------
+
+1) POST /vehicle-days                           -> 201 an open day (DRAFT)
+   Body: vehicleId*, dayDate*, driverId, odometerStart, notes.
+   { "vehicleId": "<the van>", "dayDate": "2026-12-07", "odometerStart": 50000 }
+   message "Vehicle day opened successfully".
+   Errors (in this order):
+     400 DOES_NOT_EXIST vehicleId     "vehicleId does not exist" (missing / deleted)
+     403 FORBIDDEN vehicleId          another branch's vehicle
+     400 BAD_REQUEST vehicleId        "The vehicle is MAINTENANCE: only an ACTIVE vehicle can open a day"
+     400 BAD_REQUEST driverId         "The vehicle has no driver: send driverId"
+     400 DOES_NOT_EXIST driverId      the employee is missing / deleted
+     400 BAD_REQUEST driverId         "The driver must work in the vehicle's branch"
+     400 BAD_REQUEST dayDate          "The vehicle already has a day on 2026-12-07 (VD-2026-000001)"
+                                      (a CANCELLED day doesn't count: open a new one on the same date)
+     400 BAD_REQUEST vehicleId        "VD-2026-000001 is still open" (close or delete it first)
+     400 BAD_REQUEST dayDate          "dayDate must be after the vehicle's last closed day (VD-2026-000001, 2026-12-07)"
+   Not sent / wrong type -> 400 VALIDATION_FAILED on the field.
+
+2) GET /vehicle-days                            -> 200 paginated list
+   Query (all optional): page, pageSize (1-100, default 20), vehicleId,
+   driverId, status, branchId, dateFrom, dateTo (dayDate, inclusive).
+   Order: dayDate newest first, then created newest first.
+   data = { "items": [ <day, no deliveries / summary / user objects> ], "meta": { page, pageSize, total, totalPages } }
+
+3) GET /vehicle-days/:id                        -> 200 the day + deliveries + summary
+   Missing / deleted / of another branch -> 404 NOT_FOUND "Vehicle day with id <id> not found"
+
+4) PATCH /vehicle-days/:id                      -> 200 the day (DRAFT only)
+   Any of: driverId, odometerStart, odometerEnd, handedAmount, cashAccountId,
+   goodsShortageAmount, notes. null clears odometerStart, odometerEnd,
+   handedAmount, cashAccountId, notes; null on driverId / goodsShortageAmount
+   -> 400. vehicleId / dayDate -> 400 "property dayDate should not exist"
+   (delete the day and open another one).
+   Errors:
+     400 BAD_REQUEST odometerEnd      "odometerEnd must be greater than or equal to odometerStart"
+     400 BAD_REQUEST cashAccountId    "cashAccountId must be a cash account (a leaf account with isCash)"
+     400 BAD_REQUEST cashAccountId    "cashAccountId can't be the custody of the same vehicle"
+     400 DOES_NOT_EXIST / BAD_REQUEST driverId   (like 1)
+     409 INVALID_STATUS status        "This vehicle day is POSTED: only a DRAFT vehicle day can be edited"
+
+5) DELETE /vehicle-days/:id                     -> 200 { "message": "Vehicle day deleted successfully", "data": null }
+   DRAFT only (soft delete, its deliveries go with it; the number is not reused).
+
+6) PUT /vehicle-days/:id/deliveries             -> 200 the day (DRAFT only)
+   REPLACES the whole list ([] clears it): the invoices the driver took to
+   their customers (made in the office, posted). The invoice itself is never
+   changed.
+   { "deliveries": [ { "salesInvoiceId": "<SI-2026-000003>", "delivered": true, "notes": null } ] }
+   delivered: default true; false = رجعت من غير تسليم (the same invoice can go
+   out again another day).
+   Errors, field deliveries.N.salesInvoiceId:
+     400 DOES_NOT_EXIST   "deliveries.0.salesInvoiceId does not exist"
+     400 BAD_REQUEST      "SI-2026-000003 is sent twice"
+     400 BAD_REQUEST      "SI-2026-000003 is DRAFT: only a POSTED sales invoice can be delivered"
+     400 BAD_REQUEST      "SI-2026-000003 must belong to the day's branch"
+     400 BAD_REQUEST      "SI-2026-000003 is already delivered in VD-2026-000001" (a day that is not cancelled)
+
+7) POST /vehicle-days/:id/post                  -> 201 the day, status POSTED (قفل اليومية)
+   No body. Type handedAmount first (PATCH). ONE transaction: DRAFT -> POSTED,
+   the vehicle locked, then
+     expectedAmount = the custody's balance up to dayDate (the counted lines
+                      with entryDate <= dayDate)
+     cashShortage   = expectedAmount - handedAmount
+     the settlement entry (below), and the vehicle's currentOdometer = the
+     highest of its value and odometerEnd.
+   Negative custody (the driver spent more than he collected): handedAmount
+   must be 0, cashShortage = 0, and the cash box pays him back.
+   Errors:
+     409 INVALID_STATUS status        "... only a DRAFT vehicle day can be posted" (closed twice)
+     400 BAD_REQUEST handedAmount     "handedAmount is required to close the day"
+     400 BAD_REQUEST handedAmount     "The custody balance is -50.00: handedAmount must be 0 (the driver is paid back)"
+     400 BAD_REQUEST dayDate          "The vehicle has a later closed day (VD-..., 2026-12-08)"
+     400 on driverId / cashAccountId  deleted since they were saved (like 4)
+   After a 400 the day is still open.
+
+8) POST /vehicle-days/:id/cancel                -> 201 the day, status CANCELLED
+   No body. Only the vehicle's LAST closed day; reverses the entry (same
+   date). The odometer never goes back (decision 17).
+   Errors: 409 INVALID_STATUS "... only a POSTED vehicle day can be cancelled";
+   400 BAD_REQUEST field id "Only the vehicle's last closed day can be
+   cancelled: cancel VD-2026-000002 first".
+
+The summary (GET /vehicle-days/:id -> data.summary)
+---------------------------------------------------
+Read live every time, all on dayDate, POSTED documents only. Quantities are in
+the primary unit, money in the base currency with 2 decimals. NO cost number
+is in it (a storekeeper may open the day).
+  loads / unloads  التحميل / التفريغ   transfers into / out of the van's warehouse:
+                                     [ { id, code, lines: [ { product { id, code, name }, quantity } ] } ]
+  sales            مبيعات العربية      { count, netTotal, paid, remaining,
+                                       invoices: [ { id, code, customer, netTotal, paid } ] }
+  returns          المرتجعات          { count, netTotal, refund,
+                                       returns: [ { id, code, customer, netTotal, refund } ] }
+  counts           الجرد              [ { id, code, lines: only the ones with a difference
+                                       [ { product, difference } ] } ]
+  deliveries       التوصيلات          [ { salesInvoiceId, code, customer, netTotal, delivered } ]
+  custody          العهدة             { opening (before the day), lines: [ { sourceType, sourceCode,
+                                       description, in, out } ] (the order of the entries), in, out,
+                                       expected }. The day's own settlement is NOT in the lines.
+                                     A closed day: expected = the stored expectedAmount.
+  vanStock         على العربية دلوقتي  [ { product, quantity } ] what is on it NOW (not on that date)
+  km               الكيلومترات        odometerEnd - odometerStart; null when one is missing
+  driverCharge     المطلوب من السواق   max(cashShortage, 0) + goodsShortageAmount
+
+Example (W7-19: the day of the story before closing):
+   "summary": {
+     "loads":   [ { "id": "...", "code": "ST-2026-000002", "lines": [
+                    { "product": { "id": "...", "code": "PRD-995363", "name": "معجون نعناع" }, "quantity": "20" },
+                    { "product": { "id": "...", "code": "PRD-817303", "name": "فرشة" }, "quantity": "36" } ] } ],
+     "unloads": [ { "id": "...", "code": "ST-2026-000003", "lines": [ معجون نعناع "10", فرشة "11" ] } ],
+     "sales":   { "count": 1, "netTotal": "809.40", "paid": "500.00", "remaining": "309.40",
+                  "invoices": [ { "id": "...", "code": "SI-2026-000005",
+                    "customer": { "id": "...", "code": "CUS-201569", "name": "سوبر ماركت النور" },
+                    "netTotal": "809.40", "paid": "500.00" } ] },
+     "returns": { "count": 0, "netTotal": "0.00", "refund": "0.00", "returns": [] },
+     "counts":  [ { "id": "...", "code": "SC-2026-000002", "lines": [
+                    { "product": { "id": "...", "code": "PRD-817303", "name": "فرشة" }, "difference": "-1" } ] } ],
+     "deliveries": [ { "salesInvoiceId": "...", "code": "SI-2026-000003",
+                    "customer": { "id": "...", "code": "CUS-414541", "name": "صيدلية الشفاء" },
+                    "netTotal": "779.76", "delivered": true } ],
+     "custody": { "opening": "0.00",
+       "lines": [
+         { "sourceType": "PV", "sourceCode": "PV-2026-000003", "description": "سند صرف PV-2026-000003 - عهدة سعيد", "in": "500.00", "out": "0.00" },
+         { "sourceType": "SI", "sourceCode": "SI-2026-000005", "description": "مقبوض مع الفاتورة SI-2026-000005", "in": "500.00", "out": "0.00" },
+         { "sourceType": "RV", "sourceCode": "RV-2026-000002", "description": "سند قبض RV-2026-000002 - صيدلية الشفاء", "in": "300.00", "out": "0.00" },
+         { "sourceType": "VX", "sourceCode": "VX-2026-000003", "description": "مصروف عربية VX-2026-000003 - ن ص ر 1234 - بنزين", "in": "0.00", "out": "390.00" } ],
+       "in": "1300.00", "out": "390.00", "expected": "910.00" },
+     "vanStock": [], "km": null, "driverCharge": "0.00"
+   }
+
+The settlement entry (قيد التسوية, written by POST /:id/post)
+-------------------------------------------------------------
+  #  account                                        side    amount               when
+  1  the cash box (cashAccountId / the branch's)     debit   handedAmount         handed > 0
+  2  the vehicle's custody                           credit  expectedAmount       expected > 0
+  3  1107 سلف وعهد الموظفين (the driver) "عجز نقدية"   debit   cashShortage         shortage
+  4  5206 فروق العهد "زيادة عهدة"                     credit  -cashShortage        excess
+  5  the vehicle's custody                           debit   -expectedAmount      negative custody
+  6  the cash box "رد عهدة للسواق"                    credit  -expectedAmount      negative custody
+  7  1107 (the driver) "عجز بضاعة"                   debit   goodsShortageAmount  > 0
+  8  5102 فروق وتسويات المخزون "عجز بضاعة على السواق"  credit  goodsShortageAmount  > 0
+  entryDate = dayDate, branch = the day's, sourceType VD, description
+  "يومية عربية VD-2026-000001 - ن ص ر 1234 - سعيد محمود". Every amount 0 -> no
+  entry (journalEntry null).
+  Why 7 and 8? The stock count already put the missing goods on 5102 (a loss
+  of the company). If the accountant decides the driver pays, he types
+  goodsShortageAmount and these two lines move the loss to the driver.
+  The driver pays his debt with a receipt voucher, partyType EMPLOYEE.
+
+W7-20b: JE-2026-000028
+  1101 الخزنة الرئيسية                  debit  900.00
+  110601 عهدة عربية ن ص ر 1234           credit 910.00
+  1107 سلف وعهد الموظفين (سعيد)          debit   10.00   "عجز نقدية"
+  1107 سلف وعهد الموظفين (سعيد)          debit   10.68   "عجز بضاعة"
+  5102 فروق وتسويات المخزون              credit  10.68   "عجز بضاعة على السواق"
+  total 920.68 = 920.68
+
+Good to know
+------------
+  - A document dated on a day that is already closed (an expense entered late,
+    a voucher ...) is NOT refused: it stays on the custody and is settled by
+    the next day ("opening"). Or cancel the day, and open it again on the same date.
+  - While a day is open its vehicle can't change its branch (vehicles.txt 5),
+    and a vehicle with a day (not deleted) can't be deleted.
+
+Audit log (Week 5): ONE line per write, CREATE / UPDATE ({ from, to } of the
+changed fields; PUT deliveries: { "deliveries": { "from": 0, "to": 1 } }) /
+DELETE / POST / CANCEL, entityType "VehicleDay", entityCode = its code.
+
+The story's numbers (requests.http "WEEK 7 - THE BIG TEST" W7-10 ... W7-21)
+---------------------------------------------------------------------------
+  ST-2026-000002  load 36 فرشة + 20 معجون   -> JE-2026-000022  884.54
+  SI-2026-000005  van sale 809.40, paid 500 -> JE-2026-000023  the 500 on 110601
+  RV-2026-000002  300 from الشفاء           -> JE-2026-000024
+  VX-2026-000003  fuel 390 from the custody -> JE-2026-000025
+  SC-2026-000002  one فرشة missing          -> JE-2026-000026   10.68
+  ST-2026-000003  unload 11 + 10            -> JE-2026-000027  367.50
+  VD-2026-000001  expected 910, handed 900  -> JE-2026-000028  920.68
+  After them: custody 0.00, سعيد 20.68, cash 1101 9,050.88, trial balance
+  16,309.80 = 16,309.80, Maadi فرشة 48 / معجون 30, odometer 50,240, integrity ok.
+
+Suggested Arabic messages
+-------------------------
+  BAD_REQUEST + dayDate               العربية ليها يومية في التاريخ ده، أو التاريخ قبل آخر يومية مقفولة
+  BAD_REQUEST + vehicleId             العربية مش شغالة، أو عندها يومية لسه مفتوحة
+  BAD_REQUEST + driverId              اختر سواق من نفس فرع العربية
+  BAD_REQUEST + odometerEnd           عداد آخر اليوم لازم يكون أكبر من أو يساوي عداد أول اليوم
+  BAD_REQUEST + handedAmount          اكتب المبلغ اللي السواق سلّمه (لو العهدة بالسالب لازم يكون صفر)
+  BAD_REQUEST + cashAccountId         اختر خزنة أو بنك (مش عهدة نفس العربية)
+  ... + deliveries.N.salesInvoiceId   الفاتورة لازم تكون مترحّلة ومن نفس الفرع ومتسلمتش قبل كده
+  BAD_REQUEST + id                    ألغي آخر يومية مقفولة للعربية الأول
+  INVALID_STATUS                      لا يمكن تنفيذ العملية على يومية بهذه الحالة
+  FORBIDDEN + vehicleId               العربية دي مش في فرعك
+  NOT_FOUND                           اليومية غير موجودة

@@ -36,7 +36,10 @@ import {
   stockAdjustmentValue,
 } from './stock-entries';
 import { buildVoucherEntry } from './voucher-entries';
-import { buildVehicleExpenseEntry } from './fleet-entries';
+import {
+  buildVehicleDayEntry,
+  buildVehicleExpenseEntry,
+} from './fleet-entries';
 import type { StockResult } from '../stock/stock.service';
 
 type Tx = Prisma.TransactionClient;
@@ -116,6 +119,7 @@ const KEYED_SOURCES: ReadonlySet<JournalSource> = new Set<JournalSource>([
   JournalSource.RV,
   JournalSource.PV,
   JournalSource.VX,
+  JournalSource.VD,
   JournalSource.OPENING_STOCK,
   JournalSource.STOCK_ADJUSTMENT,
 ]);
@@ -129,10 +133,10 @@ type TradeDocumentType = 'PI' | 'PR' | 'SI' | 'SR';
  * The documents that recordDocument() / reverseDocument() handle: the trade
  * documents (Task 4) + stock transfer ST and stock count SC (Task 5) +
  * receipt voucher RV and payment voucher PV (Task 7) + vehicle expense VX
- * (Week 7 Task 2).
+ * (Week 7 Task 2) + vehicle day VD (Week 7 Task 3).
  */
 export type EntryDocumentType =
-  TradeDocumentType | 'ST' | 'SC' | 'RV' | 'PV' | 'VX';
+  TradeDocumentType | 'ST' | 'SC' | 'RV' | 'PV' | 'VX' | 'VD';
 
 /** The voucherType that each voucher document type must have. */
 const VOUCHER_TYPE = { RV: VoucherType.RECEIPT, PV: VoucherType.PAYMENT };
@@ -239,7 +243,7 @@ const fail = (message: string, code: ErrorCode, field: string) =>
  *   built by document-entries.ts from what is stored in the db (Task 4);
  *   also 'ST' | 'SC' (stock transfer / count, stock-entries.ts, Task 5),
  *   'RV' | 'PV' (receipt / payment voucher, voucher-entries.ts, Task 7) and
- *   'VX' (vehicle expense, fleet-entries.ts, Week 7 Task 2).
+ *   'VX' / 'VD' (vehicle expense / day, fleet-entries.ts, Week 7 Tasks 2, 3).
  * - recordStockAdjustment(tx, result, 'OPENING' | 'ADJUSTMENT', userId): the
  *   entry of POST / PATCH / DELETE product-inventory (Task 5).
  * - recordPartyOpening / replacePartyOpening: the opening balance of a
@@ -772,7 +776,9 @@ export class JournalService {
           ? await this.voucherEntryInput(tx, type, id, userId)
           : type === 'VX'
             ? await this.vehicleExpenseEntryInput(tx, id, userId)
-            : await this.tradeEntryInput(tx, type, id, userId);
+            : type === 'VD'
+              ? await this.vehicleDayEntryInput(tx, id, userId)
+              : await this.tradeEntryInput(tx, type, id, userId);
   }
 
   /** Writes the entry, unless every amount is 0 (then nothing, null). */
@@ -1019,13 +1025,47 @@ export class JournalService {
   }
 
   /**
+   * VD (Week 7 Task 3): the vehicle day (its stored amounts), its vehicle's
+   * plate and custody, its driver's name, and the cash box that received:
+   * cashAccountId, or the branch's when the day has none.
+   */
+  private async vehicleDayEntryInput(
+    tx: Tx,
+    id: string,
+    userId: string,
+  ): Promise<RecordEntryInput> {
+    const doc = await tx.vehicleDay.findUniqueOrThrow({
+      where: { id },
+      include: {
+        vehicle: { select: { plateNumber: true, custodyAccountId: true } },
+        driver: { select: { fullName: true } },
+      },
+    });
+    this.assertHasEffect('VD', doc);
+    return buildVehicleDayEntry({
+      ...doc,
+      date: doc.dayDate,
+      plateNumber: doc.vehicle.plateNumber,
+      custodyAccountId: doc.vehicle.custodyAccountId,
+      cashAccountId:
+        doc.cashAccountId ?? (await this.branchCashAccountId(tx, doc.branchId)),
+      driverName: doc.driver.fullName,
+      // set by the close, always there on a POSTED / CANCELLED day
+      expectedAmount: doc.expectedAmount ?? ZERO,
+      handedAmount: doc.handedAmount ?? ZERO,
+      cashShortage: doc.cashShortage ?? ZERO,
+      userId,
+    });
+  }
+
+  /**
    * Cancels the automatic entry of a document: the LAST step of its cancel(),
    * in the same transaction, AFTER its cancel movements (the backfill of
    * Task 6 calls it too, for CANCELLED documents). The entry becomes
    * CANCELLED and a reversing entry with the same date is POSTED.
    * PI PR SI SR ST: the reversal's INVENTORY lines = the document's CANCEL
    * movements, the difference -> one 5102 line (cancelReversalLines, rule 7).
-   * RV PV VX (no stock): the pure mirror (reverseBySource). SC has no cancel.
+   * RV PV VX VD (no stock): the pure mirror (reverseBySource). SC has no cancel.
    * A document with no entry (posted before Task 4 and not backfilled yet)
    * -> nothing, null. Already reversed -> that reversal (idempotent).
    */
@@ -1035,7 +1075,13 @@ export class JournalService {
     id: string,
     userId: string,
   ): Promise<JournalEntry | null> {
-    if (type === 'RV' || type === 'PV' || type === 'SC' || type === 'VX') {
+    if (
+      type === 'RV' ||
+      type === 'PV' ||
+      type === 'SC' ||
+      type === 'VX' ||
+      type === 'VD'
+    ) {
       return this.reverseBySource(tx, type, id, userId);
     }
     const key = sourceKeyOf(type, id)!;

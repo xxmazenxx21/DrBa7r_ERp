@@ -51,7 +51,7 @@ export class Api {
   constructor(private readonly server: App) {}
 
   private async send(
-    method: 'get' | 'post' | 'patch' | 'delete',
+    method: 'get' | 'post' | 'patch' | 'put' | 'delete',
     path: string,
     token?: string,
     body?: object,
@@ -70,6 +70,9 @@ export class Api {
   }
   patch(path: string, body: object, token?: string) {
     return this.send('patch', path, token, body);
+  }
+  put(path: string, body: object, token?: string) {
+    return this.send('put', path, token, body);
   }
   delete(path: string, token?: string) {
     return this.send('delete', path, token);

@@ -22,8 +22,7 @@ One section per task. Each entry says:
 Every Week 7 task updates this file in the same commit. The Week 4, 5 and 6
 files stay as they are.
 
-Last update: Week 7 Task 2 (journal: employee / vehicle lines, the van's cash,
-vehicle expenses).
+Last update: Week 7 Task 3 (vehicle days: deliveries, summary, settlement).
 
 
 =====================================================================
@@ -391,3 +390,70 @@ untouched. No migration.)
      Change        : the new module, the journal's new rules, Task 2's log.
      Why           : the project rule.
      Frontend      : no.
+
+
+=====================================================================
+Task 3 - vehicle days: deliveries, summary, settlement
+=====================================================================
+(NO old expected number changed: W2 ... W7-9 of npm run test:e2e are green
+untouched. No migration.)
+
+3.1 File / module : src/journal/journal.service.ts, src/journal/fleet-entries.ts
+    Week          : Week 4 (Task 3)
+    Change        : recordDocument / reverseDocument / buildDocumentEntry also
+                    take 'VD' (the settlement entry of a vehicle day); VD is a
+                    keyed source ("VD:<id>"); its cancel is the pure mirror
+                    (no stock). Nothing changes for the other documents.
+    Why           : Week 7 rule 2.
+    Frontend      : yes, see PART 0 entry 0.14.
+
+3.2 File / module : src/journal/balances.ts
+    Week          : Week 4 (Task 8), Week 7 Task 1
+    Change        : leafBalance() takes an optional entry-date filter (the old
+                    calls pass none: same result); ADD custodyBalance() = the
+                    same leafBalance() of a vehicle's custody.
+    Why           : expectedAmount = the custody at the end of dayDate.
+    Frontend      : no.
+
+3.3 File / module : src/accounts/account-reports.service.ts (integrity),
+                    src/journal/journal-backfill.service.ts
+    Week          : Week 4 (Tasks 6, 8)
+    Change        : DOCUMENTS_HAVE_ENTRIES and the backfill know VD.
+    Why           : every document with an entry is checked / can be repaired.
+    Frontend      : yes, see PART 0 entry 0.14.
+
+3.4 File / module : src/app.module.ts, scripts/list-permissions.js,
+                    doc/week5/permissions.txt
+    Week          : Weeks 1 / 5
+    Change        : VehicleDaysModule registered; the list regenerated:
+                    201 -> 209 endpoints.
+    Why           : the new module.
+    Frontend      : the 8 new endpoints (FRONTEND PART 3).
+
+3.5 File / module : test/e2e/app.ts, test/e2e/context.ts
+    Week          : Week 6 (Task 2)
+    Change        : Api.put() (the first PUT of the API); the W7-10 ... W7-21 ids.
+    Why           : PUT /vehicle-days/:id/deliveries.
+    Frontend      : no.
+
+3.6 File / module : doc/week4/journal-entries.txt, doc/week4/statements.txt,
+                    doc/week5/audit.txt
+    Week          : Weeks 4, 5
+    Change        : sourceType VD is written now; DOCUMENTS_HAVE_ENTRIES + VD;
+                    entityType + VehicleDay.
+    Why           : the docs describe the real behavior.
+    Frontend      : no.
+
+3.7 File / module : requests.http
+    Week          : Weeks 2 - 6 (the MORE EXAMPLES sections)
+    Change        : W7-10 ... W7-21 added to "WEEK 7 - THE BIG TEST"; the note
+                    above the MORE EXAMPLES has the new shifts (see 2.12).
+    Why           : the same data is used from top to bottom.
+    Frontend      : no.
+
+3.8 File / module : README.md, CLAUDE.md, doc/ARCHITECTURE.md,
+                    doc/PROJECT_HISTORY.md
+    Week          : all
+    Change        : the new module, Task 3's log.
+    Why           : the project rule.
+    Frontend      : no.

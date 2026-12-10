@@ -68,6 +68,15 @@ export interface Context {
   w7fuel: string; // the fuel expense VX-2026-000001 (W7-6)
   w7workshop: string; // the supplier ورشة الأمانة (W7-7)
   w7maintenance: string; // the oil change VX-2026-000002 (W7-8)
+  w7day: string; // the vehicle day VD-2026-000001 (W7-10)
+  w7paste: string; // the product معجون نعناع of W5-19 (its barcode 6221000000031)
+  w7load: string; // the loading transfer ST-2026-000002 (W7-11)
+  w7customer: string; // سوبر ماركت النور (W7-12)
+  w7vanInvoice: string; // the van sale SI-2026-000005 (W7-13)
+  w7rv: string; // the collection RV-2026-000002 (W7-14)
+  w7fuel2: string; // the second fuel VX-2026-000003 (W7-16)
+  w7count: string; // the van's count SC-2026-000002 (W7-17)
+  w7unload: string; // the unloading transfer ST-2026-000003 (W7-18)
 }
 
 export const ctx = {} as Context;

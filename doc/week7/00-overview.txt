@@ -13,6 +13,7 @@ The Week 7 files (more come with the tasks):
   doc/week7/CHANGES_TO_PREVIOUS_WEEKS.txt   every change to Weeks 1 - 6
   doc/week7/vehicles.txt                    the vehicles and their documents (Task 1)
   doc/week7/vehicle-expenses.txt            the vehicle expenses VX (Task 2)
+  doc/week7/vehicle-days.txt                the vehicle days VD + the settlement (Task 3)
   doc/week5/permissions.txt                 who may call EVERY endpoint (generated from the
                                             code; it stays in doc/week5 and lists all weeks)
 
@@ -247,7 +248,16 @@ The new endpoints (185 + 28 = 213 at the end of the week)
     DELETE /vehicle-expenses/:id              vehicle-expenses.create
     POST   /vehicle-expenses/:id/post         vehicle-expenses.post
     POST   /vehicle-expenses/:id/cancel       vehicle-expenses.cancel
-  Task 3: vehicle-days (8). Task 4: the reports + the employee statement (4).
+  Task 3 (8, doc/week7/vehicle-days.txt):
+    POST   /vehicle-days                      vehicle-days.create
+    GET    /vehicle-days                      vehicle-days.view
+    GET    /vehicle-days/:id                  vehicle-days.view
+    PATCH  /vehicle-days/:id                  vehicle-days.create
+    DELETE /vehicle-days/:id                  vehicle-days.create
+    PUT    /vehicle-days/:id/deliveries       vehicle-days.create
+    POST   /vehicle-days/:id/post             vehicle-days.post
+    POST   /vehicle-days/:id/cancel           vehicle-days.cancel
+  Task 4: the reports + the employee statement (4).
 
 
 The 7 new accounts (migration week7_fleet, fixed ids)

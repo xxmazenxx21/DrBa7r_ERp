@@ -151,7 +151,7 @@ sourceType labels (JournalSource)
   RV = سند قبض               PV = سند صرف               MANUAL = قيد يدوي
   OPENING_STOCK = رصيد افتتاحي لصنف                     STOCK_ADJUSTMENT = تسوية مخزن يدوي
   CUSTOMER_OPENING = رصيد افتتاحي لعميل                 SUPPLIER_OPENING = رصيد افتتاحي لمورد
-  VX = مصروف عربية (Week 7 Task 2)                      VD = يومية عربية (Week 7 Task 3, not written yet)
+  VX = مصروف عربية (Week 7 Task 2)                      VD = يومية عربية (Week 7 Task 3)
   (The first 13 values are written: MANUAL by this API, the others automatically
   by the documents, product-inventory, customers / suppliers and vouchers.)
 

@@ -248,19 +248,40 @@ export async function accountBalances(
  * The balance of ONE leaf account (Week 7 Task 1: a vehicle's custody, عهدة
  * العربية): ONE aggregate of its counted lines, signed by the account's type.
  * A group account has no lines of its own: use accountBalances() for it.
+ * `filter` (since Week 7 Task 3) limits the entry dates; not given = all.
  */
 export async function leafBalance(
   db: Db,
   account: { id: string; type: AccountType },
+  filter: EntryFilter = {},
 ): Promise<Decimal> {
   const sum = await db.journalLine.aggregate({
-    where: { ...countedLine(), accountId: account.id },
+    where: { ...countedLine(filter), accountId: account.id },
     _sum: { debit: true, credit: true },
   });
   return signed(
     natureOf(account.type),
     dec(sum._sum.debit),
     dec(sum._sum.credit),
+  );
+}
+
+/**
+ * The balance of a vehicle's custody (عهدة العربية, an ASSET leaf under 1106):
+ * + the driver has our money, - he spent more than he collected. `filter`
+ * { dateTo } = the balance at the end of that day, what closing a vehicle
+ * day expects (Week 7 decision 14). The same leafBalance(), not a second
+ * definition.
+ */
+export function custodyBalance(
+  db: Db,
+  custodyAccountId: string,
+  filter: EntryFilter = {},
+): Promise<Decimal> {
+  return leafBalance(
+    db,
+    { id: custodyAccountId, type: AccountType.ASSET },
+    filter,
   );
 }
 

@@ -4,7 +4,10 @@ FRONTEND - READ THIS FIRST (Week 7 backend changes: the fleet, الأسطول)
 >>> This file is updated with every Week 7 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 7 Task 2 (the journal's new links + the vehicle expenses,
+Last update: Week 7 Task 3 (the vehicle day, يومية العربية): 8 new endpoints
+for the day's screen: open, the live summary, the deliveries, close and settle
+with the driver (PART 3). One small change on old screens: PART 0 entry 0.14.
+Before it, Task 2 (the journal's new links + the vehicle expenses,
 مصروفات العربيات): 7 new endpoints for the expenses screen (PART 2), a fourth
 party «موظف» on the two voucher screens, two new links on the entry lines, and
 the cash of a sale from a van goes to the van's custody: PART 0 entries 0.8 -
@@ -18,11 +21,11 @@ driver); the employee screen has 2 new optional fields: PART 0 entries
 
 Changes to screens you already built (Weeks 1 - 6): PART 0 - check it first.
 The vehicles and their documents: PART 1. The vehicle expenses + the employee
-party on the vouchers: PART 2.
+party on the vouchers: PART 2. The vehicle days: PART 3.
 The whole Week 7 plan (the idea, the story, the 20 decisions, the 7 rules,
 the 7 new accounts, the 11 new permissions): doc/week7/00-overview.txt.
-The APIs in detail: doc/week7/vehicles.txt, doc/week7/vehicle-expenses.txt. Who may call every
-endpoint: doc/week5/permissions.txt (it lists all weeks). Week 6 stays in
+The APIs in detail: doc/week7/vehicles.txt, doc/week7/vehicle-expenses.txt,
+doc/week7/vehicle-days.txt. Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks). Week 6 stays in
 doc/FRONTEND_WEEK6_READ_FIRST.txt.
 
 
@@ -46,8 +49,8 @@ body, what you must do and a suggested Arabic message.
     You must: nothing if you show / hide with "is the key in
             user.permissions?". Don't hard-code a count. Show the menu item
             "العربيات" for vehicles.view (PART 1) and "مصروفات العربيات" for
-            vehicle-expenses.view (PART 2, since Task 2); the vehicle-days.*
-            and reports.fleet keys open screens of Tasks 3 - 4: don't show
+            vehicle-expenses.view (PART 2, since Task 2), vehicle-days.view
+            (PART 3, since Task 3); reports.fleet opens Task 4's: don't show
             them yet.
 
 0.2 Roles screen - 79 permissions in 10 groups, a new group "الأسطول" (Task 1)
@@ -241,6 +244,18 @@ body, what you must do and a suggested Arabic message.
             can have type "VX").
     You must: nothing if you show the details as they come.
 
+0.14 Journal entries + integrity screens - a new sourceType VD (Task 3)
+    Requests: GET /journal-entries (list and ?sourceType=VD),
+              GET /journal-entries/:id, every statement / ledger line,
+              GET /reports/daily (cash lines), GET /accounts/integrity
+    BEFORE: no entry had sourceType VD.
+    AFTER:  closing a vehicle day writes one (sourceCode "VD-2026-000001",
+            description "يومية عربية VD-2026-000001 - ن ص ر 1234 - سعيد محمود").
+            Like every automatic entry it can't be edited or cancelled by
+            hand: cancel the day. DOCUMENTS_HAVE_ENTRIES checks the days too.
+    You must: add the label VD = «يومية عربية»; a link from such an entry
+            opens the day (sourceId -> GET /vehicle-days/:id).
+
 
 =====================================================================
 PART 1 - THE VEHICLES (العربيات) AND THEIR DOCUMENTS (Task 1)
@@ -291,7 +306,7 @@ Arabic labels of the new enum values
                         FINES مخالفات · OTHER أخرى
   VoucherPartyType:     EMPLOYEE موظف (accepted since Task 2, PART 2)
   DocumentType / JournalSource (sourceType of an entry):
-                        VX مصروف عربية (since Task 2) · VD يومية عربية (Task 3)
+                        VX مصروف عربية (since Task 2) · VD يومية عربية (since Task 3)
 
 The vehicles screen
 -------------------
@@ -384,3 +399,73 @@ partyType is CUSTOMER" (two parties sent: a frontend bug).
 
 Suggested Arabic messages of the expenses: doc/week7/vehicle-expenses.txt, the
 end.
+
+
+=====================================================================
+PART 3 - THE VEHICLE DAYS (يوميات العربيات) (Task 3)
+=====================================================================
+Full API (every error, the whole summary example): doc/week7/vehicle-days.txt.
+In short:
+
+  POST   /vehicle-days                   vehicle-days.create   open a day, DRAFT (201)
+  GET    /vehicle-days                   vehicle-days.view     paginated { items, meta }
+         ?page&pageSize&vehicleId&driverId&status&branchId&dateFrom&dateTo
+  GET    /vehicle-days/:id               vehicle-days.view     + deliveries + summary
+  PATCH  /vehicle-days/:id               vehicle-days.create   DRAFT only
+  DELETE /vehicle-days/:id               vehicle-days.create   DRAFT only
+  PUT    /vehicle-days/:id/deliveries    vehicle-days.create   DRAFT only, replaces the whole list
+  POST   /vehicle-days/:id/post          vehicle-days.post     قفل اليومية -> the settlement entry
+  POST   /vehicle-days/:id/cancel        vehicle-days.cancel   إلغاء (the vehicle's last closed day only)
+
+Every write answers the whole day again (deliveries + summary): just replace
+what is on the screen with it.
+
+Arabic labels
+-------------
+  code                 رقم اليومية             dayDate          تاريخ اليومية
+  vehicleId            العربية                 driverId         السواق
+  odometerStart        عداد أول اليوم          odometerEnd      عداد آخر اليوم
+  handedAmount         المبلغ اللي سلّمه السواق   cashAccountId    الخزنة اللي استلمت
+  goodsShortageAmount  عجز بضاعة على السواق     expectedAmount   المتوقع (رصيد العهدة)
+  cashShortage         العجز (بالسالب = زيادة)   notes            ملاحظات
+  status               DRAFT مفتوحة · POSTED مقفولة · CANCELLED ملغية
+  summary:
+    loads       التحميل          unloads   التفريغ        sales     المبيعات
+    returns     المرتجعات        counts    الجرد           custody   العهدة
+    deliveries  التوصيلات        vanStock  على العربية دلوقتي
+    km          الكيلومترات      driverCharge  المطلوب من السواق
+    custody: opening رصيد أول · in داخل · out خارج · expected المفروض معاه
+
+The screen
+----------
+1. OPEN (الصبح): vehicle (GET /vehicles?status=ACTIVE), date, driver (pre-fill
+   the vehicle's; only employees of its branch), odometerStart (pre-fill the
+   vehicle's currentOdometer). A vehicle has one day per date and one open
+   day at a time.
+2. THE LIVE SUMMARY (طول اليوم): show data.summary; a refresh button = GET /:id.
+   Nothing to type there: loading / unloading are stock transfers to / from
+   the vehicle's warehouse, the van's sales are sales invoices on that
+   warehouse, the collection a receipt voucher on its custody, the fuel a
+   vehicle expense, the count a stock count. All with the day's date.
+   Shortcut buttons to those screens (pre-filled with the vehicle's
+   warehouseId / custodyAccountId from GET /vehicles/:id) help a lot.
+3. DELIVERIES (التوصيلات): pick POSTED sales invoices of the day's branch
+   (GET /sales-invoices?status=POSTED), a tick «اتسلّمت» each. Always PUT the
+   WHOLE list.
+4. CLOSE (آخر اليوم): show expected = summary.custody.expected. The accountant
+   types odometerEnd, handedAmount, and goodsShortageAmount only when he
+   decides that the driver pays for the goods missing in the count (0 = the
+   company takes the loss); cashAccountId empty = the branch's cash box.
+   PATCH, then POST /:id/post. Show the shortage before closing: expected -
+   handed (> 0 «عجز على السواق», < 0 «زيادة»). expected < 0 (he paid from his
+   own pocket): handedAmount must be 0, «هيترد للسواق».
+   Confirm first: «قفل اليومية هيعمل قيد التسوية. متأكد؟»
+5. CLOSED: expectedAmount, cashShortage, driverCharge, and a link to
+   journalEntry.id. Buttons: DRAFT تعديل / حذف / قفل · POSTED إلغاء / عرض القيد
+   · CANCELLED عرض القيد (if any).
+
+The custody account (110601 عهدة عربية ...) now shows in the cash part of the
+daily report too (GET /reports/daily), like any cash account with a movement
+that day: nothing to change there.
+
+Suggested Arabic messages: doc/week7/vehicle-days.txt, the end.
