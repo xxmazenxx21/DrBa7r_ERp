@@ -23,8 +23,8 @@ Every Week 6 task updates this file in the same commit. The Week 4 and Week 5
 files (doc/week4/CHANGES_TO_PREVIOUS_WEEKS.txt,
 doc/week5/CHANGES_TO_PREVIOUS_WEEKS.txt) stay as they are.
 
-Last update: Week 6 Task 9 (commit "week6 task 9: Windows install - release
-zip, installer, service, start script").
+Last update: Week 6 Task 9 fix (commit "week6 task 9 fix: install.ps1 wrote
+.env on one line + .env safety check"), made after Week 7 Task 5.
 
 
 =====================================================================
@@ -814,3 +814,161 @@ Also in Task 9 (Week 6 files, listed for the review):
   - doc/week6/week6flow.txt: the header and 1. say where the install is
     (doc/INSTALL_AR.md); + 11.11 (the frontend build for the install).
   - doc/FRONTEND_WEEK6_READ_FIRST.txt: "Last update" + PART 8.
+
+
+=====================================================================
+Task 9 fix - install.ps1 wrote .env on one line + .env safety check
+=====================================================================
+(Found on the FIRST real Windows install, at a client: install.ps1 reached
+"Starting the service" and failed after 120 s; logs\DrBa7r.err.log said
+"[start] FAILED: DATABASE_URL is missing in C:\DrBa7r\config\.env". The
+.env had 3 lines: the comment, FRONTEND_DIR, WEB_PORT; every other setting
+was INSIDE the comment line, joined with spaces. That laptop was repaired by
+hand. Made on dev after Week 7 Task 5, before the merge into main. No
+endpoint, answer, rule, migration or old number changed: no PART 0 entry;
+doc/week5/permissions.txt unchanged (213 endpoints). npm test 129 tests in
+14 suites (+ 6, the new check-env.spec.ts); npm run test:e2e 169 + 1 skipped,
+every step unchanged. pwsh is NOT on the dev machine: the PowerShell was
+checked by reading it; check-env.js was run for real with node.)
+
+9F.1 File / module : installer/install.ps1, step d
+     Week          : Week 6 (Task 9)
+     Change        : BEFORE: $lines = @( '# ... on ' + (Get-Date ...) + '. Read
+                     by ...', (Format-EnvLine 'DATABASE_URL' ...), ... ). In
+                     PowerShell the comma binds tighter than +, so this is
+                     '# ... ' + (Get-Date) + ('. Read by ...', (line), ...):
+                     the array was turned into ONE string (joined with spaces)
+                     and added to the comment. dotenv ignores a # line, so
+                     only FRONTEND_DIR and WEB_PORT (added later with +=)
+                     were read.
+                     AFTER: the first element is in ( ), with a comment
+                     explaining why; every other element already was.
+     Why           : the bug.
+     Frontend      : no.
+
+9F.2 File / module : installer/*.ps1, scripts/release.ps1 (the check of every
+                     array literal and -ArgumentList)
+     Week          : Week 6 (Task 9)
+     Change        : none needed. Every other element built with + / -f /
+                     -join is already in ( ), or the + is inside a method's
+                     ( ) (.StartsWith($Root + '\', ...), .ToString(...)), or
+                     it adds two arrays in ( ) (restore.ps1:
+                     ($connection + @(...))). install.ps1 step d was the only
+                     one.
+     Why           : the task asked for it.
+     Frontend      : no.
+
+9F.3 File / module : scripts/check-env.js (new), src/scripts/check-env.spec.ts
+                     (new, 6 tests), installer/install.ps1 (Test-EnvFile + the
+                     package check)
+     Week          : Week 6 (Task 9)
+     Change        : + right after writing .env, BEFORE the service is
+                     created: runtime\node\node.exe app\scripts\check-env.js
+                     <.env> KEY... (the app's own dotenv, the same
+                     config({ path, quiet }) call as start.js, into an empty
+                     object). Required (non-empty): DATABASE_URL, JWT_SECRET,
+                     JWT_EXPIRES_IN, NODE_ENV, PORT, ADMIN_USERNAME,
+                     ADMIN_PASSWORD, BACKUP_DIR, PG_BIN_DIR; + BACKUP_COPY_DIR
+                     when one was given; + FRONTEND_DIR, WEB_PORT with a
+                     frontend. A missing key -> stops: "... is NOT readable
+                     as written ... the service was NOT created and nothing
+                     was started (the database drba7r is still empty) ...
+                     INSTALL_AR.md section 8 (start over)". Prints key NAMES
+                     only, never a value (the test checks no secret is
+                     printed). After ADMIN_PASSWORD is removed (step f) the
+                     same check runs again with --absent=ADMIN_PASSWORD (the
+                     file was re-written; the next service start reads it).
+                     The package check of step a also needs
+                     app\scripts\check-env.js (release.ps1 already copies every
+                     scripts\*.js: no change there).
+                     ADMIN_USERNAME / ADMIN_PASSWORD are required too: without
+                     them seed-admin.js would create admin / admin123
+                     (decision 20 says never).
+     Why           : the task: a bad .env must stop the install, with a
+                     clear message, before anything runs.
+     Frontend      : no.
+
+9F.4 File / module : installer/install.ps1, steps e - h (re-read line by line:
+                     they had never run on Windows)
+     Week          : Week 6 (Task 9)
+     Change        : e. Start-Service failing -> the service log tail, then
+                        the error (before: the bare error).
+                     f. unchanged: Wait-Health (localhost, 120 s, status ok),
+                        Remove-EnvKey (keeps the other lines and the file's
+                        ACL; WriteAllText truncates the same file) + the
+                        re-check of 9F.3.
+                     g. "Get-NetFirewallRule ... -ErrorAction SilentlyContinue
+                        | Remove-NetFirewallRule" -> the rules are collected
+                        first and Remove-NetFirewallRule runs only when there
+                        is one (never a Remove-NetFirewallRule that might run
+                        without a rule in hand: it must never touch the
+                        machine's other rules); a failed rule -> WARN with
+                        the New-NetFirewallRule command to run by hand.
+                     h. the first backup: "& powershell.exe ... -LogFile
+                        $LogFile" -> Invoke-Native with
+                        $PSHOME\powershell.exe (the 5.1 rule: native calls
+                        through Invoke-Native), its output shown, not logged
+                        twice (backup-now.ps1 writes the same log); failure
+                        stays a WARN. The desktop shortcut: a failure -> WARN
+                        "make one by hand" (before: "INSTALL FAILED" for a
+                        system that runs). The summary's note
+                        "VITE_API_URL=http://<this PC IP>:3000" -> uses -Port.
+                     catch: after /health ok + .env checked the install
+                        counts as done ("installed and running, but a last
+                        step failed"); after .env is written and checked ->
+                        "do NOT run install.ps1 again" + INSTALL_AR.md
+                        section 9.
+                     Checked, no change: Wait-Health (Invoke-WebRequest
+                     -UseBasicParsing, 5 s per try; the API listens on every
+                     address, so localhost = ::1 or 127.0.0.1 both answer);
+                     Show-ServiceLogTail (WinSW 2 names DrBa7r.err / out /
+                     wrapper.log, as seen on the laptop); $LogFile in
+                     install.ps1 = $script:LogFile of Start-Log (common.ps1 is
+                     dot-sourced: same script scope); backup-now.ps1 reads
+                     .env with Read-EnvFile (single quotes, the PG_BIN_DIR
+                     with spaces), Cairo file name, .partial -> rename,
+                     backup-status.json; GetFolderPath('CommonDesktopDirectory')
+                     = C:\Users\Public\Desktop; the .url file; the
+                     -AllowNetwork IP list and the Private-network warning.
+     Why           : the task.
+     Frontend      : no.
+
+9F.5 File / module : installer/common.ps1, Format-EnvLine
+     Week          : Week 6 (Task 9)
+     Change        : a value with a ' (written in double quotes) that also
+                     has \n or \r -> refused ("can't contain both ' and \n
+                     or \r"): dotenv turns \n inside double quotes into a
+                     line break, so such an administrator password would be
+                     seeded different from what was typed. Checked in step a
+                     with the password, before anything is installed.
+     Why           : found while re-reading how .env is read.
+     Frontend      : no.
+
+9F.6 File / module : doc/INSTALL_AR.md
+     Week          : Week 6 (Task 9)
+     Change        : + at the top: copy the commands from this file or the
+                     browser, never from WhatsApp (it removes * and _);
+                     section 3: the .env check (step 4), "from step 6 on a
+                     failure is a warning", "a failure after .env: section
+                     9"; section 7: 2 rows (the check's message, "do NOT run
+                     install.ps1 again"); + section 9 "لو التسطيب وقع بعد ما
+                     كتب الإعدادات": the service log, the .env key names only
+                     (check-env.js, or a dotenv one-liner for an older zip),
+                     fixing the lines in Notepad, Restart-Service + /health,
+                     the login, removing ADMIN_PASSWORD (Remove-EnvKey of
+                     common.ps1), the firewall, backup-now.ps1, the desktop
+                     shortcut, the final check.
+     Why           : the task.
+     Frontend      : no.
+
+9F.7 File / module : README.md, CLAUDE.md, doc/ARCHITECTURE.md (section 2 +
+                     the npm test list), doc/PROJECT_HISTORY.md,
+                     doc/week6/00-overview.txt,
+                     doc/week7/CHANGES_TO_PREVIOUS_WEEKS.txt
+     Week          : all weeks
+     Change        : the check and the "finish by hand" section described;
+                     the new 5.1 rule: every element of an array literal /
+                     -ArgumentList built with an operator goes in ( ); the
+                     log of this fix; week7 CHANGES points here.
+     Why           : keep the docs true.
+     Frontend      : no.

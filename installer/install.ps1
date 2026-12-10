@@ -12,13 +12,20 @@
      password, CREATEDB) and the database drba7r owned by it,
   c. copies app, runtime, tools, installer, frontend to C:\DrBa7r and creates
      config, backups, logs,
-  d. writes config\.env (only Administrators + SYSTEM can read config\),
+  d. writes config\.env (only Administrators + SYSTEM can read config\), then
+     reads it back with the bundled node.exe + the app's dotenv (app\scripts\check-env.js,
+     the parser start.js uses): a required key missing -> stops BEFORE the service exists,
   e. the Windows service DrBa7r (WinSW): node.exe app\scripts\start.js,
      starts with Windows, restarts on failure, logs in C:\DrBa7r\logs,
-  f. waits for GET /health (120 s), then removes ADMIN_PASSWORD from .env,
+  f. waits for GET /health (120 s), then removes ADMIN_PASSWORD from .env (and
+     checks .env again),
   g. -AllowNetwork: firewall rules (Private networks) + the machine's IP,
   h. the first backup, a desktop shortcut, a summary.
+  Once /health is ok the system is installed: a failure in g / h is a warning
+  (with what to do by hand), not "INSTALL FAILED".
   Everything is logged in C:\DrBa7r\logs\install-<date>.log (never a password).
+  A failure after .env is written: do NOT run install.ps1 again (it stops at
+  "already installed"); INSTALL_AR.md section 9 says how to finish by hand.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\installer\install.ps1 -PostgresInstaller C:\Setup\postgresql-17.6-1-windows-x64.exe -AdminUsername owner -BackupCopyDir "D:\DrBa7r-backups"
@@ -83,11 +90,26 @@ function Get-PgInstall {
     return @{ Bin = $bin; Port = $pgPort }
 }
 
+# Reads config\.env back the way the service will (scripts/check-env.js: the
+# bundled node.exe + the app's own dotenv, the call start.js makes). Logs key
+# NAMES only. $true = every required key is set (and no -Absent key is there).
+function Test-EnvFile {
+    param([string[]]$Required, [string[]]$Absent = @())
+    $arguments = @((Join-Path $Root 'app\scripts\check-env.js'), $EnvFile) + $Required
+    foreach ($key in $Absent) { $arguments += ('--absent=' + $key) }
+    $r = Invoke-Native -FilePath (Join-Path $Root 'runtime\node\node.exe') -ArgumentList $arguments
+    foreach ($l in $r.Output) { Write-Log "    $l" }
+    return ($r.ExitCode -eq 0)
+}
+
 function Invoke-Psql {
     param([hashtable]$Pg, [string]$Password, [string]$Sql, [string]$Database = 'postgres')
     return Invoke-Native -FilePath (Join-Path $Pg.Bin 'psql.exe') -EnvVars @{ PGPASSWORD = $Password } -InputText $Sql -ArgumentList @(
         '-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1', '--host=localhost', "--port=$($Pg.Port)", '--username=postgres', "--dbname=$Database")
 }
+
+$script:EnvWritten = $false   # .env written and checked (step d)
+$script:Installed = $false    # /health ok and ADMIN_PASSWORD removed (step f)
 
 try {
     # ---------------- a. checks ----------------
@@ -110,7 +132,7 @@ try {
     if ($disk.FreeSpace -lt $MinFreeBytes) { throw ('At least 2 GB free on C: is required ({0:N1} GB free).' -f ($disk.FreeSpace / 1GB)) }
     Write-Log ('Free space on C: {0:N1} GB.' -f ($disk.FreeSpace / 1GB))
 
-    foreach ($required in @('app\scripts\start.js', 'app\dist\src\main.js', 'runtime\node\node.exe', 'tools\DrBa7r.exe', 'installer\backup-now.ps1')) {
+    foreach ($required in @('app\scripts\start.js', 'app\scripts\check-env.js', 'app\dist\src\main.js', 'runtime\node\node.exe', 'tools\DrBa7r.exe', 'installer\backup-now.ps1')) {
         if (-not (Test-Path -LiteralPath (Join-Path $Package $required))) { throw "The package is incomplete: $required is missing. Extract the whole zip again." }
     }
     if (([IO.Path]::GetFullPath($Package).TrimEnd('\') + '\').StartsWith($Root + '\', [StringComparison]::OrdinalIgnoreCase)) {
@@ -236,8 +258,12 @@ CREATE DATABASE drba7r OWNER drba7r ENCODING 'UTF8' TEMPLATE template0;
     Write-Log 'Files copied; config and backups are readable by Administrators + SYSTEM only.' 'OK'
 
     # ---------------- d. config\.env ----------------
+    # Every element in ( ): in PowerShell the comma binds tighter than +, so
+    #   'a' + 'b', (x), (y)   is   'a' + ('b', x, y)
+    # = ONE string with every setting joined by spaces (the bug of the first
+    # Windows install: the whole .env ended up inside the comment line).
     $lines = @(
-        '# DrBa7r ERP settings, written by install.ps1 on ' + (Get-Date -Format 'yyyy-MM-dd HH:mm') + '. Read by app\scripts\start.js.',
+        ('# DrBa7r ERP settings, written by install.ps1 on ' + (Get-Date -Format 'yyyy-MM-dd HH:mm') + '. Read by app\scripts\start.js.'),
         (Format-EnvLine 'DATABASE_URL' "postgresql://drba7r:$dbPassword@localhost:$($pg.Port)/drba7r?schema=public"),
         (Format-EnvLine 'JWT_SECRET' (New-RandomString -Length 64)),
         (Format-EnvLine 'JWT_EXPIRES_IN' '12h'),
@@ -255,7 +281,22 @@ CREATE DATABASE drba7r OWNER drba7r ENCODING 'UTF8' TEMPLATE template0;
         $lines += (Format-EnvLine 'WEB_PORT' ([string]$WebPort))
     }
     Write-TextFile -Path $EnvFile -Text (($lines -join "`r`n") + "`r`n")
-    Write-Log "Settings written to $EnvFile." 'OK'
+    Write-Log "Settings written to $EnvFile ($($lines.Count) lines)."
+
+    # Safety check BEFORE the service exists: read .env back with the parser
+    # the service uses. Key names only in the console and the log.
+    $requiredKeys = @('DATABASE_URL', 'JWT_SECRET', 'JWT_EXPIRES_IN', 'NODE_ENV', 'PORT',
+        'ADMIN_USERNAME', 'ADMIN_PASSWORD', 'BACKUP_DIR', 'PG_BIN_DIR')
+    if ($BackupCopyDir) { $requiredKeys += 'BACKUP_COPY_DIR' }
+    if ($hasFrontend) { $requiredKeys += @('FRONTEND_DIR', 'WEB_PORT') }
+    Write-Log 'Checking config\.env with the app''s own reader (key names only) ...'
+    if (-not (Test-EnvFile -Required $requiredKeys)) {
+        throw ("$EnvFile is NOT readable as written (see the key names above). This is a bug of install.ps1: " +
+            "the service was NOT created and nothing was started (the database drba7r is still empty). " +
+            "Send $script:LogFile to the developer. To try again later: INSTALL_AR.md section 8 (start over).")
+    }
+    $script:EnvWritten = $true
+    Write-Log "Settings written to $EnvFile and checked." 'OK'
 
     # ---------------- e. the Windows service ----------------
     $xml = @"
@@ -288,16 +329,26 @@ CREATE DATABASE drba7r OWNER drba7r ENCODING 'UTF8' TEMPLATE template0;
     # restart also when start.js exits with an error code (not only on a crash)
     [void](Invoke-Native -FilePath 'sc.exe' -ArgumentList @('failureflag', $ServiceName, '1'))
     Write-Log "Starting the service $ServiceName (migrations + the first administrator) ..."
-    Start-Service -Name $ServiceName
+    try { Start-Service -Name $ServiceName } catch {
+        Show-ServiceLogTail
+        throw "The service $ServiceName did not start: $($_.Exception.Message)"
+    }
 
     # ---------------- f. /health ----------------
     if (-not (Wait-Health -Port $Port -TimeoutSeconds 120)) {
         Show-ServiceLogTail
         throw "The system did not answer http://localhost:$Port/health in 120 seconds. The service keeps retrying; see $Root\logs."
     }
+    Write-Log "The system is running: http://localhost:$Port/health ok." 'OK'
     Remove-EnvKey -Path $EnvFile -Key 'ADMIN_PASSWORD'
     $adminPlain = $null
-    Write-Log "The system is running: http://localhost:$Port/health ok. ADMIN_PASSWORD removed from .env." 'OK'
+    # .env was re-written: the next start of the service reads it again.
+    $afterKeys = @($requiredKeys | Where-Object { $_ -ne 'ADMIN_PASSWORD' })
+    if (-not (Test-EnvFile -Required $afterKeys -Absent @('ADMIN_PASSWORD'))) {
+        throw "$EnvFile is wrong after removing ADMIN_PASSWORD (see the key names above): fix it by hand (INSTALL_AR.md section 9) before the service restarts."
+    }
+    $script:Installed = $true
+    Write-Log 'ADMIN_PASSWORD removed from .env (checked).' 'OK'
 
     # ---------------- g. network ----------------
     $ips = @()
@@ -306,9 +357,16 @@ CREATE DATABASE drba7r OWNER drba7r ENCODING 'UTF8' TEMPLATE template0;
         if ($hasFrontend) { $ports += $WebPort }
         foreach ($n in $ports) {
             $ruleName = "DrBa7r ERP (TCP $n)"
-            Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-            New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol TCP -LocalPort $n -Action Allow -Profile Private | Out-Null
-            Write-Log "Firewall: TCP $n open on Private networks." 'OK'
+            try {
+                # Remove-NetFirewallRule only with rules in hand: never an empty
+                # pipeline / no filter (that must never touch the other rules).
+                $oldRules = @(Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)
+                if ($oldRules.Count -gt 0) { $oldRules | Remove-NetFirewallRule }
+                New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol TCP -LocalPort $n -Action Allow -Profile Private | Out-Null
+                Write-Log "Firewall: TCP $n open on Private networks." 'OK'
+            } catch {
+                Write-Log "Firewall rule for TCP $n FAILED ($($_.Exception.Message)). By hand (PowerShell as Administrator): New-NetFirewallRule -DisplayName '$ruleName' -Direction Inbound -Protocol TCP -LocalPort $n -Action Allow -Profile Private" 'WARN'
+            }
         }
         $ips = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
                 Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } |
@@ -322,15 +380,25 @@ CREATE DATABASE drba7r OWNER drba7r ENCODING 'UTF8' TEMPLATE template0;
 
     # ---------------- h. first backup, shortcut, summary ----------------
     Write-Log 'First backup ...'
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'installer\backup-now.ps1') -LogFile $LogFile
-    if ($LASTEXITCODE -ne 0) { Write-Log "The first backup failed: run $Root\installer\backup-now.ps1 again and read its message." 'WARN' }
+    # Through Invoke-Native like every native call (5.1: a stderr line + Stop
+    # would throw). backup-now.ps1 writes its own lines into this same log, so
+    # its output is only shown here, not logged twice.
+    $r = Invoke-Native -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass',
+        '-File', (Join-Path $Root 'installer\backup-now.ps1'), '-LogFile', $script:LogFile)
+    foreach ($l in $r.Output) { Write-Host "    $l" }
+    if ($r.ExitCode -ne 0) { Write-Log "The first backup failed: run $Root\installer\backup-now.ps1 again and read its message." 'WARN' }
 
     $openPort = $Port
     if ($hasFrontend) { $openPort = $WebPort }
     $url = "http://localhost:$openPort/"
-    $desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
-    Write-TextFile -Path (Join-Path $desktop 'DrBa7r ERP.url') -Text "[InternetShortcut]`r`nURL=$url`r`n"
-    Write-Log "Desktop shortcut 'DrBa7r ERP' -> $url" 'OK'
+    try {
+        $desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
+        if (-not $desktop) { throw 'Windows has no Public Desktop folder' }
+        Write-TextFile -Path (Join-Path $desktop 'DrBa7r ERP.url') -Text "[InternetShortcut]`r`nURL=$url`r`n"
+        Write-Log "Desktop shortcut 'DrBa7r ERP' -> $url" 'OK'
+    } catch {
+        Write-Log "The desktop shortcut FAILED ($($_.Exception.Message)): make one by hand to $url" 'WARN'
+    }
 
     Write-Host ''
     Write-Log '=================== DrBa7r ERP is installed ===================' 'OK'
@@ -340,7 +408,7 @@ CREATE DATABASE drba7r OWNER drba7r ENCODING 'UTF8' TEMPLATE template0;
     foreach ($ip in $ips) {
         if ($hasFrontend) { Write-Log "Other PCs:             http://$($ip):$WebPort" } else { Write-Log "Other PCs (API):       http://$($ip):$Port" }
     }
-    if ($AllowNetwork -and $hasFrontend) { Write-Log 'Note: other PCs need a frontend built with VITE_API_URL=http://<this PC IP>:3000 (see INSTALL_AR.md).' 'WARN' }
+    if ($AllowNetwork -and $hasFrontend) { Write-Log "Note: other PCs need a frontend built with VITE_API_URL=http://<this PC IP>:$Port (see INSTALL_AR.md)." 'WARN' }
     Write-Log "System administrator:  $AdminUsername"
     Write-Log "Backups:               $Root\backups (every day, automatically)"
     if ($BackupCopyDir) { Write-Log "Second copy:           $BackupCopyDir" } else { Write-Log 'Second copy:           NONE' 'WARN' }
@@ -350,7 +418,18 @@ CREATE DATABASE drba7r OWNER drba7r ENCODING 'UTF8' TEMPLATE template0;
     Write-Log "Service:               $ServiceName (starts with Windows)"
     exit 0
 } catch {
+    if ($script:Installed) {
+        # /health was ok and .env checked: the system runs; only a later step failed.
+        Write-Log "The system is installed and running, but a last step failed: $($_.Exception.Message)" 'WARN'
+        Write-Log "Finish it by hand: INSTALL_AR.md section 9 (backup-now.ps1, the desktop shortcut). Do NOT run install.ps1 again." 'WARN'
+        if ($script:LogFile) { Write-Host "Log: $($script:LogFile)" -ForegroundColor Yellow }
+        exit 1
+    }
     Write-Log "INSTALL FAILED: $($_.Exception.Message)" 'ERROR'
+    if ($script:EnvWritten) {
+        Write-Log "$EnvFile was written and checked: do NOT run install.ps1 again (it stops at 'already installed')." 'ERROR'
+        Write-Log 'Read the service logs above, fix the cause, then finish by hand: INSTALL_AR.md section 9.' 'ERROR'
+    }
     if ($script:LogFile) { Write-Host "Log: $($script:LogFile)" -ForegroundColor Yellow }
     exit 1
 }

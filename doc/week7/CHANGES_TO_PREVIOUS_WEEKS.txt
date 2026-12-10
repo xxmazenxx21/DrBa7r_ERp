@@ -22,7 +22,8 @@ One section per task. Each entry says:
 Every Week 7 task updates this file in the same commit. The Week 4, 5 and 6
 files stay as they are.
 
-Last update: Week 7 Task 5 (docs + the big test, the end of the week).
+Last update: Week 6 Task 9 fix (after Week 7 Task 5): install.ps1 wrote .env
+on one line + the .env safety check.
 
 
 =====================================================================
@@ -568,3 +569,24 @@ No code, no endpoint, no answer, no message changed (no new PART 0 entry).
 
 (The Week 7 docs corrected in this task - vehicles.txt, 00-overview.txt,
 FRONTEND 0.4 / 0.7 - belong to this week, so they are not listed here.)
+
+
+=====================================================================
+Week 6 Task 9 fix - install.ps1 wrote .env on one line (after Task 5)
+=====================================================================
+(A bug of the Windows install (Week 6 Task 9) found on the first real
+install, fixed on dev before the Week 7 merge. The owner asked for its log in
+doc/week6/CHANGES_TO_PREVIOUS_WEEKS.txt, section "Task 9 fix" (9F.1 - 9F.7):
+read it there. Nothing of Week 7 changed; no endpoint, answer or number
+changed; npm run test:e2e 169 + 1 skipped, unchanged.)
+
+X.1 File / module : installer/install.ps1, installer/common.ps1,
+                    scripts/check-env.js (new), src/scripts/check-env.spec.ts
+                    (new), doc/INSTALL_AR.md, README.md, CLAUDE.md,
+                    doc/ARCHITECTURE.md, doc/PROJECT_HISTORY.md,
+                    doc/week6/00-overview.txt,
+                    doc/week6/CHANGES_TO_PREVIOUS_WEEKS.txt
+    Week          : Week 6 (Task 9)
+    Change        : see doc/week6/CHANGES_TO_PREVIOUS_WEEKS.txt "Task 9 fix".
+    Why           : the bug.
+    Frontend      : no.

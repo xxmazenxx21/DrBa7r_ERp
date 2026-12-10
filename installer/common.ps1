@@ -89,6 +89,8 @@ function Format-EnvLine {
     if ($null -eq $Value) { $Value = '' }
     if ($Value -match "[`r`n]") { throw "$Key can't contain a line break." }
     if (-not $Value.Contains("'")) { return "$Key='$Value'" }
+    # dotenv turns \n and \r inside double quotes into line breaks: refused.
+    if ($Value -match '\\[nr]') { throw "$Key can't contain both ' and \n or \r." }
     if (-not $Value.Contains('"')) { return "$Key=`"$Value`"" }
     throw "$Key can't contain both ' and `"."
 }

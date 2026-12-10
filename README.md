@@ -196,7 +196,7 @@ The client never installs Node or Docker: they get **one zip** and an admin runs
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\installer\install.ps1 -PostgresInstaller C:\DrBa7r-setup\postgresql-17.6-1-windows-x64.exe -AdminUsername owner -BackupCopyDir "D:\DrBa7r-backups"
    ```
-   It installs everything into `C:\DrBa7r` (`config\.env` readable by Administrators only), opens `http://localhost:8080`, and refuses to run again on an installed machine.
+   It installs everything into `C:\DrBa7r` (`config\.env` readable by Administrators only, read back with the app's own reader `scripts/check-env.js` before the service is created), opens `http://localhost:8080`, and refuses to run again on an installed machine. If it fails after writing `config\.env`, don't run it again: finish by hand with `doc/INSTALL_AR.md` §9.
 4. Afterwards: `C:\DrBa7r\installer\backup-now.ps1`, `restore.ps1 -File <dump>`, `uninstall.ps1` (removes the service only). Logs: `C:\DrBa7r\logs`.
 
 The service runs `scripts/start.js`: it loads the env file and does what the Dockerfile's CMD does (migrations → admin seed → journal backfill → API), plus the frontend's static build on `WEB_PORT` when `FRONTEND_DIR` is set.

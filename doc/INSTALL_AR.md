@@ -7,6 +7,9 @@
 
 > رسايل السكريبتات بالإنجليزي عن قصد: شاشة PowerShell ممكن متعرضش العربي صح.
 
+> **انسخ الأوامر من الملف ده نفسه أو من المتصفح، مش من الواتساب: الواتساب بيشيل علامات `*` و `_`**
+> (بيحوّلهم لتنسيق: `KEY_NAME` بتبقى `KEYNAME`، و `*.ps1` بتبوظ). أمر متغيّر = أمر غلط من غير ما حد ياخد باله.
+
 ---
 
 ## 1. المتطلبات
@@ -116,13 +119,19 @@ powershell -ExecutionPolicy Bypass -File .\installer\install.ps1 -PostgresInstal
 2. PostgreSQL 17: لو مش متسطّب بيسطّبه لوحده (unattended) بباسورد عشوائي لليوزر `postgres`
    (بيتحفظ في `C:\DrBa7r\config\postgres-superuser.txt`). وبعدين يعمل يوزر `drba7r` بباسورد عشوائي وداتابيز `drba7r` بتاعته.
 3. ينسخ `app` و `runtime` و `tools` و `installer` و `frontend` لـ `C:\DrBa7r`، ويعمل `config` و `backups` و `logs`.
-4. يكتب `C:\DrBa7r\config\.env`: `DATABASE_URL`، و `JWT_SECRET` (64 حرف عشوائي)، و `JWT_EXPIRES_IN=12h`، و `NODE_ENV=production`، و `PORT`، و `ADMIN_USERNAME` / `ADMIN_PASSWORD` (لأول تشغيل بس)، و `BACKUP_DIR`، و `BACKUP_COPY_DIR`، و `PG_BIN_DIR`، و `FRONTEND_DIR`، و `WEB_PORT`.
+4. يكتب `C:\DrBa7r\config\.env`: `DATABASE_URL`، و `JWT_SECRET` (64 حرف عشوائي)، و `JWT_EXPIRES_IN=12h`، و `NODE_ENV=production`، و `PORT`، و `ADMIN_USERNAME` / `ADMIN_PASSWORD` (لأول تشغيل بس)، و `BACKUP_DIR`، و `BACKUP_COPY_DIR`، و `PG_BIN_DIR`، و `FRONTEND_DIR`، و `WEB_PORT`
+   (كل مفتاح في سطر لوحده، `KEY='value'`).
    فولدر `config` (وفولدر `backups`) **مقفول على Administrators و SYSTEM بس**.
+   وعلى طول **يقرا الملف تاني** بنفس الطريقة اللي الخدمة بتقراه بيها (`node.exe` + `app\scripts\check-env.js`) **قبل ما يعمل الخدمة**:
+   لو مفتاح ناقص بيقف برسالة `... is NOT readable as written` وبيطبع **أسامي المفاتيح بس** (عمره ما يطبع قيمة).
 5. يعمل خدمة Windows اسمها `DrBa7r` (بـ WinSW): بتشغّل `runtime\node\node.exe app\scripts\start.js`، بتقوم مع الويندوز، وبترجع تقوم لوحدها لو وقعت، واللوجات في `C:\DrBa7r\logs`.
-6. يستنى `GET /health` لحد 120 ثانية. لو تمام: **يشيل `ADMIN_PASSWORD` من `.env`**.
+6. يستنى `GET /health` لحد 120 ثانية. لو تمام: **يشيل `ADMIN_PASSWORD` من `.env`** ويقرا الملف تاني يتأكد إنه سليم.
+   من هنا السيستم **متسطّب وشغال**: أي حاجة تقع في 7 و 8 بتبقى **تحذير** (WARN) فيه تعمل إيه بإيدك، مش `INSTALL FAILED`.
 7. مع `-AllowNetwork`: قواعد الـ Firewall + يطبع IP الجهاز.
 8. أول باك أب (`backup-now.ps1`)، واختصار على الـ Desktop اسمه **DrBa7r ERP** بيفتح `http://localhost:8080`
    (أو بورت الـ API لو مفيش فرونت)، وملخص فيه الروابط واسم مدير النظام وفولدرات النسخ.
+
+> لو التسطيب وقع **بعد** ما كتب `.env` (خطوة 4): **متشغّلش `install.ps1` تاني** (هيقف عند `already installed`). كمّل بإيدك: القسم 9 تحت.
 
 كل حاجة بتتكتب في `C:\DrBa7r\logs\install-<التاريخ>.log` (من غير أي باسورد).
 
@@ -203,7 +212,9 @@ C:\DrBa7r\
 |---------|------|
 | `running scripts is disabled on this system` | اكتب الأمر زي ما هو: `powershell -ExecutionPolicy Bypass -File ...` |
 | `Run this script as Administrator` | افتح PowerShell بـ كليك يمين > **Run as administrator** |
-| `already installed: use update.ps1` | السيستم متسطّب قبل كده. `install.ps1` مش بيكتب فوق تسطيبة أبدًا: التحديث بـ `update.ps1` |
+| `already installed: use update.ps1` | السيستم متسطّب قبل كده. `install.ps1` مش بيكتب فوق تسطيبة أبدًا: التحديث بـ `update.ps1`. لو التسطيب اللي فات **وقع في النص**: القسم 9 |
+| `... .env is NOT readable as written` | باج في `install.ps1` (الملف اتكتب غلط). **الخدمة متعملتش ومحدش اشتغل والداتابيز لسه فاضية**: ابعت `logs\install-*.log` للمطوّر، و"البداية من الأول" (القسم 8) آمنة هنا |
+| `INSTALL FAILED` وبعدها `do NOT run install.ps1 again` | الإعدادات اتكتبت واتأكد منها، والخدمة وقعت بعدها: القسم 9 |
 | `Port 3000 is used by another program` | برنامج تاني ماسك البورت: اعرفه بـ `netstat -ano \| findstr :3000`، أو سطّب بـ `-Port 3001` (وابني الفرونت بنفس البورت) |
 | `Port 5432 is used by another program` | فيه PostgreSQL تاني (نسخة قديمة؟) شغال على 5432: وقّفه أو شيله الأول |
 | `The PostgreSQL installer failed` | شوف `%TEMP%\install-postgresql.log` |
@@ -233,3 +244,87 @@ C:\DrBa7r\
 
 4. امسح فولدر `C:\DrBa7r` (والاختصار من الـ Desktop).
 5. شغّل `install.ps1` تاني من غير `-PostgresInstaller` (PostgreSQL لسه متسطّب: هيسألك على باسورد `postgres`).
+
+---
+
+## 9. لو التسطيب وقع بعد ما كتب الإعدادات (install failed after writing .env)
+
+الحالة: `install.ps1` كتب `C:\DrBa7r\config\.env` وبعدين وقع (مثلًا `The system did not answer http://localhost:3000/health in 120 seconds`).
+**متشغّلش `install.ps1` تاني** (هيقف عند `already installed`)، **ومتعملش "البداية من الأول" عند عميل**: كمّل الخطوات اللي فاضلة بإيدك.
+كل الأوامر في **PowerShell كـ Administrator**، ومنسوخة من الملف ده أو من المتصفح (مش من الواتساب: بيشيل `*` و `_`).
+
+> اللي حصل في أول تسطيبة حقيقية (قبل التصليح ده): كل الإعدادات اتكتبت **جوه سطر الكومنت الأول** (`# ...`) فالخدمة مالقتش
+> `DATABASE_URL` (`[start] FAILED: DATABASE_URL is missing in C:\DrBa7r\config\.env` في `logs\DrBa7r.err.log`). اتصلّح في
+> `install.ps1`، والتسطيب دلوقتي بيتأكد من الملف قبل ما يعمل الخدمة. الخطوات دي لأي وقعة بعد كتابة الإعدادات.
+
+1. **اعرف الخدمة وقعت ليه:** آخر سطور `C:\DrBa7r\logs\DrBa7r.err.log` (سطور `[start] FAILED: ...` بتقول أنهي خطوة).
+
+   ```powershell
+   Get-Content C:\DrBa7r\logs\DrBa7r.err.log -Tail 30
+   ```
+
+2. **اتأكد من مفاتيح `.env` (الأسامي بس، من غير القيم: الملف فيه كل الباسوردات).**
+   من الإصدار ده وطالع (فيه `app\scripts\check-env.js`، نفس الفحص اللي التسطيب بيعمله):
+
+   ```powershell
+   & C:\DrBa7r\runtime\node\node.exe C:\DrBa7r\app\scripts\check-env.js C:\DrBa7r\config\.env DATABASE_URL JWT_SECRET JWT_EXPIRES_IN NODE_ENV PORT BACKUP_DIR PG_BIN_DIR FRONTEND_DIR WEB_PORT
+   ```
+
+   لازم يقول `ok: 9 required keys set`. (من غير فرونت: شيل `FRONTEND_DIR WEB_PORT` من الأمر، ويقول `ok: 7 required keys set`.)
+   على zip **أقدم** (مفيهوش `check-env.js`): نفس القارئ بتاع الخدمة (`dotenv`)، بيطبع الأسامي بس:
+
+   ```powershell
+   cd C:\DrBa7r\app
+   & C:\DrBa7r\runtime\node\node.exe -e "console.log(Object.keys(require('dotenv').parse(require('fs').readFileSync('C:/DrBa7r/config/.env'))).join(', '))"
+   ```
+
+   المفاتيح الكاملة (12): `DATABASE_URL, JWT_SECRET, JWT_EXPIRES_IN, NODE_ENV, PORT, ADMIN_USERNAME, ADMIN_PASSWORD, BACKUP_DIR, BACKUP_COPY_DIR, PG_BIN_DIR, FRONTEND_DIR, WEB_PORT`
+   (`ADMIN_PASSWORD` بس لحد ما الخدمة تقوم أول مرة؛ `FRONTEND_DIR` و `WEB_PORT` بس لو فيه فرونت).
+   **متطبعش الملف نفسه على الشاشة** (`Get-Content .env` / `type`): فيه كل الأسرار.
+
+3. **لو مفاتيح ناقصة:** افتح الملف في Notepad من نفس الـ PowerShell (عشان يبقى Administrator): `notepad C:\DrBa7r\config\.env`.
+   كل `KEY='value'` لازم يبقى **في سطر لوحده** في أول السطر. أي سطر بيبدأ بـ `#` كومنت وكل اللي بعده بيتشال.
+   **متغيّرش أي قيمة**: بس افصل كل مفتاح في سطر. احفظ (Notepad بيحفظ UTF-8)، وارجع للخطوة 2.
+
+4. **شغّل الخدمة واستنى `/health`** (غيّر `3000` لو سطّبت بـ `-Port` تاني):
+
+   ```powershell
+   Restart-Service DrBa7r
+   Invoke-RestMethod http://localhost:3000/health
+   ```
+
+   لازم يرجع `status` = `ok` (أول تشغيل ممكن ياخد دقيقة: الـ migrations ومدير النظام). لو لسه بيقع: الخطوة 1.
+
+5. **ادخل بمدير النظام** من المتصفح (اسمه وباسورده اللي اتكتبوا وقت التسطيب): أول تشغيل عمله من `ADMIN_USERNAME` / `ADMIN_PASSWORD`.
+
+6. **شيل `ADMIN_PASSWORD` من `.env`** (بعد ما تتأكد إن الدخول شغال)، بنفس الدالة اللي التسطيب بيستخدمها:
+
+   ```powershell
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+   . C:\DrBa7r\installer\common.ps1
+   Remove-EnvKey -Path C:\DrBa7r\config\.env -Key ADMIN_PASSWORD
+   ```
+
+   (أو امسح السطر بإيدك من Notepad.) وبعدين الخطوة 2 تاني ولازم تقول `ok`. مش محتاج Restart.
+
+7. **لو التسطيب كان بـ `-AllowNetwork`:** قواعد الـ Firewall (مرة لكل بورت):
+
+   ```powershell
+   New-NetFirewallRule -DisplayName 'DrBa7r ERP (TCP 3000)' -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow -Profile Private
+   New-NetFirewallRule -DisplayName 'DrBa7r ERP (TCP 8080)' -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow -Profile Private
+   ```
+
+8. **أول باك أب:** لازم يقول `Backup OK` (و `Second copy OK` لو فيه `BACKUP_COPY_DIR`):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File C:\DrBa7r\installer\backup-now.ps1
+   ```
+
+9. **اختصار الـ Desktop** (لكل المستخدمين؛ `8080` = الفرونت، أو بورت الـ API لو مفيش فرونت):
+
+   ```powershell
+   Set-Content -LiteralPath 'C:\Users\Public\Desktop\DrBa7r ERP.url' -Value "[InternetShortcut]`r`nURL=http://localhost:8080/" -Encoding ASCII
+   ```
+
+10. **اتأكد:** `services.msc` ← `DrBa7r` حالتها **Running** و Startup type **Automatic**؛ اقفل الجهاز وافتحه والسيستم يقوم لوحده؛
+    وكمّل **قايمة التسليم** (القسم 6).

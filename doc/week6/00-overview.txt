@@ -245,6 +245,12 @@ for the person who installs: doc/INSTALL_AR.md (Egyptian Arabic).
     SYSTEM, the service DrBa7r, /health, firewall with -AllowNetwork, first
     backup, desktop shortcut), backup-now.ps1, restore.ps1, uninstall.ps1;
     common.ps1 = their shared helpers.
+  - Task 9 fix (the first real install): install.ps1 wrote every setting
+    inside the comment line of .env (PowerShell: the comma binds tighter
+    than +). Fixed; install.ps1 now reads .env back with the app's own
+    dotenv (scripts/check-env.js, key names only) BEFORE the service is
+    created, and a failure after .env is written is finished by hand
+    (INSTALL_AR.md section 9). Log: CHANGES "Task 9 fix".
   - Tried on Linux (start.js + the frontend server); the Windows checklist
     (zip, install, reboot, backup + restore, the locked .env) is run by the
     owner on a Windows VM.
