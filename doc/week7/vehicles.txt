@@ -68,7 +68,7 @@ Vehicle object (what "data" contains)
   "custodyAccount": { "id": "...", "code": "110601", "name": "عهدة عربية ن ص ر 1234" }
 }
 The list, create and update answers have exactly this shape. GET /vehicles/:id
-adds documents, createdByUser, modifiedByUser, stock and custodyBalance (4).
+adds documents, createdByUser, modifiedByUser, stock and custodyBalance (3).
 
 ---------------------------------------------------------
 VEHICLES APIs
@@ -125,9 +125,7 @@ VEHICLES APIs
    contains, any case). A branch outside your scope -> [] (not 403).
    Response (200): { "message": "Vehicles returned successfully", "data": [ { ...vehicle object }, ... ] }
 
-3) (static routes first) -- none; /vehicles/:id is below.
-
-4) Get one vehicle
+3) Get one vehicle
    Method: GET
    URL: /vehicles/:id                                  (vehicles.view)
    The vehicle object + :
@@ -144,31 +142,31 @@ VEHICLES APIs
    Error (404, missing / deleted / another branch's):
      { "statusCode": 404, "message": "Vehicle with id X not found", "error": "Not Found", "code": "NOT_FOUND", "field": null }
 
-5) Update a vehicle
+4) Update a vehicle
    Method: PATCH
    URL: /vehicles/:id                                  (vehicles.manage)
-   Partial update of every field of 1 (not code, warehouseId, custodyAccountId:
-   400 "property X should not exist"). null clears brand, model, year,
+   Partial update of every field of 1. Do NOT send code (ignored, like in 1),
+   warehouseId / custodyAccountId (400 "property X should not exist"). null clears brand, model, year,
    capacityKg, driverId (= no driver), purchaseDate, purchasePrice, notes;
    null on plateNumber / name / branchId / status / currentOdometer -> 400.
    - plateNumber: the warehouse becomes "عربية <new plate>" and the custody
      "عهدة عربية <new plate>" in the same step.
    - branchId: only when the vehicle's stock is 0 (every row of its
      warehouse), its custody balance is 0 and it has no open (DRAFT) day
-     (days come with Task 3); the warehouse moves to the new branch with it.
+     (vehicle-days.txt); the warehouse moves to the new branch with it.
      The driver must work in the NEW branch: send the new driver (or
      "driverId": null) in the same request.
    - currentOdometer: a correction by hand (the audit log keeps who and
      from / to).
    Response (200): { "message": "Vehicle updated successfully", "data": { ...vehicle object } }
-   Errors (besides those of 1 and the 404 of 4), all 400 BAD_REQUEST field branchId:
+   Errors (besides those of 1 and the 404 of 3), all 400 BAD_REQUEST field branchId:
      { ..., "message": "The vehicle still has stock (1 item(s)): unload it before changing the branch", "code": "BAD_REQUEST", "field": "branchId" }
      { ..., "message": "The vehicle's custody balance is 50.00: settle it before changing the branch", "code": "BAD_REQUEST", "field": "branchId" }
      { ..., "message": "The vehicle has an open day: close or delete it before changing the branch", "code": "BAD_REQUEST", "field": "branchId" }
    and 400 BAD_REQUEST field driverId "The driver must work in the vehicle's
    branch" when the (new or kept) driver is of another branch.
 
-6) Delete a vehicle
+5) Delete a vehicle
    Method: DELETE
    URL: /vehicles/:id                                  (vehicles.manage)
    Soft delete, ONLY for a vehicle that never did anything (decision 20): no
@@ -180,7 +178,7 @@ VEHICLES APIs
    Response (200): { "message": "Vehicle deleted successfully", "data": null }
    Error (400):
      { "statusCode": 400, "message": "The vehicle has activity: set its status to INACTIVE instead", "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
-   Error (404): same as 4.
+   Error (404): same as 3.
 
 ---------------------------------------------------------
 VEHICLE DOCUMENTS (مستندات العربية: رخصة / تأمين / فحص)
@@ -197,9 +195,9 @@ Document object:
   "createdAt": "...", "updatedAt": "...", "deletedAt": null
 }
 The renewal (التجديد) = PATCH a new expiryDate (decision 5). The alerts report
-(documents about to expire) comes with Task 4.
+(documents about to expire): GET /reports/fleet-alerts (fleet-reports.txt).
 
-7) Add a document
+6) Add a document
    Method: POST
    URL: /vehicles/:id/documents                        (vehicles.manage)
    Body: { type (required), number? (1-50, trimmed), issueDate? "YYYY-MM-DD",
@@ -209,30 +207,30 @@ The renewal (التجديد) = PATCH a new expiryDate (decision 5). The alerts r
    Errors:
    - 400 expiryDate before issueDate
      { "statusCode": 400, "message": "expiryDate must be on or after issueDate", "error": "Bad Request", "code": "BAD_REQUEST", "field": "expiryDate" }
-   - 404 the vehicle (same as 4)
+   - 404 the vehicle (same as 3)
    - 400 VALIDATION_FAILED (type unknown, expiryDate missing ...)
 
-8) The documents of a vehicle
+7) The documents of a vehicle
    Method: GET
    URL: /vehicles/:id/documents                        (vehicles.view)
    The active documents, the next to expire first.
    Response (200): { "message": "Vehicle documents returned successfully", "data": [ ... ] }
 
-9) Update (renew) a document
+8) Update (renew) a document
    Method: PATCH
    URL: /vehicle-documents/:id                         (vehicles.manage)
    Partial: type, number, issueDate, expiryDate, notes. null clears number /
    issueDate / notes; null on type / expiryDate -> 400. The final expiryDate
-   must be on or after the final issueDate (same 400 as 7).
+   must be on or after the final issueDate (same 400 as 6).
    Response (200): { "message": "Vehicle document updated successfully", "data": { ...document } }
    Error (404, missing / deleted / its vehicle deleted or of another branch):
      { "statusCode": 404, "message": "Vehicle document with id X not found", "error": "Not Found", "code": "NOT_FOUND", "field": null }
 
-10) Delete a document
+9) Delete a document
    Method: DELETE
    URL: /vehicle-documents/:id                         (vehicles.manage)
    Soft delete. Response (200): { "message": "Vehicle document deleted successfully", "data": null }
-   Error (404): same as 9.
+   Error (404): same as 8.
 
 Audit log (Week 5): POST / PATCH / DELETE of a vehicle -> ONE line CREATE /
 UPDATE / DELETE, entityType "Vehicle", entityCode = its code, branchId = its
@@ -248,7 +246,9 @@ PROTECTIONS IN OLD MODULES (Week 7 rule 1; FRONTEND PART 0)
   PATCH /accounts/:id  isCash false       a vehicle's custody                    400 BAD_REQUEST field isCash "This account is the custody of vehicle VEH-123456"
   DELETE /accounts/:id                    a vehicle's custody                    400 BAD_REQUEST field id (same message)
   POST /accounts  parentId                under a vehicle's custody              400 BAD_REQUEST field parentId (same message)
-                                          (under 1106 itself: a system account, the old message)
+                                          (under 1106 itself, or under a custody that has journal
+                                          entries: 400 parentId too, with the old message "An account
+                                          can't be added under an account that has journal entries ...")
   PATCH /branch/:id cashAccountId         a vehicle's custody                    400 BAD_REQUEST field cashAccountId (same message)
   DELETE /employees/:id                   the driver of a vehicle not deleted    400 BAD_REQUEST field id "Employee is the driver of vehicle VEH-123456 (ن ص ر 1234)"
 Renaming the custody account (PATCH /accounts/:id name) is allowed; the next

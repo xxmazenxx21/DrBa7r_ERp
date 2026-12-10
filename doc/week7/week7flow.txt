@@ -1,0 +1,1181 @@
+DrBa7r ERP - WEEK 7 FLOW (the fleet / الأسطول: vehicles, their expenses and their days), start to finish
+=======================================================================================================
+
+This file is SELF-CONTAINED: you can understand and build the Week 7 fleet
+screens from it alone, even if you have never seen a van-sales system
+(section 1.1 is a short primer). Every term has its Arabic screen label next
+to it, e.g. Custody (العهدة). Every request, field, rule and error below was
+checked against the backend code, and every answer in section 5 is a REAL
+answer: an empty database, then requests.http from W2-0 to W7-30 (the Week 2,
+3, 4, 5, 6 and 7 big tests, in order) over HTTP, with the server's clock on
+2026-12-07. The same steps pass in npm run test:e2e (test/e2e/steps/week7.ts).
+
+Two readers:
+  - the frontend developer (paste this file into a Claude chat and ask), and
+  - Claude Code on the frontend repo (build the screens module by module from
+    section 11, using sections 5 - 10 for the exact requests, keys and errors).
+
+The module docs (every key, every error): doc/week7/vehicles.txt,
+doc/week7/vehicle-expenses.txt, doc/week7/vehicle-days.txt,
+doc/week7/fleet-reports.txt. What changed on OLD screens:
+doc/FRONTEND_WEEK7_READ_FIRST.txt PART 0 (read it first).
+
+Backend: run it locally with Docker (git pull origin main, then
+docker compose up -d --build). Base URL: http://localhost:3000
+Login: POST /auth/login { "username": "admin", "password": "admin123" }
+-> data.access_token. Send it on EVERY request:  Authorization: Bearer <token>
+
+General API rules (they apply to everything below):
+  - Every success response is   { "message": "...", "data": ... }
+  - Every error response is     { "statusCode", "message", "error", "code", "field" }
+    Translate errors with "code" (+ "field"), never by reading "message".
+    "message" is a string, or an ARRAY of strings for validation errors.
+  - An unknown body or query key -> 400 "property X should not exist".
+  - Dates are SENT as "YYYY-MM-DD". A document RETURNS them as
+    "2026-12-07T00:00:00.000Z" (take the first 10 characters, don't convert
+    the time zone); a REPORT returns "2026-12-07".
+  - Decimals are STRINGS. A saved column has no trailing zeros ("650",
+    "809.4"); a computed amount has 2 decimals ("809.40", "910.00"). Use
+    Number(value) before any math. Kilometres are numbers (50240).
+  - Weeks 2 - 6 are in doc/week2/week2flow.txt ... doc/week6/week6flow.txt.
+
+
+=====================================================================
+1. WHAT WEEK 7 IS
+=====================================================================
+The company has vans that carry its goods and sell them in the street. Week 7
+adds the fleet (الأسطول):
+  - the vehicles register (سجل العربيات): the van, its driver, its licence and
+    insurance (Task 1, 9 endpoints),
+  - the vehicle expense VX (مصروف عربية): fuel, maintenance, fines ... with its
+    journal entry (Task 2, 7 endpoints),
+  - the vehicle day VD (يومية العربية): opened in the morning, closed in the
+    evening with the settlement (التسوية) with the driver (Task 3, 8 endpoints),
+  - the fleet reports (تقارير الأسطول): the cost of each van, the alerts, the
+    drivers' debts, the employee statement (Task 4, 4 endpoints).
+28 new endpoints (213 in all), 11 new permissions (79 in all), 7 new accounts.
+No old number changed: every step of Weeks 2 - 6 gives the same answers.
+
+1.1 The fleet in 5 minutes (الأسطول باختصار)
+---------------------------------------------------------------------
+THE IDEA: a vehicle (عربية) = a WAREHOUSE that moves + a small CASH BOX with
+the driver. So POST /vehicles makes three things at once:
+    1. the vehicle itself                     (رقم اللوحة، السواق، العداد)
+    2. its warehouse "عربية <plate>"           مخزن العربية   -> the goods on it
+    3. its custody account "عهدة عربية <plate>" عهدة العربية   -> the money with the driver
+Because the van is a normal warehouse and its custody a normal cash account,
+the fleet is NOT a separate system. The old screens do the daily work:
+    Morning money (عهدة الصبح)   = a payment voucher (سند صرف) to the custody account
+    Loading (تحميل)              = a stock transfer (تحويل) main warehouse -> van
+    Selling (بيع)                = a sales invoice (فاتورة بيع) FROM the van's warehouse;
+                                   the cash paid goes to the custody by itself
+    Collecting (تحصيل)           = a receipt voucher (سند قبض) INTO the custody
+    Counting (جرد)               = a stock count on the van's warehouse
+    Unloading (تفريغ)            = a stock transfer van -> main warehouse
+Only two documents are new: the vehicle expense VX and the vehicle day VD.
+THE CUSTODY (العهدة) is the money the driver SHOULD have in his pocket: it
+goes up with the morning money, the van's cash sales and the collections; it
+goes down with what he pays from it (fuel). Its balance is never typed.
+THE DAY (اليومية) types almost nothing: it COLLECTS what the other screens
+did on that date for that van (the summary / الملخص). In the evening the
+accountant types one number, what the driver handed in (اللي سلّمه), and
+closes. The server compares:
+    expected (المتوقع) 910 - handed in (سلّم) 900 = shortage (عجز) 10
+and writes the settlement entry (قيد التسوية): the money moves to the company's
+cash box, the custody goes back to 0.00, and the shortage becomes a debt on
+the driver (account 1107 سلف وعهد الموظفين). He pays it later with a receipt
+voucher, party EMPLOYEE (موظف).
+GOODS SHORTAGE (عجز بضاعة): the count finds a missing brush. The count itself
+puts it on the company's loss. If the accountant decides the driver pays, he
+types its value in the day (goodsShortageAmount) and it joins his debt.
+FUEL USE (استهلاك البنزين), "fill to fill" (تفويلة لتفويلة): litres of every
+fill but the first ÷ the km between the first and the last fill × 100.
+
+1.2 What is NOT in Week 7 (decided; don't build screens for it)
+---------------------------------------------------------------------
+GPS · a mobile app for the driver · depreciation of vehicles · spare parts
+from the company's stock to a vehicle · vehicle rent contracts · input VAT on
+vehicle expenses · a fleet part in the Dashboard · a custody per driver
+(instead of per vehicle) · linking the sales invoice itself to a vehicle ·
+more than 99 vehicles.
+
+
+=====================================================================
+2. THE BIG PICTURE
+=====================================================================
+                      POST /vehicles (one transaction)
+              ┌───────────────┼────────────────────┐
+              v               v                    v
+          VEHICLE        its WAREHOUSE        its CUSTODY account
+        VEH-264588     "عربية ن ص ر 1234"     110601 (under 1106, cash)
+              │               │                    │
+   documents, driver   transfers, sales,     PV / RV / cash of the van's
+                        counts (Week 3)       sales / VX paid from it
+
+  One day of the van:
+   صباحًا   PV 500 ───────────────────────────────> custody  +500
+           VX fuel 650 (from the main cash box) ──> 5202 (the van's cost)
+           VD open (فتح اليومية), odometer 50,000
+           ST load 36 + 20 pieces ────────────────> the van's warehouse
+   نهارًا   SI sale 809.40, paid 500 ──────────────> custody  +500
+           RV collection 300 ─────────────────────> custody  +300
+           VX fuel 390 from the custody ──────────> custody  -390
+           deliveries: SI-2026-000003 اتسلّمت
+   مساءً    SC count: one brush missing
+           ST unload what is left
+           VD close (قفل اليومية): expected 910, handed 900 -> custody 0.00
+              └─> the settlement entry JE-2026-000028 -> سعيد owes 20.68
+   بعدين   RV 20.68, party «موظف» ────────────────> سعيد 0.00
+
+  Reports: fleet-costs   <- the entries' lines of the vehicle (money)
+                            + the documents (km, litres)
+           fleet-alerts  <- documents, driving licences, the next service
+           fleet-drivers <- account 1107 by employee
+
+  Every request -> AuthGuard (401) -> PermissionsGuard (403) -> validation
+                (400) -> branch scope (404 / 403) -> the rules (400 / 409)
+                -> one transaction: document + entry + audit line
+
+
+=====================================================================
+3. GLOSSARY
+=====================================================================
+3.1 The terms
+---------------------------------------------------------------------
+  Fleet (الأسطول)                    all the vehicles
+  Vehicle (عربية)                    a van; code VEH-123456
+  Plate number (رقم اللوحة)           unique, e.g. "ن ص ر 1234"
+  Driver (السواق)                    a normal employee, of the vehicle's branch
+  Van's warehouse (مخزن العربية)      warehouseId: the goods on the van
+  Custody (العهدة)                   custodyAccountId: the cash account of the van;
+                                    custodyBalance رصيد العهدة = what the driver should have
+  Odometer (العداد)                  kilometres, a whole number; currentOdometer العداد الحالي
+  Vehicle document (مستند العربية)    licence, insurance, inspection ... with an expiry date
+  Vehicle expense, VX (مصروف عربية)  money spent on a vehicle
+  On credit (آجل على مورد)           not paid now: the workshop (الورشة), a supplier, is owed
+  Next service (الصيانة الجاية)       nextServiceKm / nextServiceDate, on a maintenance
+  Vehicle day, VD (يومية العربية)     one van, one date; open (مفتوحة) -> closed (مقفولة)
+  Summary (الملخص)                   what happened to the van that day, collected live
+  Loads / unloads (تحميل / تفريغ)     transfers into / out of the van
+  Collection (تحصيل)                 a receipt voucher into the custody
+  Deliveries (التوصيلات)             office invoices the driver took to their customers
+  Settlement (التسوية)               closing the day: the custody back to 0.00
+  expectedAmount (المتوقع)           the custody balance up to the day's date
+  handedAmount (اللي سلّمه السواق)    the money he really gave
+  cashShortage (عجز نقدية)           expected - handed; NEGATIVE = surplus (زيادة عهدة)
+  goodsShortageAmount               عجز بضاعة على السواق: typed by the accountant, 0 = the
+                                    company takes the loss
+  driverCharge (المطلوب من السواق)   the cash shortage (if any) + the goods shortage
+  Negative custody (عهدة بالسالب)    he paid from his own pocket: the company pays him back
+  Employee balance (رصيد الموظف)     1107: + he owes us (عليه), - we owe him (له)
+  Employee statement (كشف حساب)      his lines on 1107
+  Fill to fill (تفويلة لتفويلة)       how fuelPer100Km (لتر / 100 كم) is computed
+  costPerKm (تكلفة الكيلو)           totalExpenses ÷ km
+  Alert (تنبيه)                      something expired or due soon
+
+3.2 The enum values
+---------------------------------------------------------------------
+  VehicleStatus         ACTIVE شغالة · MAINTENANCE في الصيانة · INACTIVE متوقفة
+  VehicleDocumentType   VEHICLE_LICENSE رخصة العربية · INSURANCE التأمين ·
+                        INSPECTION الفحص الفني · OTHER أخرى
+  VehicleExpenseType    FUEL بنزين / سولار · MAINTENANCE صيانة وقطع غيار ·
+                        LICENSE_INSURANCE رخص وتأمين · TOLLS كارتة ومواقف ·
+                        FINES مخالفات · OTHER أخرى
+  Expense status        DRAFT مسودة · POSTED مرحّل · CANCELLED ملغي
+  Day status            DRAFT مفتوحة · POSTED مقفولة · CANCELLED ملغية
+  Alert kind            VEHICLE_DOCUMENT مستند عربية · DRIVING_LICENSE رخصة سواق ·
+                        MAINTENANCE_DATE صيانة بالتاريخ · MAINTENANCE_KM صيانة بالكيلو
+  Voucher party (new)   EMPLOYEE موظف
+  Entry sourceType(new) VX مصروف عربية · VD يومية عربية
+
+3.3 The 7 new accounts (use the ids, never the codes)
+---------------------------------------------------------------------
+  acc-1106  1106  عهد العربيات          a GROUP: every custody is under it (110601, 110602 ...)
+  acc-1107  1107  سلف وعهد الموظفين      what the employees owe us; a line needs employeeId
+  acc-5202  5202  وقود العربيات          FUEL
+  acc-5203  5203  صيانة العربيات         MAINTENANCE
+  acc-5204  5204  رخص وتأمين العربيات    LICENSE_INSURANCE
+  acc-5205  5205  مصروفات عربيات أخرى    TOLLS, FINES, OTHER
+  acc-5206  5206  فروق العهد            the custody surplus
+
+3.4 The 11 new permissions (the group «الأسطول»)
+---------------------------------------------------------------------
+  key                       label                                  مدير محاسب بياع أمين-مخزن عرض-فقط
+  vehicles.view             عرض العربيات                            x    x     x     x        x
+  vehicles.manage           إدارة العربيات ومستنداتها                x
+  vehicle-expenses.view     عرض مصروفات العربيات                    x    x
+  vehicle-expenses.create   إنشاء مصروفات العربيات                  x    x
+  vehicle-expenses.post     ترحيل مصروفات العربيات                  x    x
+  vehicle-expenses.cancel   إلغاء مصروفات العربيات                  x    x
+  vehicle-days.view         عرض يوميات العربيات                     x    x           x
+  vehicle-days.create       إنشاء يوميات العربيات                   x    x
+  vehicle-days.post         قفل يوميات العربيات (الترحيل والتسوية)   x    x
+  vehicle-days.cancel       إلغاء يوميات العربيات                   x    x
+  reports.fleet             تقارير الأسطول                          x    x
+  Default roles now: مدير 77 · محاسب 48 · بياع 11 · أمين مخزن 12 · عرض فقط 8.
+  مدير النظام (isSuperAdmin) passes everything.
+
+3.5 The 28 new endpoints
+---------------------------------------------------------------------
+  POST   /vehicles                       vehicles.manage          إضافة عربية
+  GET    /vehicles                       vehicles.view            قائمة العربيات (no pages)
+  GET    /vehicles/:id                   vehicles.view            العربية + مستنداتها + بضاعتها + عهدتها
+  PATCH  /vehicles/:id                   vehicles.manage          تعديل
+  DELETE /vehicles/:id                   vehicles.manage          مسح (with no activity only)
+  POST   /vehicles/:id/documents         vehicles.manage          إضافة مستند
+  GET    /vehicles/:id/documents         vehicles.view            مستندات العربية
+  PATCH  /vehicle-documents/:id          vehicles.manage          تجديد / تعديل مستند
+  DELETE /vehicle-documents/:id          vehicles.manage          مسح مستند
+  POST   /vehicle-expenses               vehicle-expenses.create  مصروف جديد (مسودة)
+  GET    /vehicle-expenses               vehicle-expenses.view    القائمة (pages)
+  GET    /vehicle-expenses/:id           vehicle-expenses.view    مصروف واحد
+  PATCH  /vehicle-expenses/:id           vehicle-expenses.create  تعديل (DRAFT)
+  DELETE /vehicle-expenses/:id           vehicle-expenses.create  حذف (DRAFT)
+  POST   /vehicle-expenses/:id/post      vehicle-expenses.post    ترحيل
+  POST   /vehicle-expenses/:id/cancel    vehicle-expenses.cancel  إلغاء
+  POST   /vehicle-days                   vehicle-days.create      فتح يومية
+  GET    /vehicle-days                   vehicle-days.view        القائمة (pages)
+  GET    /vehicle-days/:id               vehicle-days.view        اليومية + التوصيلات + الملخص
+  PATCH  /vehicle-days/:id               vehicle-days.create      تعديل (DRAFT)
+  DELETE /vehicle-days/:id               vehicle-days.create      حذف (DRAFT)
+  PUT    /vehicle-days/:id/deliveries    vehicle-days.create      التوصيلات (the whole list)
+  POST   /vehicle-days/:id/post          vehicle-days.post        قفل اليومية
+  POST   /vehicle-days/:id/cancel        vehicle-days.cancel      إلغاء اليومية
+  GET    /reports/fleet-costs            reports.fleet            تكلفة الأسطول
+  GET    /reports/fleet-alerts           reports.fleet            التنبيهات
+  GET    /reports/fleet-drivers          reports.fleet            مديونية السواقين
+  GET    /employees/:id/statement        reports.accounts OR reports.fleet   كشف حساب الموظف
+
+
+=====================================================================
+4. THE DECISIONS AND THE RULES OF THE WEEK (and what they mean for the UI)
+=====================================================================
+The 20 decisions (taken by the owner)
+  1. No questions to the client: every decision is the safest choice.
+  2. A vehicle belongs to a branch and has ONE warehouse + ONE custody, made
+     with it. UI: never ask for them, never offer to create / delete them alone.
+  3. 7 new accounts with fixed ids (3.3).
+  4. A driver = an employee + licence number + expiry (two new optional fields
+     on the employee screen); he works in the vehicle's branch. UI: the driver
+     dropdown = the employees of the chosen branch.
+  5. Documents: licence, insurance, inspection, other. Renewing = a new expiry
+     date on the same row. UI: a button «تجديد» that edits expiryDate.
+  6. The odometer only goes UP by itself (the highest reading of an expense or
+     a day); a wrong one is corrected by hand (PATCH currentOdometer).
+  7. VX: DRAFT -> POSTED -> CANCELLED; the type decides the account; FUEL needs
+     litres + odometer. UI: the fields change with the type (11.3).
+  8. Paid from any cash account (a cash box, the bank, the van's custody) OR on
+     credit to a supplier. UI: a switch «مدفوع» / «آجل».
+  9. No VAT on vehicle expenses: the amount is the whole expense. UI: no tax field.
+ 10. A journal line can carry the vehicle (expense accounts only, optional) and
+     the employee (1107 only, required).
+ 11. Selling from a van: the money paid (paidAmount) and the refund of a return
+     go to ITS custody, not to the branch's cash box. UI: nothing changes; a
+     hint on the invoice «المدفوع هيتسجل على عهدة العربية» helps.
+ 12. Morning custody = a payment voucher, collection = a receipt voucher. UI:
+     shortcut buttons from the day that pre-fill those screens.
+ 13. VD: one per vehicle per date, one open at a time.
+ 14. Settlement: the driver hands in everything; shortage -> his debt (1107),
+     surplus -> 5206; negative custody -> he is paid back.
+ 15. Goods shortage: the company's loss unless the accountant types an amount.
+ 16. Deliveries: a list of posted invoices with a tick; the invoice never changes.
+ 17. Cancel: an expense any time; a day only if it is the van's LAST closed one;
+     the odometer never goes back.
+ 18. Reports: cost per vehicle, alerts, drivers' debts, employee statement.
+ 19. 11 permissions, the group «الأسطول».
+ 20. Delete a vehicle only with no activity; else status «متوقفة». UI: on that
+     400 offer to change the status.
+
+The 7 rules of Week 7 (the UI relies on them)
+  1. Vehicle = warehouse + custody, together: the old screens refuse to delete
+     or change them (section 7.2 "protections").
+  2. The entries of VX and VD are automatic: never typed, edited or cancelled
+     from the journal screen (cancel the document).
+  3. vehicleId on expense lines only; employeeId on 1107 only and required there.
+  4. The cash account of a sale depends on its warehouse (a van's -> its custody).
+  5. Branch scope everywhere: a user without branches.all sees his branch only.
+  6. Reports only read; money comes from the journal, km and litres from the
+     documents; the key is totalExpenses (no cost key, nothing hidden).
+  7. The old numbers don't change (npm run test:e2e checks them).
+
+
+=====================================================================
+5. THE FULL FLOW, STEP BY STEP (W7-0 ... W7-30)
+=====================================================================
+These are exactly the requests of requests.http, section "WEEK 7 - THE BIG
+TEST", right after "WEEK 6 - THE BIG TEST" on the same database (EMPTY before
+W2-0: a database you can throw away).
+Names from the earlier weeks: <maadiBranchId> (فرع المعادي, branch-635919 in
+this run), <maadiId> (مخزن المعادي), <nasrBranchId> (فرع مدينة نصر), <brushId>
+(فرشة, PRD-943092), <cartonId> (كرتونة = 12), <pieceId> (قطعة), <shifaId>
+(صيدلية الشفاء, CUS-988657), <saraToken> (sara, بياع in Nasr City). Ids and
+codes like PRD-... / VEH-... change on every run; document numbers (SI, JE,
+VX ...) are always these.
+Where Week 6 ended: JE-2026-000018, SI-2026-000004, ST-2026-000001,
+SC-2026-000001, RV-2026-000001, PV-2026-000002; cash 1101 9,300.88, الشفاء
+859.52, Maadi فرشة 73 @ 10.6818 and معجون نعناع 40 @ 25, trial balance
+15,050.40 = 15,050.40.
+In the answers below "..." = keys left out (the audit columns createdBy,
+createdDate, deletedAt ...; a nested object already shown above).
+
+------------------------------ A. THE VAN ---------------------------
+STEP W7-0 - The admin logs in
+---------------------------------------------------------------------
+  POST /auth/login  { "username": "admin", "password": "admin123" }
+Response 201 "Logged in successfully": data.access_token, data.user = { id,
+username "admin", branchId null, role { id "role-superadmin", name "مدير
+النظام", isSuperAdmin true }, permissions [ 79 keys A-Z ] }  (68 in Week 6)
+
+---------------------------------------------------------------------
+STEP W7-1 - The driver (السواق)
+---------------------------------------------------------------------
+Screen: الموظفين -> موظف جديد (employees.manage): the two new fields.
+  POST /employees/branch/<maadiBranchId>
+  { "fullName": "سعيد محمود", "jobTitle": "سائق",
+    "drivingLicenseNumber": "DL-778899", "drivingLicenseExpiry": "2026-12-31" }
+Response 201 "Employee created successfully":
+  data = { id: "<saidId>", code: "EMP-178631", fullName: "سعيد محمود",
+    nationalId: null, branchId: "<maadiBranchId>", jobTitle: "سائق", hireDate: null,
+    drivingLicenseNumber: "DL-778899",
+    drivingLicenseExpiry: "2026-12-31T00:00:00.000Z", ... }
+
+---------------------------------------------------------------------
+STEP W7-2 - The van (عربية جديدة)
+---------------------------------------------------------------------
+Screen: الأسطول -> العربيات -> عربية جديدة (vehicles.manage).
+  POST /vehicles
+  { "plateNumber": "ن ص ر 1234", "name": "ربع نقل", "brand": "Hyundai",
+    "year": 2022, "capacityKg": 1500, "branchId": "<maadiBranchId>",
+    "driverId": "<saidId>", "currentOdometer": 50000 }
+Response 201 "Vehicle created successfully":
+  data = { id: "<vanId>", code: "VEH-264588", plateNumber: "ن ص ر 1234",
+    name: "ربع نقل", brand: "Hyundai", model: null, year: 2022, capacityKg: "1500",
+    branchId: "<maadiBranchId>", driverId: "<saidId>", status: "ACTIVE",
+    currentOdometer: 50000, purchaseDate: null, purchasePrice: null,
+    warehouseId: "<vanWarehouseId>", custodyAccountId: "<custodyId>", notes: null,
+    branch: { id, code: "branch-635919", name: "فرع المعادي" },
+    driver: { id, code: "EMP-178631", fullName: "سعيد محمود",
+              drivingLicenseNumber: "DL-778899",
+              drivingLicenseExpiry: "2026-12-31T00:00:00.000Z" },
+    warehouse: { id, name: "عربية ن ص ر 1234", branchId: "<maadiBranchId>" },
+    custodyAccount: { id, code: "110601", name: "عهدة عربية ن ص ر 1234" }, ... }
+Keep warehouseId and custodyAccountId: every later step uses them.
+  GET /accounts/<custodyId>  -> 200: code "110601", parentId "acc-1106", isCash
+    true, isGroup false, systemKey null, balance "0.00"
+  GET /accounts/cash -> 200: 1101 الخزنة الرئيسية, 1102 البنك, 110601 عهدة عربية
+    ن ص ر 1234 (so the custody is in every cash dropdown)
+
+---------------------------------------------------------------------
+STEP W7-3 - Its licence and insurance (مستندات العربية)
+---------------------------------------------------------------------
+Screen: العربية -> tab المستندات (vehicles.manage).
+  POST /vehicles/<vanId>/documents
+  { "type": "VEHICLE_LICENSE", "number": "RT-55120", "expiryDate": "2027-06-30" }
+Response 201 "Vehicle document created successfully":
+  data = { id, vehicleId: "<vanId>", type: "VEHICLE_LICENSE", number: "RT-55120",
+           issueDate: null, expiryDate: "2027-06-30T00:00:00.000Z", notes: null, ... }
+  POST /vehicles/<vanId>/documents
+  { "type": "INSURANCE", "number": "INS-9031", "expiryDate": "2026-12-20" }  -> 201
+  GET /vehicles/<vanId> -> 200 "Vehicle returned successfully": the vehicle +
+    documents: [ INSURANCE INS-9031 2026-12-20, VEHICLE_LICENSE RT-55120 2027-06-30 ]
+               (the next to expire first),
+    stock: [],  custodyBalance: "0.00",  createdByUser: { id, username: "admin" },
+    modifiedByUser: null
+
+---------------------------------------------------------------------
+STEP W7-4 - Another branch doesn't see it (نطاق الفرع)
+---------------------------------------------------------------------
+sara is a بياع in Nasr City; the van is in Maadi.
+  GET /vehicles          (sara) -> 200 "Vehicles returned successfully", data []
+  GET /vehicles/<vanId>  (sara) -> 404 { "statusCode": 404, "message": "Vehicle with id <vanId> not found",
+                                         "error": "Not Found", "code": "NOT_FOUND", "field": null }
+  POST /vehicles { ... } (sara) -> 403 { "statusCode": 403, "message": "You do not have permission to do this",
+                                         "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+
+---------------------------- B. EXPENSES ----------------------------
+STEP W7-5 - The morning custody (عهدة الصبح): 500
+---------------------------------------------------------------------
+Screen: سندات الصرف (payment-vouchers.create / post), or a shortcut from the
+day. Party = ACCOUNT (حساب), the account = the van's custody.
+  POST /payment-vouchers
+  { "voucherDate": "2026-12-07", "branchId": "<maadiBranchId>",
+    "cashAccountId": "acc-1101", "partyType": "ACCOUNT",
+    "accountId": "<custodyId>", "amount": 500, "notes": "عهدة سعيد" }
+Response 201 "Payment voucher created successfully": data = { id, code:
+  "PV-2026-000003", voucherType: "PAYMENT", status: "DRAFT", partyType: "ACCOUNT",
+  customerId: null, supplierId: null, employeeId: null, amount: "500",
+  account: { id, code: "110601", name: "عهدة عربية ن ص ر 1234" }, employee: null,
+  journalEntry: null, ... }
+  POST /payment-vouchers/<id>/post   -> 201 POSTED, journalEntry JE-2026-000019:
+    110601 debit 500 / 1101 credit 500. The van's custodyBalance is "500.00".
+
+---------------------------------------------------------------------
+STEP W7-6 - Fuel (بنزين): 50 litres, 650, from the main cash box
+---------------------------------------------------------------------
+Screen: الأسطول -> مصروفات العربيات -> مصروف جديد (vehicle-expenses.create).
+  POST /vehicle-expenses
+  { "vehicleId": "<vanId>", "expenseDate": "2026-12-07", "type": "FUEL",
+    "amount": 650, "liters": 50, "odometer": 50000, "cashAccountId": "acc-1101" }
+Response 201 "Vehicle expense created successfully":
+  data = { id, code: "VX-2026-000001", expenseDate: "2026-12-07T00:00:00.000Z",
+    status: "DRAFT", vehicleId: "<vanId>", branchId: "<maadiBranchId>",
+    driverId: "<saidId>", type: "FUEL", amount: "650", liters: "50", odometer: 50000,
+    nextServiceKm: null, nextServiceDate: null, cashAccountId: "acc-1101",
+    supplierId: null, reference: null, notes: null, journalEntryId: null,
+    vehicle: { id, code: "VEH-264588", plateNumber: "ن ص ر 1234", name: "ربع نقل" },
+    driver: { id, code: "EMP-178631", fullName: "سعيد محمود" },
+    branch: { id, code, name: "فرع المعادي" },
+    cashAccount: { id: "acc-1101", code: "1101", name: "الخزنة الرئيسية" },
+    supplier: null, journalEntry: null, createdByUser: { id, username: "admin" }, ... }
+The branch and the driver came from the van: they were not sent.
+  POST /vehicle-expenses/<id>/post
+Response 201 "Vehicle expense posted successfully": the same object with
+  status "POSTED", journalEntry { id, code: "JE-2026-000020" }.
+  GET /journal-entries/<entryId> -> 200:
+    sourceType "VX", sourceCode "VX-2026-000001", description
+    "مصروف عربية VX-2026-000001 - ن ص ر 1234 - بنزين", totalDebit "650"
+    line 1  5202 وقود العربيات   debit "650"   vehicle { id, plateNumber "ن ص ر 1234" }
+    line 2  1101 الخزنة الرئيسية  credit "650"  vehicle null
+
+---------------------------------------------------------------------
+STEP W7-7 / W7-8 - Maintenance on credit to the workshop (صيانة آجل على الورشة)
+---------------------------------------------------------------------
+  POST /supplier  { "name": "ورشة الأمانة" }  -> 201, code SUP-666690 (<workshopId>)
+  POST /vehicle-expenses
+  { "vehicleId": "<vanId>", "expenseDate": "2026-12-07", "type": "MAINTENANCE",
+    "amount": 450, "odometer": 50000, "nextServiceKm": 50500,
+    "supplierId": "<workshopId>", "notes": "تغيير زيت وفلتر" }
+Response 201: VX-2026-000002 DRAFT, cashAccount null, supplier { id, code
+"SUP-666690", name "ورشة الأمانة" }, nextServiceKm 50500.
+  POST /vehicle-expenses/<id>/post -> 201 POSTED, JE-2026-000021:
+    5203 صيانة العربيات debit 450 (the van) / 2101 الموردين credit 450 (the workshop)
+We now owe the workshop 450.00 (pay it later with a normal payment voucher,
+party SUPPLIER); the cash box is 8,150.88. The next service at 50,500 km feeds
+the alerts (W7-26).
+
+---------------------------------------------------------------------
+STEP W7-9 - What is refused
+---------------------------------------------------------------------
+  Fuel without litres:
+  POST /vehicle-expenses { ... "type": "FUEL", "amount": 100, "odometer": 50000, "cashAccountId": "acc-1101" }
+  -> 400 { "statusCode": 400, "message": [ "liters is required when type is FUEL" ],
+           "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "liters" }
+  A manual entry with a vehicle on a line of the cash box:
+  POST /journal-entries { "lines": [ { "accountId": "acc-1101", "debit": 100, "vehicleId": "<vanId>" }, ... ] }
+  -> 400 { "statusCode": 400, "message": "vehicleId is only allowed on an expense account",
+           "error": "Bad Request", "code": "BAD_REQUEST", "field": "lines.0.vehicleId" }
+  GET /accounts/integrity -> 200 ok true; PARTY_LINES has 2 new numbers:
+    employeeLinesWithoutEmployeeId 0, vehicleLinesOnNonExpenseAccounts 0.
+
+----------------------------- C. THE DAY ----------------------------
+STEP W7-10 - Open the day (فتح اليومية)
+---------------------------------------------------------------------
+Screen: الأسطول -> يوميات العربيات -> فتح يومية (vehicle-days.create).
+  POST /vehicle-days
+  { "vehicleId": "<vanId>", "dayDate": "2026-12-07", "odometerStart": 50000 }
+Response 201 "Vehicle day opened successfully":
+  data = { id: "<dayId>", code: "VD-2026-000001", dayDate: "2026-12-07T00:00:00.000Z",
+    status: "DRAFT", vehicleId, branchId, driverId: "<saidId>",
+    odometerStart: 50000, odometerEnd: null, handedAmount: null, cashAccountId: null,
+    goodsShortageAmount: "0", expectedAmount: null, cashShortage: null, notes: null,
+    journalEntryId: null, vehicle: {...}, driver: {...}, branch: {...},
+    cashAccount: null, journalEntry: null, deliveries: [],
+    summary: { loads: [], unloads: [],
+      sales: { count: 0, netTotal: "0.00", paid: "0.00", remaining: "0.00", invoices: [] },
+      returns: { count: 0, netTotal: "0.00", refund: "0.00", returns: [] },
+      counts: [], deliveries: [],
+      custody: { opening: "0.00", lines: [ { sourceType: "PV", sourceCode: "PV-2026-000003",
+                   description: "سند صرف PV-2026-000003 - عهدة سعيد", in: "500.00", out: "0.00" } ],
+                 in: "500.00", out: "0.00", expected: "500.00" },
+      vanStock: [], km: null, driverCharge: "0.00" } }
+The voucher of W7-5 is already in the summary: same date, same custody.
+
+---------------------------------------------------------------------
+STEP W7-11 - Loading (تحميل): a stock transfer to the van
+---------------------------------------------------------------------
+Screen: تحويلات المخازن (stock-transfers.create / post).
+  POST /stock-transfers
+  { "transferDate": "2026-12-07", "fromWarehouseId": "<maadiId>",
+    "toWarehouseId": "<vanWarehouseId>",
+    "lines": [ { "productId": "<brushId>", "itemUnitId": "<cartonId>", "quantity": 3 },
+               { "productId": "<pasteId>", "itemUnitId": "<pieceId>", "quantity": 20 } ] }
+  -> 201 ST-2026-000002 DRAFT; POST /stock-transfers/<id>/post -> 201 POSTED,
+  totalCost "884.54", JE-2026-000022 (1104 the van debit / 1104 Maadi credit).
+On the van: فرشة 36 (3 cartons × 12), معجون 20. In Maadi: فرشة 37, معجون 20.
+
+---------------------------------------------------------------------
+STEP W7-12 / W7-13 - A sale from the van (بيع من العربية)
+---------------------------------------------------------------------
+  POST /customer { "name": "سوبر ماركت النور" } -> 201, CUS-792521 (<nourId>)
+Screen: فواتير البيع (sales-invoices.create / post), the warehouse = the van's.
+  POST /sales-invoices
+  { "invoiceDate": "2026-12-07", "paymentType": "CREDIT", "customerId": "<nourId>",
+    "branchId": "<maadiBranchId>", "warehouseId": "<vanWarehouseId>",
+    "taxPercent": 14, "paidAmount": 500,
+    "lines": [ { "productId": "<brushId>", "itemUnitId": "<cartonId>", "quantity": 2, "unitPrice": 180 },
+               { "productId": "<pasteId>", "itemUnitId": "<pieceId>", "quantity": 10, "unitPrice": 35 } ] }
+Response 201: SI-2026-000005 DRAFT, subTotal "710", taxValue "99.4", netTotal
+"809.4", paidAmount "500", remainingAmount "309.4".
+  POST /sales-invoices/<id>/post -> 201 POSTED, totalCost "506.36", grossProfit 203.64.
+JE-2026-000023 (1,815.76 each side):
+  1103 العملاء (النور) debit 809.40 · 4101 المبيعات credit 710.00 ·
+  2102 ضريبة المبيعات credit 99.40 · 110601 عهدة العربية debit 500.00 (NOT 1101!) ·
+  1103 (النور) credit 500.00 · 5101 تكلفة البضاعة debit 506.36 · 1104 المخزون (the
+  van) credit 506.36
+النور owes 309.40. The driver has 500 more: the custody is 1,000.00.
+
+---------------------------------------------------------------------
+STEP W7-14 - Collection (تحصيل): 300 from صيدلية الشفاء
+---------------------------------------------------------------------
+Screen: سندات القبض; «الخزنة» = the van's custody.
+  POST /receipt-vouchers
+  { "voucherDate": "2026-12-07", "branchId": "<maadiBranchId>",
+    "cashAccountId": "<custodyId>", "partyType": "CUSTOMER",
+    "customerId": "<shifaId>", "amount": 300 }
+  -> 201 RV-2026-000002 DRAFT; post -> 201 POSTED, JE-2026-000024: 110601 debit
+  300 / 1103 (الشفاء) credit 300. الشفاء 559.52, the custody 1,300.00.
+
+---------------------------------------------------------------------
+STEP W7-15 - A delivery (توصيل)
+---------------------------------------------------------------------
+Screen: the day -> التوصيلات. سعيد took the invoice of 30 November to الشفاء.
+  PUT /vehicle-days/<dayId>/deliveries
+  { "deliveries": [ { "salesInvoiceId": "<SI-2026-000003>", "delivered": true } ] }
+Response 200 "Vehicle day deliveries updated successfully": the whole day;
+  deliveries: [ { id, salesInvoiceId, delivered: true, notes: null,
+    salesInvoice: { id, code: "SI-2026-000003", invoiceDate: "2026-11-30T00:00:00.000Z",
+      status: "POSTED", netTotal: "779.76", customer: { id, code: "CUS-988657", name: "صيدلية الشفاء" } } } ]
+The list is REPLACED each time: send all the invoices, not only the new one.
+
+---------------------------------------------------------------------
+STEP W7-16 - Fuel from the custody (بنزين من العهدة): 390
+---------------------------------------------------------------------
+  POST /vehicle-expenses
+  { "vehicleId": "<vanId>", "expenseDate": "2026-12-07", "type": "FUEL", "amount": 390,
+    "liters": 30, "odometer": 50240, "cashAccountId": "<custodyId>" }
+  -> 201 VX-2026-000003 DRAFT; post -> 201 POSTED, JE-2026-000025: 5202 debit 390
+  (the van) / 110601 credit 390. The custody is 910.00; the van's
+  currentOdometer went up to 50240.
+
+---------------------------------------------------------------------
+STEP W7-17 - Count the van (جرد العربية)
+---------------------------------------------------------------------
+Screen: الجرد (stock-counts.create / post); the warehouse = the van's.
+  POST /stock-counts { "countDate": "2026-12-07", "warehouseId": "<vanWarehouseId>" }
+  -> 201 SC-2026-000002 DRAFT, lines: معجون systemQuantity "10", فرشة systemQuantity "12"
+  PATCH /stock-counts/<id>/lines
+  { "lines": [ { "lineId": "<فرشة line>", "countedQuantity": 11 },
+               { "lineId": "<معجون line>", "countedQuantity": 10 } ] }   -> 200
+  POST /stock-counts/<id>/post -> 201 POSTED, فرشة difference "-1", unitCost "10.6818";
+  JE-2026-000026: 5102 فروق وتسويات المخزون debit 10.68 / 1104 (the van) credit 10.68.
+The lines have no fixed order between products: find yours by product.id.
+
+---------------------------------------------------------------------
+STEP W7-18 - Unloading (تفريغ)
+---------------------------------------------------------------------
+  POST /stock-transfers from <vanWarehouseId> to <maadiId>: 11 فرشة + 10 معجون
+  -> 201 ST-2026-000003; post -> 201 POSTED, totalCost "367.5", JE-2026-000027.
+The van is empty; Maadi: فرشة 48, معجون 30.
+
+---------------------------------------------------------------------
+STEP W7-19 - The day so far (الملخص)
+---------------------------------------------------------------------
+  GET /vehicle-days/<dayId>
+Response 200 "Vehicle day returned successfully", status DRAFT, data.summary:
+  {
+    loads:   [ { id, code: "ST-2026-000002", lines: [
+                 { product: { id, code: "PRD-286492", name: "معجون نعناع" }, quantity: "20" },
+                 { product: { id, code: "PRD-943092", name: "فرشة" }, quantity: "36" } ] } ],
+    unloads: [ { id, code: "ST-2026-000003", lines: [ معجون نعناع "10", فرشة "11" ] } ],
+    sales:   { count: 1, netTotal: "809.40", paid: "500.00", remaining: "309.40",
+               invoices: [ { id, code: "SI-2026-000005",
+                             customer: { id, code: "CUS-792521", name: "سوبر ماركت النور" },
+                             netTotal: "809.40", paid: "500.00" } ] },
+    returns: { count: 0, netTotal: "0.00", refund: "0.00", returns: [] },
+    counts:  [ { id, code: "SC-2026-000002", lines: [ { product: { ... فرشة }, difference: "-1" } ] } ],
+    deliveries: [ { salesInvoiceId, code: "SI-2026-000003", customer: { ... صيدلية الشفاء },
+                    netTotal: "779.76", delivered: true } ],
+    custody: { opening: "0.00", lines: [
+        { sourceType: "PV", sourceCode: "PV-2026-000003", description: "سند صرف PV-2026-000003 - عهدة سعيد", in: "500.00", out: "0.00" },
+        { sourceType: "SI", sourceCode: "SI-2026-000005", description: "مقبوض مع الفاتورة SI-2026-000005", in: "500.00", out: "0.00" },
+        { sourceType: "RV", sourceCode: "RV-2026-000002", description: "سند قبض RV-2026-000002 - صيدلية الشفاء", in: "300.00", out: "0.00" },
+        { sourceType: "VX", sourceCode: "VX-2026-000003", description: "مصروف عربية VX-2026-000003 - ن ص ر 1234 - بنزين", in: "0.00", out: "390.00" } ],
+      in: "1300.00", out: "390.00", expected: "910.00" },
+    vanStock: [], km: null, driverCharge: "0.00"
+  }
+Read it: سعيد should have 910.00. (The 650 of fuel is not here: it was paid
+from the company's cash box, not from the custody.)
+
+---------------------------------------------------------------------
+STEP W7-20 - Close the day (قفل اليومية) and settle with the driver
+---------------------------------------------------------------------
+He hands in 900; the accountant charges him the missing brush (10.68).
+  PATCH /vehicle-days/<dayId>
+  { "odometerEnd": 50240, "handedAmount": 900, "goodsShortageAmount": 10.68 }
+Response 200 "Vehicle day updated successfully": still DRAFT, handedAmount "900",
+  goodsShortageAmount "10.68", expectedAmount null.
+  POST /vehicle-days/<dayId>/post      (no body; vehicle-days.post)
+Response 201 "Vehicle day closed successfully": status "POSTED",
+  expectedAmount "910", cashShortage "10", journalEntry { id, code: "JE-2026-000028" },
+  summary.km 240, summary.driverCharge "20.68".
+  GET /journal-entries?sourceCode=VD-2026-000001 -> 200, one entry: sourceType "VD",
+  "يومية عربية VD-2026-000001 - ن ص ر 1234 - سعيد محمود", totalDebit "920.68".
+THE SETTLEMENT ENTRY (قيد التسوية) JE-2026-000028:
+  account                                debit     credit   why
+  1101  الخزنة الرئيسية                  900.00             what he handed in
+  110601 عهدة عربية ن ص ر 1234                     910.00   the custody goes to 0.00
+  1107  سلف وعهد الموظفين (سعيد)          10.00             "عجز نقدية" (910 - 900)
+  1107  سلف وعهد الموظفين (سعيد)          10.68             "عجز بضاعة" (the brush)
+  5102  فروق وتسويات المخزون                        10.68   "عجز بضاعة على السواق": the count put the
+                                                            loss on the company; now it is his
+                                 total   920.68    920.68
+After it: the custody 0.00, سعيد owes 20.68, the cash box 9,050.88.
+
+---------------------------------------------------------------------
+STEP W7-21 - What is refused
+---------------------------------------------------------------------
+  POST /vehicle-days/<dayId>/post again
+  -> 409 { "statusCode": 409, "message": "This vehicle day is POSTED: only a DRAFT vehicle day can be posted",
+           "error": "Conflict", "code": "INVALID_STATUS", "field": "status" }
+  POST /vehicle-days { the same van, "dayDate": "2026-12-07" }
+  -> 400 { "statusCode": 400, "message": "The vehicle already has a day on 2026-12-07 (VD-2026-000001)",
+           "error": "Bad Request", "code": "BAD_REQUEST", "field": "dayDate" }
+  GET /accounts/integrity -> 200 ok true; "عربية ن ص ر 1234" ledger "0.00", stock "0.00".
+
+-------------------------- D. THE REPORTS ---------------------------
+STEP W7-22 - Who owes us? (مديونية السواقين)
+---------------------------------------------------------------------
+Screen: تقارير الأسطول (reports.fleet).
+  GET /reports/fleet-drivers
+Response 200 "Fleet drivers report returned successfully":
+  data = { filters: { asOf: "2026-12-07", branchId: null },
+    rows: [ { employee: { id, code: "EMP-178631", fullName: "سعيد محمود" },
+              branch: { id, code: "branch-635919", name: "فرع المعادي" }, balance: "20.68" } ],
+    total: "20.68" }
+
+---------------------------------------------------------------------
+STEP W7-23 - His statement (كشف حساب الموظف)
+---------------------------------------------------------------------
+  GET /employees/<saidId>/statement
+Response 200 "Employee statement returned successfully":
+  data = { employee: { id, code: "EMP-178631", fullName: "سعيد محمود" }, openingBalance: "0.00",
+    lines: [
+      { date: "2026-12-07T00:00:00.000Z", entryId, entryCode: "JE-2026-000028", sourceType: "VD",
+        sourceId: "<dayId>", sourceCode: "VD-2026-000001", description: "عجز نقدية",
+        debit: "10.00", credit: "0.00", balance: "10.00" },
+      { ..., description: "عجز بضاعة", debit: "10.68", credit: "0.00", balance: "20.68" } ],
+    totalDebit: "20.68", totalCredit: "0.00", closingBalance: "20.68" }
+
+---------------------------------------------------------------------
+STEP W7-24 - He pays it back (سداد): a receipt voucher, party «موظف»
+---------------------------------------------------------------------
+  POST /receipt-vouchers
+  { "voucherDate": "2026-12-07", "branchId": "<maadiBranchId>", "cashAccountId": "acc-1101",
+    "partyType": "EMPLOYEE", "employeeId": "<saidId>", "amount": 20.68 }
+  -> 201 RV-2026-000003 DRAFT, employee { id, fullName: "سعيد محمود" }; post -> 201
+  POSTED, JE-2026-000029: 1101 debit 20.68 / 1107 (سعيد) credit 20.68.
+  GET /employees/<saidId> -> 200: the employee + "balance": "0.00"
+
+---------------------------------------------------------------------
+STEP W7-25 - What did the van cost? (تكلفة الأسطول)
+---------------------------------------------------------------------
+  GET /reports/fleet-costs?dateFrom=2026-12-01&dateTo=2026-12-07
+Response 200 "Fleet costs report returned successfully":
+  data = { filters: { dateFrom: "2026-12-01", dateTo: "2026-12-07", branchId: null, vehicleId: null },
+    rows: [ { vehicle: { id, code: "VEH-264588", plateNumber: "ن ص ر 1234", name: "ربع نقل" },
+      branch: { id, code, name: "فرع المعادي" }, driver: { id, code, fullName: "سعيد محمود" },
+      fuel: "1040.00", maintenance: "450.00", licenses: "0.00", other: "0.00",
+      totalExpenses: "1490.00", km: 240, liters: "80.00", fuelPer100Km: "12.50",
+      costPerKm: "6.21", netSales: "710.00", invoicesCount: 1 } ],
+    totals: { fuel: "1040.00", maintenance: "450.00", licenses: "0.00", other: "0.00",
+      totalExpenses: "1490.00", km: 240, liters: "80.00", fuelPer100Km: "12.50",
+      costPerKm: "6.21", netSales: "710.00", invoicesCount: 1 } }
+How: fuel 650 + 390; km 50,240 - 50,000; fuelPer100Km = 30 L (the second fill
+only) ÷ 240 × 100 = 12.50; costPerKm = 1,490 ÷ 240 = 6.21.
+
+---------------------------------------------------------------------
+STEP W7-26 - The alerts (التنبيهات)
+---------------------------------------------------------------------
+  GET /reports/fleet-alerts?days=30&km=500
+Response 200 "Fleet alerts returned successfully":
+  data = { filters: { today: "2026-12-07", days: 30, km: 500, branchId: null }, count: 3, rows: [
+    { kind: "VEHICLE_DOCUMENT", vehicle: {...}, driver: {...}, documentType: "INSURANCE",
+      documentNumber: "INS-9031", dueDate: "2026-12-20", daysLeft: 13,
+      nextServiceKm: null, currentOdometer: null, kmLeft: null, expired: false },
+    { kind: "DRIVING_LICENSE", vehicle: {...}, driver: {...}, documentType: null,
+      documentNumber: "DL-778899", dueDate: "2026-12-31", daysLeft: 24,
+      nextServiceKm: null, currentOdometer: null, kmLeft: null, expired: false },
+    { kind: "MAINTENANCE_KM", vehicle: {...}, driver: {...}, documentType: null, documentNumber: null,
+      dueDate: null, daysLeft: null, nextServiceKm: 50500, currentOdometer: 50240, kmLeft: 260,
+      expired: false } ] }
+The licence (2027-06-30) is far: not listed.
+
+---------------------------------------------------------------------
+STEP W7-27 / W7-28 - sara may not; the van at the end
+---------------------------------------------------------------------
+  GET /reports/fleet-costs (sara) -> 403 FORBIDDEN, field null "You do not have permission to do this"
+  GET /vehicles/<vanId> -> 200: currentOdometer 50240, custodyBalance "0.00", stock [], 2 documents
+
+---------------------------------------------------------------------
+STEP W7-29 / W7-30 - The books balance (ميزان المراجعة)
+---------------------------------------------------------------------
+  GET /accounts/trial-balance -> 200, totals balanceDebit "16309.80" = balanceCredit "16309.80":
+    1101 9,071.56 Dr · 1103 868.92 Dr (الشفاء 559.52 + النور 309.40) · 1104 2,449.10 Dr ·
+    1105 189.00 Dr · 110601 0.00 · 1107 0.00 · 2101 450.00 Cr (the workshop) ·
+    2102 338.80 Cr · 3101 10,000.00 Cr · 3102 2,930.00 Cr · 4101 2,591.00 Cr ·
+    4102 171.00 Dr · 5101 1,788.18 Dr · 5102 32.04 Dr · 5201 250.00 Dr ·
+    5202 1,040.00 Dr · 5203 450.00 Dr
+  GET /accounts/integrity -> 200 ok true, 5 checks ok; DOCUMENTS_HAVE_ENTRIES 22
+    documents; INVENTORY_VALUE total difference "0.01" (Maadi, since Week 4)
+
+The whole day, entry by entry:
+  JE-2026-000019  PV-2026-000003   500.00   custody
+  JE-2026-000020  VX-2026-000001   650.00   fuel from the cash box
+  JE-2026-000021  VX-2026-000002   450.00   the workshop, on credit
+  JE-2026-000022  ST-2026-000002   884.54   loading
+  JE-2026-000023  SI-2026-000005 1,815.76   the van sale
+  JE-2026-000024  RV-2026-000002   300.00   collection
+  JE-2026-000025  VX-2026-000003   390.00   fuel from the custody
+  JE-2026-000026  SC-2026-000002    10.68   the missing brush
+  JE-2026-000027  ST-2026-000003   367.50   unloading
+  JE-2026-000028  VD-2026-000001   920.68   the settlement
+  JE-2026-000029  RV-2026-000003    20.68   سعيد pays
+
+5.1 More examples ("WEEK 7 - MORE EXAMPLES", the same data; real answers)
+---------------------------------------------------------------------
+Every change is undone at the end, so the numbers above stay.
+ 1) NEGATIVE CUSTODY (عهدة بالسالب): he paid 50 of tolls (كارتة) from an empty
+    custody on 2026-12-08: VX-2026-000004 TOLLS 50, cashAccountId = the custody.
+      POST /vehicle-days { dayDate "2026-12-08" } -> VD-2026-000002, summary.custody.expected "-50.00"
+      a second day while it is open -> 400 field vehicleId "VD-2026-000002 is still open"
+      close with no handedAmount -> 400 field handedAmount "handedAmount is required to close the day"
+      handedAmount 10, close -> 400 field handedAmount
+        "The custody balance is -50.00: handedAmount must be 0 (the driver is paid back)"
+      handedAmount 0, close -> 201 POSTED, expectedAmount "-50", cashShortage "0"
+      its entry: 110601 debit 50 / 1101 credit 50 "رد عهدة للسواق"
+ 2) A SURPLUS (زيادة عهدة): a collection of 100 into the custody on 2026-12-09,
+    VD-2026-000003, expected "100.00".
+      PATCH { cashAccountId: <custodyId> } -> 400 field cashAccountId
+        "cashAccountId can't be a vehicle custody account: use a cash box or a bank"
+      PATCH { handedAmount: 105 }, close -> 201, expectedAmount "100", cashShortage "-5", driverCharge "0.00"
+      its entry: 1101 debit 105 / 110601 credit 100 / 5206 فروق العهد credit 5 "زيادة عهدة"
+      GET /employees/<saidId> -> balance "0.00" (a surplus is never his)
+ 3) CANCEL THE LAST DAY ONLY (إلغاء آخر يومية):
+      cancel VD-2026-000002 -> 400 field id
+        "Only the vehicle's last closed day can be cancelled: cancel VD-2026-000003 first"
+      cancel VD-2026-000003 -> 201 CANCELLED; then VD-2026-000002 -> 201 CANCELLED
+      again -> 409 INVALID_STATUS "This vehicle day is CANCELLED: only a POSTED vehicle day can be cancelled"
+ 4) AN EXPENSE ON CREDIT, then cancelled (آجل ثم إلغاء):
+      cashAccountId AND supplierId -> 400 field cashAccountId "Send cashAccountId OR supplierId"
+      VX-2026-000005 MAINTENANCE 200 on the workshop, post -> the workshop "650.00"
+      PATCH it -> 409 "This vehicle expense is POSTED: only a DRAFT vehicle expense can be edited"
+      cancel -> 201 CANCELLED, the workshop "450.00"
+ 5) DELETE A VEHICLE (مسح عربية): a new van "م ع د 5678" gets the custody 110602.
+      the same plate -> 409 ALREADY_EXISTS field plateNumber "plateNumber already exists"
+      a day for it (no driver) -> 400 field driverId "The vehicle has no driver: send driverId"
+      DELETE /inventory/<its warehouse> -> 400 field id "This warehouse belongs to vehicle VEH-771681 (م ع د 5678)"
+      DELETE /accounts/<its custody> -> 400 field id "This account is the custody of vehicle VEH-771681"
+      PATCH /accounts/<its custody> { isCash: false } -> 400 field isCash, the same message
+      DELETE /employees/<saidId> -> 400 field id "Employee is the driver of vehicle VEH-482549 (ن ص ر 1234)"
+      DELETE /vehicles/<vanId> (the story's) -> 400 field id
+        "The vehicle has activity: set its status to INACTIVE instead"
+      DELETE /vehicles/<the new one> -> 200, data null; GET it, its warehouse, its custody -> 404
+      the same plate again -> 409 BELONGS_TO_DELETED "plateNumber belongs to a deleted vehicle"
+
+Dates (why some answers depend on the day you run requests.http)
+---------------------------------------------------------------------
+Every document of the story is dated 2026-12-07 by hand. Only the answers that
+mean "today" move: W7-22's asOf, W7-26's daysLeft (and, after 20 December, the
+insurance becomes expired: true with a minus daysLeft), and W7-25 without
+dates (= the month of today). Run before 2026-12-07, W7-22 gives rows [].
+The server doesn't refuse a date in the future on an expense or a day.
+
+
+=====================================================================
+6. STATES
+=====================================================================
+6.1 A vehicle (status, changed by hand with PATCH at any time)
+  ACTIVE شغالة        everything is allowed
+  MAINTENANCE في الصيانة   can't OPEN a day (400 field vehicleId "The vehicle is
+                      MAINTENANCE: only an ACTIVE vehicle can open a day");
+                      expenses and stock still allowed; still in the alerts
+  INACTIVE متوقفة     can't open a day; expenses still allowed; NOT in the alerts
+  deleted             only a vehicle that never did anything
+
+6.2 A vehicle expense VX
+  [new] ──POST──> DRAFT مسودة ──post ترحيل──> POSTED مرحّل ──cancel إلغاء──> CANCELLED ملغي
+                    │ PATCH / DELETE             (entry written,            (entry reversed,
+                    v                             odometer up)               odometer stays)
+                  deleted
+  Buttons: DRAFT تعديل · حذف · ترحيل | POSTED إلغاء · عرض القيد | CANCELLED عرض القيد
+
+6.3 A vehicle day VD
+  [new] ──POST──> DRAFT مفتوحة ──post قفل──> POSTED مقفولة ──cancel إلغاء──> CANCELLED ملغية
+                    │ PATCH / PUT deliveries   (settlement entry,        (entry reversed; the
+                    │ / DELETE                  odometer up)              date is free again)
+                    v
+                  deleted (the date is free again)
+  Buttons: DRAFT تعديل · التوصيلات · حذف · قفل | POSTED إلغاء · عرض القيد | CANCELLED عرض القيد (if any)
+  Only the LAST closed day of the vehicle can be cancelled.
+  A day with every amount 0 closes with NO entry (journalEntry null): hide «عرض القيد».
+
+6.4 A wrong status -> 409 INVALID_STATUS field status, always. The usual cause is
+two people on the same screen: reload the document and tell the user.
+
+
+=====================================================================
+7. LINKS BETWEEN RECORDS AND THE BLOCKS
+=====================================================================
+7.1 The links (from -> to)
+---------------------------------------------------------------------
+  vehicle.warehouseId        -> the warehouse: GET /product-inventory, transfers, invoices, counts
+  vehicle.custodyAccountId   -> the account: GET /accounts/:id/ledger = every move of the driver's money
+  vehicle.driverId           -> the employee
+  expense.vehicleId / driverId / supplierId / cashAccountId / journalEntry.id
+  day.vehicleId / driverId / cashAccountId / journalEntry.id
+  day.summary.loads / unloads[].id     -> GET /stock-transfers/:id
+  day.summary.sales.invoices[].id      -> GET /sales-invoices/:id
+  day.summary.returns.returns[].id     -> GET /sales-returns/:id
+  day.summary.counts[].id              -> GET /stock-counts/:id
+  day.summary.custody.lines[]          -> sourceType + sourceCode (PV, RV, SI, SR, VX, JE ...): no id,
+                                          search the screen by the code
+  entry.sourceType VX / VD + sourceId  -> GET /vehicle-expenses/:id / GET /vehicle-days/:id
+  entry line.vehicle / line.employee   -> the vehicle / the employee
+  employee                             -> GET /employees/:id/statement
+  fleet-costs row.vehicle.id           -> GET /vehicles/:id, or GET /vehicle-expenses?vehicleId=&dateFrom=&dateTo=
+  Lists by vehicle: GET /vehicle-expenses?vehicleId= · GET /vehicle-days?vehicleId= ·
+                    GET /journal-entries?vehicleId=
+
+7.2 The blocks (what the server refuses, and the error)
+---------------------------------------------------------------------
+  All: no token 401 UNAUTHORIZED · no permission 403 FORBIDDEN field null ·
+  a wrong body / query 400 VALIDATION_FAILED on the field · a missing / deleted /
+  other branch's id in the URL 404 NOT_FOUND field null.
+
+  VEHICLES
+  409 ALREADY_EXISTS plateNumber      the plate of another vehicle
+  409 BELONGS_TO_DELETED plateNumber  the plate of a deleted vehicle (it stays taken)
+  400 DOES_NOT_EXIST branchId / driverId
+  400 BAD_REQUEST driverId            "The driver must work in the vehicle's branch"
+  403 FORBIDDEN branchId              creating in / moving to another branch (no branches.all)
+  400 BAD_REQUEST branchId (moving)   "The vehicle still has stock (1 item(s)): unload it before changing the branch"
+                                      "The vehicle's custody balance is 50.00: settle it before changing the branch"
+                                      "The vehicle has an open day: close or delete it before changing the branch"
+  400 BAD_REQUEST id (delete)         "The vehicle has activity: set its status to INACTIVE instead"
+  400 BAD_REQUEST parentId            "No more codes under this account" (the 100th vehicle)
+  400 BAD_REQUEST expiryDate          "expiryDate must be on or after issueDate" (a document)
+
+  VEHICLE EXPENSES
+  400 VALIDATION_FAILED liters / odometer   required when type is FUEL; odometer when nextServiceKm is sent
+  400 BAD_REQUEST liters              "liters must be empty when type is TOLLS" (any type but FUEL)
+  400 BAD_REQUEST nextServiceKm       "... must be empty when type is FUEL" / "must be greater than odometer"
+  400 BAD_REQUEST nextServiceDate     "... must be empty ..." / "must be on or after expenseDate"
+  400 BAD_REQUEST cashAccountId       "Send cashAccountId OR supplierId" (both or none) / not a cash account
+  400 DOES_NOT_EXIST vehicleId / driverId / supplierId / cashAccountId
+  403 FORBIDDEN vehicleId             a vehicle of another branch
+  409 INVALID_STATUS status           edit / delete / post a non-DRAFT, cancel a non-POSTED
+
+  VEHICLE DAYS
+  opening:
+  400 BAD_REQUEST vehicleId           "The vehicle is MAINTENANCE: only an ACTIVE vehicle can open a day" /
+                                      "VD-2026-000001 is still open"
+  400 BAD_REQUEST driverId            "The vehicle has no driver: send driverId" / "The driver must work in the vehicle's branch"
+  400 BAD_REQUEST dayDate             "The vehicle already has a day on 2026-12-07 (VD-2026-000001)" /
+                                      "dayDate must be after the vehicle's last closed day (VD-..., 2026-12-07)"
+  403 FORBIDDEN vehicleId             a vehicle of another branch
+  editing / closing:
+  400 BAD_REQUEST odometerEnd         "odometerEnd must be greater than or equal to odometerStart"
+  400 BAD_REQUEST cashAccountId       not a cash account / "cashAccountId can't be a vehicle custody account: use a cash box or a bank"
+  400 BAD_REQUEST handedAmount        "handedAmount is required to close the day" /
+                                      "The custody balance is -50.00: handedAmount must be 0 (the driver is paid back)"
+  400 BAD_REQUEST dayDate             "The vehicle has a later closed day (VD-..., 2026-12-08)"
+  deliveries (field deliveries.N.salesInvoiceId):
+  400 DOES_NOT_EXIST / BAD_REQUEST    sent twice · not POSTED · another branch · "SI-... is already delivered in VD-..."
+  cancelling:
+  400 BAD_REQUEST id                  "Only the vehicle's last closed day can be cancelled: cancel VD-... first"
+  409 INVALID_STATUS status
+
+  REPORTS
+  404 NOT_FOUND                       ?branchId / ?vehicleId / the employee doesn't exist
+  403 FORBIDDEN branchId              another branch (no branches.all)
+  400 BAD_REQUEST dateTo              dateFrom after dateTo
+  400 VALIDATION_FAILED days / km     not a whole number, 0, over 3650 / 1000000
+
+  PROTECTIONS ON OLD SCREENS (full BEFORE / AFTER: FRONTEND PART 0)
+  DELETE /inventory/:id  (a van's)          400 id            "This warehouse belongs to vehicle VEH-... (plate)"
+  DELETE / PATCH isCash / child account of a custody, a branch's cash box = a custody
+                                            400 id / isCash / parentId / cashAccountId
+                                                              "This account is the custody of vehicle VEH-..."
+                                                              (a child of a custody with entries: 400 parentId, the
+                                                              old message "An account can't be added under ...")
+  DELETE /employees/:id  (a driver)         400 id            "Employee is the driver of vehicle VEH-... (plate)"
+  DELETE /employees/:id  (with a balance)   400 id            "Employee balance is 50.00: settle it before deleting"
+  DELETE /supplier/:id   (an expense on him) 400              "Supplier is used by 1 vehicle expense(s) and cannot be deleted"
+  a voucher, ACCOUNT on 1107                400 accountId     "accountId: use partyType EMPLOYEE for the employees account (1107)"
+  a manual line on 1107 without employee    400 lines.N.employeeId  "employeeId is required on the employees account (1107)"
+
+Suggested Arabic messages: the end of each module doc. The most used ones:
+  plateNumber ALREADY_EXISTS     رقم اللوحة ده متسجل لعربية تانية
+  id "has activity"              العربية عليها حركة: خلّي حالتها «متوقفة» بدل المسح
+  liters                         اكتب عدد اللترات
+  odometer                       اكتب قراية العداد
+  cashAccountId (expense)        اختر: اتدفع من خزنة، أو آجل على مورد (واحد بس)
+  cashAccountId (day)            اختر خزنة أو بنك (مش عهدة عربية)
+  handedAmount                   اكتب المبلغ اللي السواق سلّمه (لو العهدة بالسالب لازم يكون صفر)
+  dayDate                        العربية ليها يومية في التاريخ ده، أو التاريخ قبل آخر يومية مقفولة
+  vehicleId (day)                العربية مش شغالة، أو عندها يومية لسه مفتوحة
+  id (cancel a day)              ألغي آخر يومية مقفولة للعربية الأول
+  INVALID_STATUS                 حد غيّر حالة المستند: حدّث الصفحة
+
+
+=====================================================================
+8. DROPDOWNS AND LOOKUPS (which GET fills each field)
+=====================================================================
+  field                         request                                 needs
+  vehicle (expense form)        GET /vehicles                           vehicles.view
+  vehicle (open a day)          GET /vehicles?status=ACTIVE             vehicles.view
+  driver                        GET /employees/branch/<branchId>        employees.view or users.manage
+  branch                        GET /branch                             any user
+  paid from (expense)           GET /accounts/cash  (the custodies too) accounts.view or
+                                                                        receipt- / payment-vouchers.create
+  cash box (closing a day)      GET /accounts/cash MINUS the            the same
+                                custodyAccountId of every GET /vehicles
+  workshop (supplier)           GET /supplier                           suppliers.view
+  deliveries                    GET /sales-invoices?status=POSTED       sales-invoices.view
+                                (&branchId = the day's branch)
+  employee (voucher)            GET /employees                          employees.view or users.manage
+  the van as a warehouse        GET /inventory  (it is in the list)     any user
+  types / statuses / kinds      fixed lists, section 3.2                -
+  A custom role with the fleet keys only would get 403 on some of these lists:
+  hide or disable the field when its GET answers 403. مدير and محاسب have all
+  of them.
+  Pre-fill from the vehicle: driverId, odometer / odometerStart =
+  currentOdometer, and for the shortcut buttons warehouseId / custodyAccountId.
+
+
+=====================================================================
+9. HOW THE SERVER DECIDES
+=====================================================================
+  1. The custody balance (رصيد العهدة) = debit - credit of the custody's journal
+     lines (drafts not counted); never stored, never typed. For a day: the
+     lines dated UP TO dayDate, also from older days.
+  2. The summary is computed on every GET, from POSTED documents dated dayDate:
+     transfers into / out of the van's warehouse (loads / unloads), invoices
+     and returns of that warehouse, counts (only their lines with a difference),
+     the custody's
+     lines. vanStock is what is on the van NOW. After closing, expected = the
+     stored expectedAmount.
+  3. Closing: expectedAmount = the custody balance up to dayDate;
+     cashShortage = expectedAmount - handedAmount. Then the settlement entry:
+        #  account                           side    amount               when
+        1  the cash box                      debit   handedAmount         handed > 0
+        2  the custody                       credit  expectedAmount       expected > 0
+        3  1107 the driver «عجز نقدية»        debit   cashShortage         shortage
+        4  5206 «زيادة عهدة»                  credit  -cashShortage        surplus
+        5  the custody                       debit   -expectedAmount      negative custody
+        6  the cash box «رد عهدة للسواق»       credit  -expectedAmount      negative custody
+        7  1107 the driver «عجز بضاعة»        debit   goodsShortageAmount  > 0
+        8  5102 «عجز بضاعة على السواق»        credit  goodsShortageAmount  > 0
+     the cash box = the day's cashAccountId, else the branch's cash box, else 1101.
+     entryDate = dayDate. The custody is 0.00 after it.
+     Four cases:
+        expected  handed  goods   cashShortage  driverCharge   the entry
+          910      910      0        0            0.00         1101 Dr 910 / custody Cr 910
+          910      900    10.68     10           20.68         the story (W7-20)
+          100      105      0       -5            0.00         1101 Dr 105 / custody Cr 100 / 5206 Cr 5
+          -50        0      0        0            0.00         custody Dr 50 / 1101 Cr 50
+  4. A document entered LATE on a closed date (an old fuel receipt) is accepted:
+     it stays on the custody and the NEXT day settles it (summary.custody.opening).
+     Or cancel the day and open it again on the same date.
+  5. The expense's entry: the type's account debit (with the vehicle) / the
+     cash account, or 2101 + the supplier, credit. Date = expenseDate.
+  6. The odometer: posting an expense or closing a day sets currentOdometer to
+     the highest of (its value, the reading). A lower reading is accepted and
+     ignored. Cancelling never lowers it.
+  7. Driver of an expense / a day: not sent = the vehicle's driver. An expense
+     takes null (no driver); a day needs one.
+  8. The branch of an expense / a day = the vehicle's branch when it was made
+     (never sent).
+  9. fleet-costs: money = the counted journal lines with this vehicle (5202 /
+     5203 / 5204 / any other expense account = other); km = the highest - the
+     lowest reading of the period (posted expenses + posted days); fewer than 2
+     readings -> null; fewer than 2 fuel fills -> fuelPer100Km null. The totals'
+     ratios are computed from the totals, not averaged.
+ 10. fleet-alerts: vehicles not INACTIVE; documents and driving licences that
+     end within ?days (30) or already ended; the LAST posted maintenance that
+     has a next service: its date within ?days or its km within ?km (500).
+ 11. Numbers: VX-YYYY-000001 and VD-YYYY-000001 by the document's own date. A
+     deleted draft's number is not reused.
+
+
+=====================================================================
+10. LISTS
+=====================================================================
+  GET /vehicles            PLAIN ARRAY (no pages), by plate number.
+                           ?branchId &status &driverId &search (plate / name / code)
+  GET /vehicles/:id/documents   PLAIN ARRAY, the next to expire first
+  GET /vehicle-expenses    { items, meta: { page, pageSize, total, totalPages } }
+                           newest expenseDate first. ?page &pageSize (1 - 100,
+                           default 20) &vehicleId &driverId &type &status &branchId
+                           &supplierId &dateFrom &dateTo &search (code / reference / notes)
+  GET /vehicle-days        { items, meta }, newest dayDate first. ?page &pageSize
+                           &vehicleId &driverId &status &branchId &dateFrom &dateTo
+                           (the list has NO summary and NO deliveries: open the day)
+  fleet-costs              rows by plate + totals; no pages
+  fleet-alerts             count + rows: by daysLeft (the most urgent first), then
+                           the km rows by kmLeft; no pages
+  fleet-drivers            rows by name + total; only balances that are not 0.00
+  statement                lines by date; openingBalance / closingBalance; no pages
+  ?branchId of a branch that is not yours: the three lists -> empty; the three
+  /reports -> 403 field branchId.
+  Old lists: GET /receipt-vouchers and /payment-vouchers take ?partyType=EMPLOYEE
+  &employeeId=; GET /journal-entries takes ?employeeId= &vehicleId= &sourceType=VX / VD.
+
+
+=====================================================================
+11. BUILD ORDER FOR THE FRONTEND, MODULE BY MODULE
+=====================================================================
+Build and test in this order; each step works alone. Test with three users:
+admin (everything), a محاسب (no vehicles.manage), a بياع of another branch
+(sees no van).
+
+11.0 FIRST: PART 0 of doc/FRONTEND_WEEK7_READ_FIRST.txt (the old screens)
+---------------------------------------------------------------------
+  - the roles screen: 79 checkboxes in 10 groups, from GET /permissions;
+  - the employee form: رقم رخصة القيادة + تاريخ انتهاء الرخصة; the employee page:
+    الرصيد (balance) + a button كشف حساب;
+  - the two voucher screens: the fourth party «موظف» -> employeeId; hide 1107
+    in the ACCOUNT dropdown;
+  - the journal screen: on a line of acc-1107 a required «الموظف»; on a line of
+    an EXPENSE account an optional «العربية»; the labels VX / VD;
+  - the new 400 messages when deleting a van's warehouse, custody or driver.
+
+11.1 The menu «الأسطول»
+---------------------------------------------------------------------
+  العربيات (vehicles.view) · يوميات العربيات (vehicle-days.view) · مصروفات
+  العربيات (vehicle-expenses.view) · تقارير الأسطول (reports.fleet). Show an item
+  only when its key is in user.permissions. A red badge with the alerts' count
+  (GET /reports/fleet-alerts -> count) only for reports.fleet.
+
+11.2 Vehicles (العربيات)
+---------------------------------------------------------------------
+  List: رقم اللوحة · الاسم · الفرع · السواق · الحالة · العداد; filters الفرع /
+    الحالة / السواق / بحث. «عربية جديدة» for vehicles.manage.
+  Form (POST / PATCH):
+    plateNumber*   رقم اللوحة       1 - 30 characters
+    name*          الاسم / النوع     1 - 100
+    branchId*      الفرع            changing it clears the driver
+    driverId       السواق           the employees of that branch
+    brand, model   الماركة، الموديل   up to 50
+    year           سنة الصنع        1900 - 2100
+    capacityKg     الحمولة (كجم)     0 or more, 2 decimals
+    status         الحالة           ACTIVE by default
+    currentOdometer العداد الحالي    a whole number, 0 or more
+    purchaseDate / purchasePrice    تاريخ / سعر الشراء (information only)
+    notes          ملاحظات          up to 500
+    Never send warehouseId / custodyAccountId (400) or code (ignored).
+    PATCH: send only what changed; null clears an optional field.
+  Page (GET /vehicles/:id): the data + 3 cards: رصيد العهدة (custodyBalance),
+    البضاعة على العربية (stock: product, quantity; costPrice only with cost.view),
+    المستندات. Tabs: مصروفاتها (GET /vehicle-expenses?vehicleId=), يومياتها
+    (GET /vehicle-days?vehicleId=), حركة العهدة (GET /accounts/<custodyAccountId>/ledger).
+  Documents: type*, number, issueDate, expiryDate*, notes. Past = red, within
+    30 days = orange. «تجديد» = PATCH /vehicle-documents/:id { "expiryDate": "2027-12-20" }.
+  Delete: confirm; on the 400 "has activity" offer «خلّيها متوقفة» (PATCH status INACTIVE).
+
+11.3 Vehicle expenses (مصروفات العربيات)
+---------------------------------------------------------------------
+  List: الرقم · التاريخ · العربية · النوع · المبلغ · اتدفع من / المورد · الحالة.
+  Form: vehicleId*, expenseDate*, type*, amount* (> 0, 2 decimals), then:
+                       FUEL       MAINTENANCE   the 4 others
+    liters             required   hide          hide
+    odometer           required   optional *    optional
+    nextServiceKm      hide       optional *    hide
+    nextServiceDate    hide       optional      hide
+    * odometer is required when nextServiceKm is filled, and smaller than it.
+    A switch طريقة الدفع: «مدفوع» -> cashAccountId / «آجل على مورد» -> supplierId.
+    Send ONE of them only. driverId (pre-filled), reference رقم الإيصال (100),
+    notes (500). Never send branchId / code / status.
+    Switching the type or the payment of a saved draft: send the new field
+    only, the server clears the other.
+  Buttons: section 6.2. After ترحيل reload the vehicle (its odometer may move).
+  Quick forms help the user: «بنزين» (FUEL + litres + odometer) and «صيانة».
+
+11.4 Vehicle days (يوميات العربيات): the main screen of the week
+---------------------------------------------------------------------
+  List: الرقم · التاريخ · العربية · السواق · المتوقع · سلّم · العجز · الحالة.
+  OPEN (صباحًا): vehicle (ACTIVE only), dayDate (today), driver (pre-filled),
+    odometerStart (pre-filled with currentOdometer), notes.
+  THE DAY (one page, refresh = GET /:id), five cards from data.summary:
+    العهدة     opening رصيد أول + the lines (in / out) = expected المفروض معاه
+    المبيعات   sales (count, netTotal, paid, remaining) and returns
+    البضاعة    loads, unloads, counts (the differences), vanStock
+    التوصيلات  the list with a tick; «إضافة فاتورة»; always PUT the whole list:
+               { "deliveries": [ { "salesInvoiceId", "delivered", "notes" } ] }
+    العداد     odometerStart -> odometerEnd, km
+  Shortcut buttons, pre-filled with the van and the date:
+    «عهدة الصبح»  -> a PV: partyType ACCOUNT, accountId = custodyAccountId
+    «تحميل»       -> a transfer: toWarehouseId = warehouseId
+    «بيع»         -> an invoice: warehouseId = warehouseId, branchId = the day's
+    «تحصيل»       -> an RV: partyType CUSTOMER, cashAccountId = custodyAccountId
+    «بنزين»       -> an expense: FUEL, cashAccountId = custodyAccountId
+    «جرد»         -> a count: warehouseId; «تفريغ» -> a transfer: fromWarehouseId
+    (each only when the user has that screen's permission; each is posted on
+    its own screen: a DRAFT doesn't show in the summary)
+  CLOSE (مساءً, vehicle-days.post): a dialog:
+    المفروض معاه   summary.custody.expected            (read only)
+    سلّم كام؟       handedAmount*                       (0 and locked when expected < 0)
+    العجز / الزيادة  expected - handed                   (live: > 0 red «عجز على السواق»,
+                                                        < 0 «زيادة عهدة»)
+    عجز بضاعة على السواق  goodsShortageAmount (default 0) shown when counts has a difference
+    الخزنة اللي استلمت    cashAccountId (empty = the branch's; never a custody)
+    عداد آخر اليوم   odometerEnd (>= odometerStart)
+    «قفل اليومية هيعمل قيد التسوية. متأكد؟» -> PATCH the fields, then POST /:id/post.
+    If PATCH works and POST fails, the day is still open with the saved numbers.
+  CLOSED: المتوقع expectedAmount · سلّم handedAmount · العجز cashShortage (minus =
+    زيادة) · المطلوب من السواق summary.driverCharge · عرض القيد.
+  Print (in the browser): the summary + two signatures (السواق / المحاسب).
+
+11.5 Fleet reports (تقارير الأسطول)
+---------------------------------------------------------------------
+  تكلفة الأسطول: filters dateFrom / dateTo (fill them from data.filters), branch
+    (branches.all only), vehicle. Columns: العربية · السواق · وقود · صيانة · رخص
+    وتأمين · أخرى · الإجمالي · كم · لتر · لتر/100 كم · تكلفة الكيلو · صافي المبيعات ·
+    فواتير; the last row = totals. null -> «—». A van whose لتر/100 كم jumps is the
+    number the owner looks for (stolen fuel): show it big.
+  التنبيهات: one line per row, red when expired: «التأمين INS-9031 بيخلص 2026-12-20
+    (باقي 13 يوم)» · «رخصة سعيد محمود ...» · «الصيانة عند 50,500 كم (باقي 260 كم)».
+    Two filters: days, km.
+  مديونية السواقين: الموظف · الفرع · الرصيد (+ عليه / - له); click -> the statement;
+    «سداد» -> an RV, partyType EMPLOYEE, pre-filled.
+  كشف حساب الموظف: the customer statement's component, with data.employee.
+
+11.6 Test it end to end
+---------------------------------------------------------------------
+Repeat section 5 from the screens on an empty database after the Week 2 - 6
+steps: the custody must end at 0.00, سعيد at 0.00, the trial balance at
+16,309.80 = 16,309.80. Two checks without data: log in as a بياع (only «العربيات»
+in the menu, no buttons) and as an أمين مخزن (days read-only).
+
+
+=====================================================================
+12. BREAKING CHANGES FROM WEEKS 1 - 6 (short)
+=====================================================================
+The exact BEFORE / AFTER of each: doc/FRONTEND_WEEK7_READ_FIRST.txt PART 0.
+  0.1   login: 79 permission keys (68)
+  0.2   GET /permissions: 10 groups (9), the new «الأسطول»; the roles have more keys
+  0.3   7 new accounts; every van's custody is in GET /accounts/cash
+  0.4   a custody account can't be deleted / un-cashed / given a child / be a branch's cash box
+  0.5   a van's warehouse can't be deleted from the warehouses screen
+  0.6   a van's driver can't be deleted
+  0.7   employees: drivingLicenseNumber + drivingLicenseExpiry
+  0.8   vouchers: partyType EMPLOYEE; ACCOUNT on 1107 refused
+  0.9   journal lines: employeeId / vehicleId; 1107 needs an employee
+  0.10  an employee with a balance can't be deleted
+  0.11  a supplier with vehicle expenses can't be deleted / change his opening balance
+  0.12  the cash of a sale / return from a van goes to its custody
+  0.13  integrity: PARTY_LINES has 2 more numbers
+  0.14  a new entry sourceType VD
+  0.15  GET /employees/:id has balance
+  0.16  closing a day: the receiving box can't be ANY vehicle's custody
+Nothing else changed: no field was renamed or removed, no code, no status.

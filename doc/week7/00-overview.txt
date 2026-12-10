@@ -2,14 +2,17 @@ ERP API - Week 7 Overview (The fleet: الأسطول - العربيات ومصا
 ===========================================================================
 
 >>> Frontend: read doc/FRONTEND_WEEK7_READ_FIRST.txt first (everything new or
->>> changed in Week 7, updated with every task), then this file.
+>>> changed in Week 7), then doc/week7/week7flow.txt (the whole flow in one
+>>> file), then this file.
 >>> Every change to an earlier week's module / doc is logged in
 >>> doc/week7/CHANGES_TO_PREVIOUS_WEEKS.txt.
 
-The Week 7 files (more come with the tasks):
+The Week 7 files:
   doc/FRONTEND_WEEK7_READ_FIRST.txt         what changed (PART 0) and the new screens
   doc/week7/00-overview.txt                 this file: decisions, rules, modules by task,
                                             the 7 new accounts, the 11 new permissions
+  doc/week7/week7flow.txt                   the whole Week 7 flow: every screen, every endpoint,
+                                            W7-0 ... W7-30 with the real answers (self-contained)
   doc/week7/CHANGES_TO_PREVIOUS_WEEKS.txt   every change to Weeks 1 - 6
   doc/week7/vehicles.txt                    the vehicles and their documents (Task 1)
   doc/week7/vehicle-expenses.txt            the vehicle expenses VX (Task 2)
@@ -20,7 +23,7 @@ The Week 7 files (more come with the tasks):
 
 The task list is doc/week7/Week_7_Tasks.pdf (5 tasks, one per request).
 Week 6 Tasks 10 (update with one command) and 11 (docs + the big test) are
-postponed on purpose until the fleet is done.
+postponed on purpose until the fleet was done: they come next.
 
 Base URL
 --------
@@ -67,8 +70,8 @@ Final numbers (end of Task 4): custody 0.00 · سعيد 0.00 · workshop 450.00 
 16,309.80 · Maadi brush 48 · van cost 1,490.00 · 12.50 L/100 km.
 
 
-Where we are: Tasks 1 - 4 done (next: Task 5, docs + the whole big test)
-----------------------------------------------------------------------
+Where we are: all 5 tasks done
+------------------------------
 Task 1 (setup + the vehicles register) adds the WHOLE schema of the week in
 ONE migration (week7_fleet; Tasks 2 - 4 have no migration), the 7 accounts,
 the 11 permissions and the module vehicles (9 endpoints, 185 + 9 = 194):
@@ -109,6 +112,9 @@ has balance.
   - e2e W7-22 ... W7-30, the end of the story: the van cost 1,490.00, 240 km,
     12.50 L/100 km, 3 alerts, سعيد paid (JE-2026-000029), trial balance
     16,309.80 = 16,309.80.
+Task 5 (docs, no code): requests.http "WEEK 7 - THE BIG TEST" complete +
+"WEEK 7 - MORE EXAMPLES", doc/week7/week7flow.txt, every Week 7 doc checked
+again against the code.
 
 
 The cash account of a sale (Task 2, rule 4)

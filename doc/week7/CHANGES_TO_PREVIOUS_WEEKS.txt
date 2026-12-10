@@ -22,7 +22,7 @@ One section per task. Each entry says:
 Every Week 7 task updates this file in the same commit. The Week 4, 5 and 6
 files stay as they are.
 
-Last update: the fix after Week 7 Task 4 (the vehicle lock, the receiving box).
+Last update: Week 7 Task 5 (docs + the big test, the end of the week).
 
 
 =====================================================================
@@ -526,3 +526,45 @@ ONE message of Task 3 did: closing a vehicle day into a custody account now
 answers "cashAccountId can't be a vehicle custody account: use a cash box or
 a bank" (before: "cashAccountId can't be the custody of the same vehicle").
 See PART 0 entry 0.16.
+
+
+=====================================================================
+Task 5 - docs: week7flow.txt + the whole big test
+=====================================================================
+No code, no endpoint, no answer, no message changed (no new PART 0 entry).
+
+5.1 File / module : requests.http
+    Week          : Weeks 2 - 6 (the MORE EXAMPLES sections)
+    Change        : BEFORE: a NOTE said how far the codes / numbers in the
+                    comments had shifted because Week 7's story runs first.
+                    AFTER: the NOTE is gone; every comment has the real
+                    numbers of a run after W7-30 (JE / SI / ST / SC / RV / PV
+                    codes, Maadi 48, الشفاء 559.52, cash 9,071.56, trial
+                    balance 16,309.80 ...), checked over HTTP, all the
+                    requests of the file in order.
+                    One BODY changed: the W4 credit-limit sample (ex4rInvoice)
+                    sells 3 cartons (before: 1). Since W7-14 الشفاء owes 300
+                    less, so 1 carton no longer passed her 1,000 limit and the
+                    sample posted instead of showing CREDIT_LIMIT_EXCEEDED.
+                    It is refused and deleted like before: no number changes.
+    Why           : the samples must say what really happens.
+    Frontend      : no (samples only).
+
+5.2 File / module : README.md
+    Week          : all
+    Change        : Week 7 is no longer "in progress", its list has
+                    doc/week7/week7flow.txt; the big tests of Weeks 6 and 7;
+                    the e2e runs W2-0 ... W7-30.
+    Why           : the project rule.
+    Frontend      : no.
+
+5.3 File / module : CLAUDE.md, doc/ARCHITECTURE.md, doc/PROJECT_HISTORY.md
+    Week          : all
+    Change        : Week 7 = all 5 tasks done, how to run the e2e, what is
+                    next (the owner's review, the merge, then Week 6 Tasks 10
+                    and 11).
+    Why           : the project rule.
+    Frontend      : no.
+
+(The Week 7 docs corrected in this task - vehicles.txt, 00-overview.txt,
+FRONTEND 0.4 / 0.7 - belong to this week, so they are not listed here.)

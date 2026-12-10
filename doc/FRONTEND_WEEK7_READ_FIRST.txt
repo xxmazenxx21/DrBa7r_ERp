@@ -1,11 +1,14 @@
 FRONTEND - READ THIS FIRST (Week 7 backend changes: the fleet, الأسطول)
 =====================================================================
 
->>> This file is updated with every Week 7 task. Check the "Last update" line
->>> below after every pull.
+>>> Check the "Last update" line below after every pull.
 
-Last update: a fix after Week 7 Task 4: closing a vehicle day, one message
-changed (PART 0 entry 0.16).
+Last update: Week 7 Task 5 (docs only: no endpoint, answer or message
+changed). Week 7 is complete: read doc/week7/week7flow.txt right after PART 0
+(the whole story W7-0 ... W7-30 with the real answers, every screen and
+endpoint, the build order).
+Before it, a fix after Task 4: closing a vehicle day, one message changed
+(PART 0 entry 0.16).
 Before it, Task 4 (the fleet reports, تقارير الأسطول, + the employee
 statement): 4 new endpoints that only read (PART 4); GET /employees/:id has
 balance: PART 0 entry 0.15.
@@ -30,6 +33,8 @@ party on the vouchers: PART 2. The vehicle days: PART 3. The fleet
 reports + the employee statement: PART 4.
 The whole Week 7 plan (the idea, the story, the 20 decisions, the 7 rules,
 the 7 new accounts, the 11 new permissions): doc/week7/00-overview.txt.
+The whole flow in ONE file (to paste into a Claude chat, or for Claude Code):
+doc/week7/week7flow.txt.
 The APIs in detail: doc/week7/vehicles.txt, doc/week7/vehicle-expenses.txt,
 doc/week7/vehicle-days.txt, doc/week7/fleet-reports.txt. Who may call every
 endpoint: doc/week5/permissions.txt (it lists all weeks). Week 6 stays in
@@ -122,7 +127,8 @@ body, what you must do and a suggested Arabic message.
             cashAccountId:
               { "statusCode": 400, "message": "This account is the custody of vehicle VEH-123456",
                 "error": "Bad Request", "code": "BAD_REQUEST", "field": "isCash" }
-            (POST under 1106 itself: the OLD 400 "An account can't be added
+            (POST under 1106 itself, or under a custody that already has
+            journal entries: the OLD 400 "An account can't be added
             under an account that has journal entries or under a system
             account", field parentId.)
     You must: show the message on the field. Suggested Arabic:
@@ -163,7 +169,8 @@ body, what you must do and a suggested Arabic message.
             drivingLicenseExpiry ("drivingLicenseExpiry must be a valid ISO
             8601 date string").
     You must: add the two fields to the employee form (optional; show them
-            mainly for a سائق). The licence alerts report comes with Task 4.
+            mainly for a سائق). The licence alerts report: GET
+            /reports/fleet-alerts (PART 4).
 
 0.8 Voucher screens - a new party «موظف», and account 1107 is refused (Task 2)
     Requests: POST / PATCH /receipt-vouchers and /payment-vouchers, every
@@ -355,7 +362,7 @@ The vehicles screen
     suggest "العربية عليها حركة: خلّي حالتها «متوقفة» بدل المسح" and offer
     the status change.
   - Branch change: refused while the van has stock, a custody balance or an
-    open day (400 field branchId, three messages in vehicles.txt 5); the
+    open day (400 field branchId, three messages in vehicles.txt 4); the
     driver must be of the new branch (send the new driverId or null in the
     same PATCH).
 

@@ -228,7 +228,7 @@ Good to know
   - A document dated on a day that is already closed (an expense entered late,
     a voucher ...) is NOT refused: it stays on the custody and is settled by
     the next day ("opening"). Or cancel the day, and open it again on the same date.
-  - While a day is open its vehicle can't change its branch (vehicles.txt 5),
+  - While a day is open its vehicle can't change its branch (vehicles.txt 4),
     and a vehicle with a day (not deleted) can't be deleted.
 
 Audit log (Week 5): ONE line per write, CREATE / UPDATE ({ from, to } of the
