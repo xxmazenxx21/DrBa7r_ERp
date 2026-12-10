@@ -1,0 +1,191 @@
+FLEET REPORTS (تقارير الأسطول) + THE EMPLOYEE STATEMENT - Week 7 Task 4
+======================================================================
+
+Access (Week 5 permissions, see doc/week5/permissions.txt):
+  GET /reports/fleet-costs, /reports/fleet-alerts, /reports/fleet-drivers
+                                  : reports.fleet (مدير and محاسب)
+  GET /employees/:id/statement    : reports.accounts OR reports.fleet
+  GET /employees/:id              : as before (employees.view OR users.manage)
+
+These reports only READ (no audit line, nothing saved). All answers are
+{ message, data }; errors { statusCode, message, error, code, field }. Unknown
+query fields -> 400 "property X should not exist". Money and litres are strings
+with 2 decimals; km and counts are numbers; null = can't be computed. No
+pagination. None of these numbers is hidden by cost.view.
+
+Branch scope (the three /reports): ?branchId optional (missing / deleted ->
+404 NOT_FOUND "Branch with id X not found"). A user without branches.all sees
+only his own branch: another ?branchId -> 403 FORBIDDEN field branchId. The
+branch is the VEHICLE's current one (costs, alerts) / the EMPLOYEE's (drivers).
+The employee statement has no scope (like the customer statement).
+
+---------------------------------------------------------
+1) GET /reports/fleet-costs?dateFrom&dateTo&branchId&vehicleId      تكلفة الأسطول
+---------------------------------------------------------
+What every vehicle cost and how far it went.
+  dateFrom, dateTo   YYYY-MM-DD, inclusive. Not sent: dateTo = today, dateFrom =
+                     the first day of dateTo's month. dateFrom after dateTo ->
+                     400 BAD_REQUEST field dateTo.
+  vehicleId          one vehicle (a deleted one is accepted; an id that never
+                     existed -> 404 NOT_FOUND "Vehicle with id X not found";
+                     a vehicle of another branch -> rows []).
+
+One row per vehicle (not deleted, or with data in the period), by plate:
+  vehicle { id, code, plateNumber, name }, branch { id, code, name },
+  driver { id, code, fullName } | null   (the vehicle's driver NOW)
+  fuel           وقود              the counted entry lines with this vehicle on 5202
+  maintenance    صيانة             the same on 5203
+  licenses       رخص وتأمين        the same on 5204
+  other          مصروفات أخرى      the same on any other expense account (5205, or a
+                                   manual entry on 5201 with a vehicle)
+  totalExpenses  إجمالي المصروفات   the four together
+  km             الكيلومترات       highest - lowest odometer reading of the period (posted
+                                   expenses with a reading + posted days, start and end);
+                                   fewer than 2 readings -> null
+  liters         اللترات           the litres of the posted fuel expenses
+  fuelPer100Km   لتر / 100 كم      "fill to fill" (below); null when it can't be computed
+  costPerKm      تكلفة الكيلو       totalExpenses / km; null without km
+  netSales       صافي مبيعات العربية  the sales of the van's warehouse before tax, minus its
+                                   returns (the sales report's own numbers)
+  invoicesCount  عدد الفواتير
+totals = the same keys for all the rows; its fuelPer100Km and costPerKm are
+computed from the totals, not an average of the rows.
+
+"Fill to fill" (تفويلة لتفويلة): the driver fills the tank up every time, so the
+litres of a fill are what the van burnt since the fill BEFORE it. The first
+fill only marks the start: litres of all the fills but the first / (last
+odometer - first odometer) x 100. Fewer than 2 fills, or no distance -> null.
+The story: 50 L at 50,000, then 30 L at 50,240 -> 30 / 240 x 100 = 12.50.
+
+The expenses of all the vehicles = 5202 + 5203 + 5204 + 5205 in the trial
+balance (all branches, the same period), unless somebody wrote a manual entry
+there without a vehicle.
+
+W7-25: GET /reports/fleet-costs?dateFrom=2026-12-01&dateTo=2026-12-07
+{
+  "message": "Fleet costs report returned successfully",
+  "data": {
+    "filters": { "dateFrom": "2026-12-01", "dateTo": "2026-12-07", "branchId": null, "vehicleId": null },
+    "rows": [ {
+      "vehicle": { "id": "...", "code": "VEH-123456", "plateNumber": "ن ص ر 1234", "name": "ربع نقل" },
+      "branch":  { "id": "...", "code": "branch-123456", "name": "فرع المعادي" },
+      "driver":  { "id": "...", "code": "EMP-589589", "fullName": "سعيد محمود" },
+      "fuel": "1040.00", "maintenance": "450.00", "licenses": "0.00", "other": "0.00",
+      "totalExpenses": "1490.00",
+      "km": 240, "liters": "80.00", "fuelPer100Km": "12.50", "costPerKm": "6.21",
+      "netSales": "710.00", "invoicesCount": 1
+    } ],
+    "totals": { "fuel": "1040.00", ... the same numbers }
+  }
+}
+
+---------------------------------------------------------
+2) GET /reports/fleet-alerts?days=30&km=500&branchId                التنبيهات
+---------------------------------------------------------
+What expired or is coming soon, for the vehicles that are not INACTIVE.
+  days   1 - 3650 (default 30), km   1 - 1000000 (default 500): whole numbers, else
+         400 VALIDATION_FAILED.
+
+  kind               بالعربي          when
+  VEHICLE_DOCUMENT   مستند عربية      a document's expiryDate <= today + days (expired too)
+  DRIVING_LICENSE    رخصة سواق       the driver's drivingLicenseExpiry <= today + days
+                                     (one row per driver)
+  MAINTENANCE_DATE   صيانة بالتاريخ    the last posted maintenance that has a
+                                     nextServiceDate: it is <= today + days
+  MAINTENANCE_KM     صيانة بالكيلو     the last posted maintenance that has a nextServiceKm:
+                                     nextServiceKm - currentOdometer <= km
+
+Every row has all these keys (null when they don't belong to its kind):
+  kind, vehicle { id, code, plateNumber, name }, driver { id, code, fullName },
+  documentType     نوع المستند (VEHICLE_LICENSE رخصة · INSURANCE تأمين · INSPECTION
+                   فحص · OTHER أخرى): VEHICLE_DOCUMENT only
+  documentNumber   رقم المستند (or of the driving licence)
+  dueDate          "2026-12-20"  تاريخ الانتهاء / الصيانة
+  daysLeft         13 (minus = it ended that many days ago; 0 = today)
+  nextServiceKm, currentOdometer, kmLeft (minus = late)
+  expired          true when daysLeft / kmLeft is below 0
+Order: the date rows by daysLeft (the most urgent first), then the km rows by
+kmLeft. count = how many rows.
+
+W7-26: GET /reports/fleet-alerts   (today = 2026-12-07)
+{
+  "message": "Fleet alerts returned successfully",
+  "data": {
+    "filters": { "today": "2026-12-07", "days": 30, "km": 500, "branchId": null },
+    "count": 3,
+    "rows": [
+      { "kind": "VEHICLE_DOCUMENT", "vehicle": {...}, "driver": {...}, "documentType": "INSURANCE",
+        "documentNumber": "...", "dueDate": "2026-12-20", "daysLeft": 13, "nextServiceKm": null,
+        "currentOdometer": null, "kmLeft": null, "expired": false },
+      { "kind": "DRIVING_LICENSE", ..., "documentType": null, "documentNumber": "DL-778899",
+        "dueDate": "2026-12-31", "daysLeft": 24, ..., "expired": false },
+      { "kind": "MAINTENANCE_KM", ..., "dueDate": null, "daysLeft": null, "nextServiceKm": 50500,
+        "currentOdometer": 50240, "kmLeft": 260, "expired": false }
+    ]
+  }
+}
+
+---------------------------------------------------------
+3) GET /reports/fleet-drivers?asOf&branchId                  مديونية السواقين
+---------------------------------------------------------
+Every employee whose balance on 1107 سلف وعهد الموظفين is not 0 at the end of
+asOf (YYYY-MM-DD, default today), by name. + = he owes us (shortage / advance),
+- = we owe him. (Every employee, not drivers only: 1107 is for all of them.)
+
+W7-22: GET /reports/fleet-drivers
+{
+  "message": "Fleet drivers report returned successfully",
+  "data": {
+    "filters": { "asOf": "2026-12-07", "branchId": null },
+    "rows": [ { "employee": { "id": "...", "code": "EMP-589589", "fullName": "سعيد محمود" },
+                "branch": { "id": "...", "code": "...", "name": "فرع المعادي" }, "balance": "20.68" } ],
+    "total": "20.68"
+  }
+}
+
+---------------------------------------------------------
+4) GET /employees/:id/statement?dateFrom&dateTo              كشف حساب الموظف
+---------------------------------------------------------
+The same shape as the customer statement (doc/week4/statements.txt 1): his
+lines on 1107, balance = debit - credit (he owes us). openingBalance = before
+dateFrom. Missing / deleted employee -> 404 "Employee with id X not found".
+
+W7-23: GET /employees/:id/statement
+{
+  "message": "Employee statement returned successfully",
+  "data": {
+    "employee": { "id": "...", "code": "EMP-589589", "fullName": "سعيد محمود" },
+    "openingBalance": "0.00",
+    "lines": [
+      { "date": "2026-12-07T00:00:00.000Z", "entryId": "...", "entryCode": "JE-2026-000028",
+        "sourceType": "VD", "sourceId": "...", "sourceCode": "VD-2026-000001",
+        "description": "عجز نقدية", "debit": "10.00", "credit": "0.00", "balance": "10.00" },
+      { ..., "description": "عجز بضاعة", "debit": "10.68", "credit": "0.00", "balance": "20.68" }
+    ],
+    "totalDebit": "20.68", "totalCredit": "0.00", "closingBalance": "20.68"
+  }
+}
+GET /employees/:id now also has "balance": "20.68" (doc/week1/employees.txt).
+He pays it back with a receipt voucher, partyType EMPLOYEE (W7-24 ->
+JE-2026-000029: 1101 Dr 20.68 / 1107 Cr 20.68): his balance is 0.00 again.
+
+The end of the story (requests.http "WEEK 7 - THE BIG TEST" W7-22 ... W7-30)
+---------------------------------------------------------------------------
+  W7-27  sara (بياع) -> 403 FORBIDDEN (no reports.fleet)
+  W7-28  the van: odometer 50,240, custody 0.00, nothing on it, 2 documents
+  W7-29  the trial balance 16,309.80 = 16,309.80:
+    1101  9,071.56 Dr   1103    868.92 Dr   1104  2,449.10 Dr   1105   189.00 Dr
+    2101    450.00 Cr   2102    338.80 Cr   3101 10,000.00 Cr   3102 2,930.00 Cr
+    4101  2,591.00 Cr   4102    171.00 Dr   5101  1,788.18 Dr   5102    32.04 Dr
+    5201    250.00 Dr   5202  1,040.00 Dr   5203    450.00 Dr
+    110601 (the custody) and 1107: 0.00
+  W7-30  integrity ok, inventory difference 0.01 (Maadi, since Week 4)
+
+Suggested Arabic messages
+-------------------------
+  FORBIDDEN                           معندكش صلاحية تشوف تقارير الأسطول
+  FORBIDDEN + branchId                الفرع ده مش فرعك
+  BAD_REQUEST + dateTo                تاريخ النهاية لازم يكون بعد تاريخ البداية
+  VALIDATION_FAILED + days / km       اكتب رقم صحيح أكبر من صفر
+  NOT_FOUND                           العربية / الفرع / الموظف غير موجود
+  fuelPer100Km / costPerKm / km null  «—» (مفيش قرايات كفاية في الفترة)

@@ -5,7 +5,7 @@
  * Tokens: w7token (admin, مدير النظام), ctx.w6sara (sara, بياع, Nasr City:
  * vehicles.view since Week 7 Task 1, no vehicles.manage).
  * The steps are added task by task (Task 1: W7-0 ... W7-4, Task 2: W7-5a ...
- * W7-9, Task 3: W7-10 ... W7-21).
+ * W7-9, Task 3: W7-10 ... W7-21, Task 4: W7-22 ... W7-30, the end).
  */
 import {
   entriesOf,
@@ -1021,5 +1021,309 @@ export function week7(): void {
     // the 11 of W5-24 + PV, VX x 3, ST x 2, SI, RV, SC, VD
     expect(checks.get('DOCUMENTS_HAVE_ENTRIES')!.documents).toBe(21);
     expect(checks.get('INVENTORY_VALUE')!.total.difference).toBe('0.01');
+  });
+
+  it('W7-22 The drivers who owe us -> 200, one row: سعيد محمود · المعادي · 20.68, total 20.68', async () => {
+    const res = await api().get('/reports/fleet-drivers', ctx.w7token);
+    expectStatus(res, 200);
+    const d = res.body.data;
+    expect(d.filters).toEqual({ asOf: '2026-12-07', branchId: null });
+    expect(
+      list(d.rows).map((r) => [
+        r.employee.id,
+        r.employee.fullName,
+        r.branch.id,
+        r.balance,
+      ]),
+    ).toEqual([[ctx.w7driver, 'سعيد محمود', ctx.w2branch, '20.68']]);
+    expect(d.total).toBe('20.68');
+
+    // the day before the settlement nobody owed anything
+    const before = await api().get(
+      '/reports/fleet-drivers?asOf=2026-12-06',
+      ctx.w7token,
+    );
+    expectStatus(before, 200);
+    expect([before.body.data.rows, before.body.data.total]).toEqual([
+      [],
+      '0.00',
+    ]);
+  });
+
+  it('W7-23 His statement (كشف حساب الموظف) -> 200, 2 lines of VD-2026-000001 (JE-2026-000028): debit 10.00 -> 10.00 "عجز نقدية", debit 10.68 -> 20.68 "عجز بضاعة"; closingBalance 20.68', async () => {
+    const res = await api().get(
+      `/employees/${ctx.w7driver}/statement`,
+      ctx.w7token,
+    );
+    expectStatus(res, 200);
+    const d = res.body.data;
+    expect([d.employee.id, d.employee.fullName]).toEqual([
+      ctx.w7driver,
+      'سعيد محمود',
+    ]);
+    expect(
+      list(d.lines).map((l) => [
+        l.sourceType,
+        l.sourceCode,
+        l.entryCode,
+        l.debit,
+        l.credit,
+        l.balance,
+        l.description,
+      ]),
+    ).toEqual([
+      [
+        'VD',
+        'VD-2026-000001',
+        'JE-2026-000028',
+        '10.00',
+        '0.00',
+        '10.00',
+        'عجز نقدية',
+      ],
+      [
+        'VD',
+        'VD-2026-000001',
+        'JE-2026-000028',
+        '10.68',
+        '0.00',
+        '20.68',
+        'عجز بضاعة',
+      ],
+    ]);
+    expect([
+      d.openingBalance,
+      d.totalDebit,
+      d.totalCredit,
+      d.closingBalance,
+    ]).toEqual(['0.00', '20.68', '0.00', '20.68']);
+    expect(await balanceOf(`/employees/${ctx.w7driver}`)).toBe('20.68');
+  });
+
+  it('W7-24a He pays it back: RV 20.68 into acc-1101, partyType EMPLOYEE -> 201, RV-2026-000003 DRAFT (@w7repay)', async () => {
+    const res = await api().post(
+      '/receipt-vouchers',
+      {
+        voucherDate: '2026-12-07',
+        branchId: ctx.w2branch,
+        cashAccountId: 'acc-1101',
+        partyType: 'EMPLOYEE',
+        employeeId: ctx.w7driver,
+        amount: 20.68,
+      },
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    expect([res.body.data.code, res.body.data.status]).toEqual([
+      'RV-2026-000003',
+      'DRAFT',
+    ]);
+    ctx.w7repay = id(res.body.data.id);
+  });
+
+  it('W7-24b Post it -> 201 POSTED, JE-2026-000029: 1101 Dr 20.68 / 1107 (سعيد) Cr 20.68; GET /employees/:id balance "0.00", no driver owes anything', async () => {
+    const res = await api().post(
+      `/receipt-vouchers/${ctx.w7repay}/post`,
+      undefined,
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    expect(res.body.data.status).toBe('POSTED');
+    const [entry] = await entriesOf(api(), 'RV-2026-000003', ctx.w7token);
+    expect(entry.code).toBe('JE-2026-000029');
+    expect(entryLines(entry)).toEqual(['1101 Dr 20.68', '1107 Cr 20.68']);
+    expect(list(entry.lines)[1].employee.fullName).toBe('سعيد محمود');
+
+    expect(await balanceOf(`/employees/${ctx.w7driver}`)).toBe('0.00');
+    const drivers = await api().get('/reports/fleet-drivers', ctx.w7token);
+    expect([drivers.body.data.rows, drivers.body.data.total]).toEqual([
+      [],
+      '0.00',
+    ]);
+  });
+
+  it('W7-25 The fleet costs 2026-12-01 ... 2026-12-07 -> 200, one row ن ص ر 1234: fuel 1040.00, maintenance 450.00, licenses 0.00, other 0.00, totalExpenses 1490.00, km 240, liters 80.00, fuelPer100Km 12.50, costPerKm 6.21, netSales 710.00, invoicesCount 1; the money = 5202 + 5203 of the trial balance', async () => {
+    const path = '/reports/fleet-costs?dateFrom=2026-12-01&dateTo=2026-12-07';
+    const res = await api().get(path, ctx.w7token);
+    expectStatus(res, 200);
+    const d = res.body.data;
+    expect(d.filters).toEqual({
+      dateFrom: '2026-12-01',
+      dateTo: '2026-12-07',
+      branchId: null,
+      vehicleId: null,
+    });
+    const numbers = {
+      fuel: '1040.00',
+      maintenance: '450.00',
+      licenses: '0.00',
+      other: '0.00',
+      totalExpenses: '1490.00',
+      km: 240,
+      liters: '80.00',
+      fuelPer100Km: '12.50',
+      costPerKm: '6.21',
+      netSales: '710.00',
+      invoicesCount: 1,
+    };
+    const rows = list(d.rows);
+    expect(rows).toHaveLength(1);
+    const { vehicle, branch, driver, ...row } = rows[0];
+    expect([vehicle.plateNumber, branch.id, driver.fullName]).toEqual([
+      PLATE,
+      ctx.w2branch,
+      'سعيد محمود',
+    ]);
+    expect(row).toEqual(numbers);
+    expect(d.totals).toEqual(numbers);
+
+    // without dates: from the first of the month to today (the same period)
+    const open = await api().get('/reports/fleet-costs', ctx.w7token);
+    expectStatus(open, 200);
+    expect(open.body.data).toEqual(d);
+
+    // the money = 5202 ... 5205 of the trial balance
+    const trial = await api().get('/accounts/trial-balance', ctx.w7token);
+    const fleet = list(trial.body.data.accounts).filter((a) =>
+      ['5202', '5203', '5204', '5205'].includes(text(a.code)),
+    );
+    expect(fleet.map((a) => [a.code, a.balanceDebit])).toEqual([
+      ['5202', numbers.fuel],
+      ['5203', numbers.maintenance],
+    ]);
+  });
+
+  it('W7-26 The alerts (30 days, 500 km) -> 200, count 3: INSURANCE 2026-12-20 (13 days), DRIVING_LICENSE سعيد 2026-12-31 (24 days), MAINTENANCE_KM 50500 - 50240 = 260 km; the licence 2027-06-30 is not there', async () => {
+    const res = await api().get('/reports/fleet-alerts', ctx.w7token);
+    expectStatus(res, 200);
+    const d = res.body.data;
+    expect(d.filters).toEqual({
+      today: '2026-12-07',
+      days: 30,
+      km: 500,
+      branchId: null,
+    });
+    expect(d.count).toBe(3);
+    expect(
+      list(d.rows).map((r) => [
+        r.kind,
+        r.vehicle.plateNumber,
+        r.driver.fullName,
+        r.documentType,
+        r.dueDate,
+        r.daysLeft,
+        r.nextServiceKm,
+        r.currentOdometer,
+        r.kmLeft,
+        r.expired,
+      ]),
+    ).toEqual([
+      [
+        'VEHICLE_DOCUMENT',
+        PLATE,
+        'سعيد محمود',
+        'INSURANCE',
+        '2026-12-20',
+        13,
+        null,
+        null,
+        null,
+        false,
+      ],
+      [
+        'DRIVING_LICENSE',
+        PLATE,
+        'سعيد محمود',
+        null,
+        '2026-12-31',
+        24,
+        null,
+        null,
+        null,
+        false,
+      ],
+      [
+        'MAINTENANCE_KM',
+        PLATE,
+        'سعيد محمود',
+        null,
+        null,
+        null,
+        50500,
+        50240,
+        260,
+        false,
+      ],
+    ]);
+    expect(list(d.rows)[1].documentNumber).toBe('DL-778899');
+
+    // days / km are positive whole numbers
+    const days = await api().get('/reports/fleet-alerts?days=0', ctx.w7token);
+    expectError(days, 400, 'VALIDATION_FAILED', 'days');
+    const km = await api().get('/reports/fleet-alerts?km=1.5', ctx.w7token);
+    expectError(km, 400, 'VALIDATION_FAILED', 'km');
+  });
+
+  it('W7-27 sara (بياع) asks for the fleet costs -> 403 FORBIDDEN (no reports.fleet)', async () => {
+    const res = await api().get('/reports/fleet-costs', ctx.w6sara);
+    expectError(res, 403, 'FORBIDDEN', null);
+  });
+
+  it('W7-28 The van -> 200, currentOdometer 50240, custodyBalance 0.00, stock [], 2 documents', async () => {
+    const res = await api().get(`/vehicles/${ctx.w7vehicle}`, ctx.w7token);
+    expectStatus(res, 200);
+    const d = res.body.data;
+    expect([d.currentOdometer, d.custodyBalance, d.stock]).toEqual([
+      50240,
+      '0.00',
+      [],
+    ]);
+    expect(list(d.documents)).toHaveLength(2);
+  });
+
+  it('W7-29 The trial balance -> 200, 16309.80 = 16309.80, every account of the story', async () => {
+    const res = await api().get('/accounts/trial-balance', ctx.w7token);
+    expectStatus(res, 200);
+    const d = res.body.data;
+    expect(
+      Object.fromEntries(
+        list(d.accounts).map((a) => [
+          text(a.code),
+          [a.balanceDebit, a.balanceCredit],
+        ]),
+      ),
+    ).toEqual({
+      '1101': ['9071.56', '0.00'], // الخزنة الرئيسية
+      '1103': ['868.92', '0.00'], // العملاء
+      '1104': ['2449.10', '0.00'], // المخزون
+      '1105': ['189.00', '0.00'], // ضريبة المشتريات
+      '110601': ['0.00', '0.00'], // عهدة العربية (settled)
+      '1107': ['0.00', '0.00'], // سلف وعهد الموظفين (paid back)
+      '2101': ['0.00', '450.00'], // الموردين
+      '2102': ['0.00', '338.80'], // ضريبة المبيعات
+      '3101': ['0.00', '10000.00'], // رأس المال
+      '3102': ['0.00', '2930.00'], // أرصدة افتتاحية
+      '4101': ['0.00', '2591.00'], // المبيعات
+      '4102': ['171.00', '0.00'], // مردودات المبيعات
+      '5101': ['1788.18', '0.00'], // تكلفة البضاعة المباعة
+      '5102': ['32.04', '0.00'], // فروق وتسويات المخزون
+      '5201': ['250.00', '0.00'], // مصروفات عامة
+      '5202': ['1040.00', '0.00'], // وقود العربيات
+      '5203': ['450.00', '0.00'], // صيانة العربيات
+    });
+    expect([d.totals.balanceDebit, d.totals.balanceCredit, d.balanced]).toEqual(
+      ['16309.80', '16309.80', true],
+    );
+  });
+
+  it('W7-30 The books -> 200, ok true, the inventory total difference 0.01 (Maadi, like Week 4)', async () => {
+    const res = await api().get('/accounts/integrity', ctx.w7token);
+    expectStatus(res, 200);
+    const d = res.body.data;
+    expect(d.ok).toBe(true);
+    const inventory = list(d.checks).find(
+      (c) => text(c.name) === 'INVENTORY_VALUE',
+    )!;
+    expect(inventory.details.total.difference).toBe('0.01');
   });
 }

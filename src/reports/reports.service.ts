@@ -174,6 +174,7 @@ function lineFilter(productId?: string, categoryId?: string) {
 export interface SalesFilter {
   period: ReportPeriod;
   branchId: string | null; // from reportBranch(): null = every branch
+  warehouseId?: string; // the document's warehouse (a van's sales, Week 7 Task 4)
   customerId?: string;
   productId?: string;
   categoryId?: string;
@@ -467,7 +468,8 @@ export class ReportsService {
   /**
    * The computation of the sales report, ALREADY CHECKED (period, branch
    * from reportBranch(), ids): the rows and totals of groupTrade(). Shared
-   * with the Dashboard (Task 7), so the sales rules live in one place.
+   * with the Dashboard (Task 7) and the fleet costs (Week 7 Task 4, the
+   * warehouse filter), so the sales rules live in one place.
    */
   async salesTrade(
     filter: SalesFilter,
@@ -480,6 +482,7 @@ export class ReportsService {
       status: DocumentStatus.POSTED,
       deletedAt: null,
       ...(branchId && { branchId }),
+      ...(query.warehouseId && { warehouseId: query.warehouseId }),
       ...(query.customerId && { customerId: query.customerId }),
       ...(query.userId && { createdBy: query.userId }),
       ...lines.docWhere,

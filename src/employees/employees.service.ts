@@ -13,7 +13,14 @@ import { assertNotUsedByDeleted } from '../utils/unique/deleted-unique';
 import { AuditService } from '../audit/audit.service';
 import { toDate } from '../utils/document/document-lines';
 import { auditChanges } from '../audit/audit-changes';
-import { assertZeroBalance, employeeBalance } from '../journal/balances';
+import {
+  assertZeroBalance,
+  buildStatement,
+  employeeBalance,
+  money,
+} from '../journal/balances';
+import { SystemAccount } from '../utils/accounting/system-accounts';
+import { StatementQueryDto } from '../utils/dto/statement-query.dto';
 import { AuditAction } from '../../generated/prisma/enums.js';
 import type { AuthUser } from '../guards/auth.guard';
 
@@ -88,18 +95,53 @@ export class EmployeesService {
     return ok('All employees returned successfully', employees);
   }
 
-  async findOne(id: string) {
+  private async getActive(id: string) {
     const employee = await this.prisma.employee.findFirst({
       where: { id, deletedAt: null },
     });
     if (!employee) {
       throw new NotFoundException(`Employee with id ${id} not found`);
     }
-    return ok('Employee returned successfully', employee);
+    return employee;
+  }
+
+  /** GET /employees/:id. balance (Week 7 Task 4) = his balance on 1107: + he owes us, - we owe him. */
+  async findOne(id: string) {
+    const employee = await this.getActive(id);
+    return ok('Employee returned successfully', {
+      ...employee,
+      balance: money(await employeeBalance(this.prisma, id)),
+    });
+  }
+
+  /**
+   * GET /employees/:id/statement?dateFrom&dateTo (كشف حساب الموظف, Week 7
+   * Task 4): his counted lines on EMPLOYEE_RECEIVABLES (1107), balance =
+   * debit - credit (he owes us); the same shape as the customer statement.
+   */
+  async statement(id: string, query: StatementQueryDto) {
+    const employee = await this.getActive(id);
+    const statement = await buildStatement(
+      this.prisma,
+      {
+        employeeId: id,
+        account: { systemKey: SystemAccount.EMPLOYEE_RECEIVABLES },
+      },
+      'DEBIT',
+      query,
+    );
+    return ok('Employee statement returned successfully', {
+      employee: {
+        id: employee.id,
+        code: employee.code,
+        fullName: employee.fullName,
+      },
+      ...statement,
+    });
   }
 
   async update(id: string, dto: UpdateEmployeeDto, user: AuthUser) {
-    const { data: before } = await this.findOne(id);
+    const before = await this.getActive(id);
     // Active duplicate -> PrismaExceptionFilter 409 "nationalId already exists".
     await assertNotUsedByDeleted(this.prisma.employee, 'employee', {
       nationalId: dto.nationalId,
@@ -136,7 +178,7 @@ export class EmployeesService {
   }
 
   async remove(id: string, user: AuthUser) {
-    const { data: before } = await this.findOne(id);
+    const before = await this.getActive(id);
     await this.prisma.$transaction(async (tx) => {
       // Week 7 Task 1: the driver of a (not deleted) vehicle stays until the
       // vehicle gets another driver (PATCH /vehicles/:id driverId).

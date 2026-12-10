@@ -77,6 +77,7 @@ export interface Context {
   w7fuel2: string; // the second fuel VX-2026-000003 (W7-16)
   w7count: string; // the van's count SC-2026-000002 (W7-17)
   w7unload: string; // the unloading transfer ST-2026-000003 (W7-18)
+  w7repay: string; // سعيد pays back, RV-2026-000003 (W7-24)
 }
 
 export const ctx = {} as Context;

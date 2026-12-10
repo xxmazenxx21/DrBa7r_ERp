@@ -139,15 +139,17 @@ export async function supplierBalance(db: Db, id: string): Promise<Decimal> {
  * The balances of the employees on EMPLOYEE_RECEIVABLES (1107 سلف وعهد
  * الموظفين, Week 7 Task 2) with ONE groupBy. `ids` given: exactly these (no
  * line -> 0); not given: every employee that has a counted line there.
+ * `filter` (since Week 7 Task 4: the drivers' report's asOf) as customerBalances.
  */
 export async function employeeBalances(
   db: Db,
   ids?: string[],
+  filter: EntryFilter = {},
 ): Promise<Map<string, Decimal>> {
   const rows = await db.journalLine.groupBy({
     by: ['employeeId'],
     where: {
-      ...countedLine(),
+      ...countedLine(filter),
       ...(ids && { employeeId: { in: ids } }),
       account: { systemKey: SystemAccount.EMPLOYEE_RECEIVABLES },
     },

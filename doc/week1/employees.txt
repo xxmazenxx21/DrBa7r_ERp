@@ -154,8 +154,17 @@ EMPLOYEES APIs
    Response Example:
    {
      "message": "Employee returned successfully",
-     "data": { ...employee object }
+     "data": { ...employee object, "balance": "20.68" }
    }
+   balance (Week 7 Task 4): his balance on the account 1107 سلف وعهد الموظفين,
+   a string with 2 decimals: + = he owes us (عليه), - = we owe him (له), "0.00" =
+   nothing. Only in this answer (not in the lists, not after create / update).
+
+3b) Employee Statement (كشف حساب الموظف, Week 7 Task 4)
+   Method: GET
+   URL: /employees/:id/statement?dateFrom&dateTo
+   Access: reports.accounts OR reports.fleet
+   Full answer: doc/week7/fleet-reports.txt 4.
 
    Error Response (404):
    {

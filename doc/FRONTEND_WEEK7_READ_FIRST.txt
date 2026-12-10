@@ -4,7 +4,10 @@ FRONTEND - READ THIS FIRST (Week 7 backend changes: the fleet, الأسطول)
 >>> This file is updated with every Week 7 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 7 Task 3 (the vehicle day, يومية العربية): 8 new endpoints
+Last update: Week 7 Task 4 (the fleet reports, تقارير الأسطول, + the employee
+statement): 4 new endpoints that only read (PART 4); GET /employees/:id has
+balance: PART 0 entry 0.15.
+Before it, Task 3 (the vehicle day, يومية العربية): 8 new endpoints
 for the day's screen: open, the live summary, the deliveries, close and settle
 with the driver (PART 3). One small change on old screens: PART 0 entry 0.14.
 Before it, Task 2 (the journal's new links + the vehicle expenses,
@@ -21,11 +24,13 @@ driver); the employee screen has 2 new optional fields: PART 0 entries
 
 Changes to screens you already built (Weeks 1 - 6): PART 0 - check it first.
 The vehicles and their documents: PART 1. The vehicle expenses + the employee
-party on the vouchers: PART 2. The vehicle days: PART 3.
+party on the vouchers: PART 2. The vehicle days: PART 3. The fleet
+reports + the employee statement: PART 4.
 The whole Week 7 plan (the idea, the story, the 20 decisions, the 7 rules,
 the 7 new accounts, the 11 new permissions): doc/week7/00-overview.txt.
 The APIs in detail: doc/week7/vehicles.txt, doc/week7/vehicle-expenses.txt,
-doc/week7/vehicle-days.txt. Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks). Week 6 stays in
+doc/week7/vehicle-days.txt, doc/week7/fleet-reports.txt. Who may call every
+endpoint: doc/week5/permissions.txt (it lists all weeks). Week 6 stays in
 doc/FRONTEND_WEEK6_READ_FIRST.txt.
 
 
@@ -50,8 +55,8 @@ body, what you must do and a suggested Arabic message.
             user.permissions?". Don't hard-code a count. Show the menu item
             "العربيات" for vehicles.view (PART 1) and "مصروفات العربيات" for
             vehicle-expenses.view (PART 2, since Task 2), vehicle-days.view
-            (PART 3, since Task 3); reports.fleet opens Task 4's: don't show
-            them yet.
+            (PART 3, since Task 3) and "تقارير الأسطول" for reports.fleet
+            (PART 4, since Task 4).
 
 0.2 Roles screen - 79 permissions in 10 groups, a new group "الأسطول" (Task 1)
     Request: GET /permissions
@@ -255,6 +260,18 @@ body, what you must do and a suggested Arabic message.
             hand: cancel the day. DOCUMENTS_HAVE_ENTRIES checks the days too.
     You must: add the label VD = «يومية عربية»; a link from such an entry
             opens the day (sourceId -> GET /vehicle-days/:id).
+
+0.15 Employee screen - balance + a statement (Task 4)
+    Request: GET /employees/:id
+    BEFORE: the employee's columns only.
+    AFTER:  + "balance": "20.68" (a string, 2 decimals): what he owes the
+            company on 1107 سلف وعهد الموظفين (+ عليه, - له, "0.00" = nothing).
+            NOT in GET /employees, GET /employees/branch/:id, nor in the
+            answer of create / update.
+    You must: show «الرصيد» on the employee's page (مدين / دائن by the sign)
+            and, for a user with reports.accounts or reports.fleet, a button
+            «كشف حساب» (PART 4). Deleting an employee with a balance is refused
+            since Task 2: now you can show why.
 
 
 =====================================================================
@@ -469,3 +486,53 @@ daily report too (GET /reports/daily), like any cash account with a movement
 that day: nothing to change there.
 
 Suggested Arabic messages: doc/week7/vehicle-days.txt, the end.
+
+
+=====================================================================
+PART 4 - THE FLEET REPORTS (تقارير الأسطول) + THE EMPLOYEE STATEMENT (Task 4)
+=====================================================================
+Full answers with the story's numbers: doc/week7/fleet-reports.txt. In short:
+
+  GET /reports/fleet-costs?dateFrom&dateTo&branchId&vehicleId   reports.fleet   تكلفة الأسطول
+  GET /reports/fleet-alerts?days=30&km=500&branchId             reports.fleet   التنبيهات
+  GET /reports/fleet-drivers?asOf&branchId                      reports.fleet   مديونية السواقين
+  GET /employees/:id/statement?dateFrom&dateTo    reports.accounts OR reports.fleet   كشف حساب الموظف
+
+No pagination; money and litres = strings, km and counts = numbers; null = show
+«—». The branch filter: only for a user with branches.all (the others always
+get their own branch).
+
+1. تكلفة الأسطول (fleet-costs): data { filters, rows, totals }
+   Without dates: from the first of the month to today (filters has the dates
+   that were used: put them in the date pickers).
+     vehicle.plateNumber  العربية        branch.name    الفرع      driver.fullName  السواق
+     fuel                 وقود           maintenance    صيانة      licenses         رخص وتأمين
+     other                مصروفات أخرى   totalExpenses  إجمالي المصروفات
+     km                   الكيلومترات    liters         اللترات    fuelPer100Km     لتر / 100 كم
+     costPerKm            تكلفة الكيلو    netSales       صافي مبيعات العربية
+     invoicesCount        عدد الفواتير    totals         الإجمالي (the last row)
+   «تفويلة لتفويلة» in one line: the litres of every fill but the first ÷ the km
+   between the first fill and the last × 100 (so it needs 2 fills in the period).
+   A vehicle whose fuelPer100Km jumps from its usual number = look for stolen
+   fuel: worth showing big.
+
+2. التنبيهات (fleet-alerts): data { filters, count, rows }
+   count is good for a red badge on the menu. kind:
+     VEHICLE_DOCUMENT   مستند عربية قرب يخلص (documentType: VEHICLE_LICENSE رخصة العربية ·
+                        INSURANCE التأمين · INSPECTION الفحص · OTHER أخرى)
+     DRIVING_LICENSE    رخصة السواق قربت تخلص
+     MAINTENANCE_DATE   ميعاد الصيانة قرب (بالتاريخ)
+     MAINTENANCE_KM     ميعاد الصيانة قرب (بالكيلو)
+   Keys: documentNumber رقم المستند · dueDate تاريخ الانتهاء / الميعاد · daysLeft باقي كام يوم
+   (minus = خلص من كام يوم) · nextServiceKm الصيانة عند · currentOdometer العداد دلوقتي ·
+   kmLeft باقي كام كيلو · expired خلص / فات (red when true).
+   The rows come ordered: the most urgent date first, then the km rows.
+   Clicking a row opens the vehicle (GET /vehicles/:id) or the driver's page.
+
+3. مديونية السواقين (fleet-drivers): data { filters, rows, total }
+   employee.fullName الموظف · branch.name الفرع · balance الرصيد (+ عليه, - له) · total
+   الإجمالي. A row opens his statement. The button «سداد» = a receipt voucher,
+   partyType EMPLOYEE, pre-filled with the employee and the amount.
+
+4. كشف حساب الموظف: exactly the customer statement's shape (the same component),
+   with data.employee { id, code, fullName } in place of data.customer.

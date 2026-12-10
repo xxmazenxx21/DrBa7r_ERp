@@ -22,7 +22,7 @@ One section per task. Each entry says:
 Every Week 7 task updates this file in the same commit. The Week 4, 5 and 6
 files stay as they are.
 
-Last update: Week 7 Task 3 (vehicle days: deliveries, summary, settlement).
+Last update: Week 7 Task 4 (fleet reports + employee statement).
 
 
 =====================================================================
@@ -455,5 +455,64 @@ untouched. No migration.)
                     doc/PROJECT_HISTORY.md
     Week          : all
     Change        : the new module, Task 3's log.
+    Why           : the project rule.
+    Frontend      : no.
+
+
+=====================================================================
+Task 4 - fleet reports + employee statement
+=====================================================================
+(NO old expected number changed: W2 ... W7-21 of npm run test:e2e are green
+untouched. No migration. The reports only read.)
+
+4.1 File / module : src/employees/employees.controller.ts, employees.service.ts
+    Week          : Week 1
+    Change        : GET /employees/:id also answers balance (his balance on
+                    1107); ADD GET /employees/:id/statement (reports.accounts
+                    OR reports.fleet), declared before :id. The lists, create,
+                    update and delete are the same.
+    Why           : what a driver owes.
+    Frontend      : yes, see PART 0 entry 0.15.
+
+4.2 File / module : src/journal/balances.ts
+    Week          : Week 4 (Task 8), Week 7 Task 2
+    Change        : employeeBalances() takes an optional entry-date filter,
+                    like customerBalances() (the old calls pass none: same
+                    result).
+    Why           : ?asOf of the drivers' report.
+    Frontend      : no.
+
+4.3 File / module : src/reports/reports.service.ts (salesTrade)
+    Week          : Week 6 (Task 4)
+    Change        : SalesFilter has an optional warehouseId (the document's
+                    warehouse). The sales report and the Dashboard don't send
+                    it: their numbers are the same.
+    Why           : netSales of a van = the same definition of a sale.
+    Frontend      : no.
+
+4.4 File / module : src/reports/reports.controller.ts, reports.module.ts
+    Week          : Week 6
+    Change        : the 3 fleet routes (reports.fleet) and FleetReportsService.
+    Why           : Task 4.
+    Frontend      : the new endpoints (FRONTEND PART 4).
+
+4.5 File / module : doc/week1/employees.txt, doc/week5/permissions.txt
+    Week          : Weeks 1, 5
+    Change        : the employee's balance and statement; the list
+                    regenerated: 209 -> 213 endpoints.
+    Why           : the docs describe the real behavior.
+    Frontend      : no.
+
+4.6 File / module : requests.http
+    Week          : Weeks 2 - 6 (the MORE EXAMPLES sections)
+    Change        : W7-22 ... W7-30 added to "WEEK 7 - THE BIG TEST"; the note
+                    above the MORE EXAMPLES has the final shifts (see 3.7).
+    Why           : the same data is used from top to bottom.
+    Frontend      : no.
+
+4.7 File / module : README.md, CLAUDE.md, doc/ARCHITECTURE.md,
+                    doc/PROJECT_HISTORY.md
+    Week          : all
+    Change        : the fleet reports, Task 4's log.
     Why           : the project rule.
     Frontend      : no.

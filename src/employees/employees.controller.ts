@@ -19,6 +19,7 @@ import {
 } from '../decorators/permissions.decorator';
 import { P } from '../utils/permissions/permissions';
 import { BranchFilterDto } from '../utils/dto/branch-filter.dto';
+import { StatementQueryDto } from '../utils/dto/statement-query.dto';
 
 @Controller('employees')
 export class EmployeesController {
@@ -45,6 +46,13 @@ export class EmployeesController {
   @PermissionsAny(P.EMPLOYEES_VIEW, P.USERS_MANAGE)
   findAll(@Query() query: BranchFilterDto) {
     return this.employeesService.findAll(query.branchId);
+  }
+
+  // كشف حساب الموظف (Week 7 Task 4)
+  @Get(':id/statement')
+  @PermissionsAny(P.REPORTS_ACCOUNTS, P.REPORTS_FLEET)
+  statement(@Param('id') id: string, @Query() query: StatementQueryDto) {
+    return this.employeesService.statement(id, query);
   }
 
   @Get(':id')

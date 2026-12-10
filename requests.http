@@ -1661,7 +1661,7 @@ Authorization: Bearer {{w6token}}
 # @w6sara (sara, بياع, Nasr City: vehicles.view since Week 7 Task 1, no
 # vehicles.manage).
 # The steps come task by task (Task 1: W7-0 ... W7-4, Task 2: W7-5a ... W7-9,
-# Task 3: W7-10 ... W7-21);
+# Task 3: W7-10 ... W7-21, Task 4: W7-22 ... W7-30, the end);
 # the expected result is in the comment above each request. The same steps are checked by
 # npm run test:e2e (test/e2e/steps/week7.ts).
 
@@ -2083,14 +2083,69 @@ Authorization: Bearer {{w7token}}
 GET {{baseUrl}}/accounts/integrity
 Authorization: Bearer {{w7token}}
 
+### W7-22 The drivers who owe us (مديونية السواقين) -> 200, one row: سعيد محمود · المعادي · 20.68, total 20.68
+GET {{baseUrl}}/reports/fleet-drivers
+Authorization: Bearer {{w7token}}
+
+### W7-23 His statement (كشف حساب الموظف) -> 200, 2 lines of VD-2026-000001 (JE-2026-000028): debit 10.00 -> 10.00 "عجز نقدية", debit 10.68 -> 20.68 "عجز بضاعة"; closingBalance 20.68
+GET {{baseUrl}}/employees/{{w7driver.response.body.$.data.id}}/statement
+Authorization: Bearer {{w7token}}
+
+### W7-24a He pays it back: RV 20.68 into 1101, partyType EMPLOYEE -> 201, RV-2026-000003 DRAFT (@w7repay)
+# @name w7repay
+POST {{baseUrl}}/receipt-vouchers
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "voucherDate": "2026-12-07",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "partyType": "EMPLOYEE",
+  "employeeId": "{{w7driver.response.body.$.data.id}}",
+  "amount": 20.68
+}
+
+### W7-24b Post it -> 201 POSTED, JE-2026-000029: 1101 Dr 20.68 / 1107 (سعيد) Cr 20.68
+POST {{baseUrl}}/receipt-vouchers/{{w7repay.response.body.$.data.id}}/post
+Authorization: Bearer {{w7token}}
+
+### W7-24b (check) سعيد -> 200, "balance": "0.00"
+GET {{baseUrl}}/employees/{{w7driver.response.body.$.data.id}}
+Authorization: Bearer {{w7token}}
+
+### W7-25 The fleet costs (تكلفة الأسطول) -> 200, one row ن ص ر 1234: fuel 1040.00, maintenance 450.00, licenses 0.00, other 0.00, totalExpenses 1490.00, km 240, liters 80.00, fuelPer100Km 12.50, costPerKm 6.21, netSales 710.00, invoicesCount 1
+GET {{baseUrl}}/reports/fleet-costs?dateFrom=2026-12-01&dateTo=2026-12-07
+Authorization: Bearer {{w7token}}
+
+### W7-26 The alerts (التنبيهات) -> 200, count 3 on 2026-12-07: INSURANCE 2026-12-20 (13 days), DRIVING_LICENSE سعيد 2026-12-31 (24 days), MAINTENANCE_KM 50500 - 50240 = 260 km; the licence 2027-06-30 is not there (another day = other daysLeft)
+GET {{baseUrl}}/reports/fleet-alerts?days=30&km=500
+Authorization: Bearer {{w7token}}
+
+### W7-27 sara (بياع) asks for the fleet costs -> 403 FORBIDDEN (no reports.fleet)
+GET {{baseUrl}}/reports/fleet-costs
+Authorization: Bearer {{w6sara}}
+
+### W7-28 The van -> 200, currentOdometer 50240, custodyBalance "0.00", stock [], 2 documents
+GET {{baseUrl}}/vehicles/{{w7vehicle.response.body.$.data.id}}
+Authorization: Bearer {{w7token}}
+
+### W7-29 The trial balance -> 200, 16309.80 = 16309.80: 1101 9071.56 Dr, 1103 868.92 Dr, 1104 2449.10 Dr, 1105 189.00 Dr, 2101 450.00 Cr, 2102 338.80 Cr, 3101 10000.00 Cr, 3102 2930.00 Cr, 4101 2591.00 Cr, 4102 171.00 Dr, 5101 1788.18 Dr, 5102 32.04 Dr, 5201 250.00 Dr, 5202 1040.00 Dr, 5203 450.00 Dr; 110601 and 1107 0.00
+GET {{baseUrl}}/accounts/trial-balance
+Authorization: Bearer {{w7token}}
+
+### W7-30 The books -> 200, ok true; INVENTORY_VALUE total difference "0.01" (Maadi, like Week 4)
+GET {{baseUrl}}/accounts/integrity
+Authorization: Bearer {{w7token}}
+
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after the four big tests; same data)
 ### =====================================================================
-# NOTE (Week 7 Tasks 2, 3): the Week 7 steps above now run before these
+# NOTE (Week 7 Tasks 2 - 4): the Week 7 steps above now run before these
 # samples. In the comments of every MORE EXAMPLES section below, add to the
-# numbers of NEW documents: entries JE + 10, transfers ST + 2, and 1 each for
-# PV, RV, SI and SC. The balances: trial balance 16,309.80 (15,050.40 before),
-# cash 1101 - 250.00, Maadi فرشة 48 (73) and معجون نعناع 30 (40), the customers
+# numbers of NEW documents: entries JE + 11, transfers and receipt vouchers
+# (ST, RV) + 2, and 1 each for PV, SI and SC. The balances: trial balance
+# 16,309.80 (15,050.40 before), cash 1101 9,071.56 (9,300.88), Maadi فرشة 48 (73) and معجون نعناع 30 (40), the customers
 # 868.92 (859.52; الشفاء alone 559.52), the stock 2,449.10 (2,966.14).
 # (They are rewritten in Week 7 Task 5.)
 

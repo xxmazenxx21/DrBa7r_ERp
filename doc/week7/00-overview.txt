@@ -14,6 +14,7 @@ The Week 7 files (more come with the tasks):
   doc/week7/vehicles.txt                    the vehicles and their documents (Task 1)
   doc/week7/vehicle-expenses.txt            the vehicle expenses VX (Task 2)
   doc/week7/vehicle-days.txt                the vehicle days VD + the settlement (Task 3)
+  doc/week7/fleet-reports.txt               the fleet reports + the employee statement (Task 4)
   doc/week5/permissions.txt                 who may call EVERY endpoint (generated from the
                                             code; it stays in doc/week5 and lists all weeks)
 
@@ -66,8 +67,8 @@ Final numbers (end of Task 4): custody 0.00 · سعيد 0.00 · workshop 450.00 
 16,309.80 · Maadi brush 48 · van cost 1,490.00 · 12.50 L/100 km.
 
 
-Where we are: Tasks 1 and 2 done
---------------------------------
+Where we are: Tasks 1 - 4 done (next: Task 5, docs + the whole big test)
+----------------------------------------------------------------------
 Task 1 (setup + the vehicles register) adds the WHOLE schema of the week in
 ONE migration (week7_fleet; Tasks 2 - 4 have no migration), the 7 accounts,
 the 11 permissions and the module vehicles (9 endpoints, 185 + 9 = 194):
@@ -97,6 +98,17 @@ module vehicle-expenses (7 endpoints, 194 + 7 = 201):
   - e2e W7-5a ... W7-9. After them: custody 500.00, workshop 450.00, cash
     8,150.88, trial balance 15,500.40 = 15,500.40, the last entry
     JE-2026-000021.
+Task 3 (the vehicle days; no migration), module vehicle-days (8 endpoints,
+201 + 8 = 209): open, live summary, deliveries, close = the settlement entry,
+cancel (doc/week7/vehicle-days.txt).
+  - e2e W7-10 ... W7-21. After them: the settlement JE-2026-000028 = 920.68,
+    custody 0.00, سعيد owes 20.68, cash 9,050.88, trial balance 16,309.80.
+Task 4 (the fleet reports + the employee statement, they only read; 4
+endpoints, 209 + 4 = 213; doc/week7/fleet-reports.txt); GET /employees/:id
+has balance.
+  - e2e W7-22 ... W7-30, the end of the story: the van cost 1,490.00, 240 km,
+    12.50 L/100 km, 3 alerts, سعيد paid (JE-2026-000029), trial balance
+    16,309.80 = 16,309.80.
 
 
 The cash account of a sale (Task 2, rule 4)
@@ -257,7 +269,11 @@ The new endpoints (185 + 28 = 213 at the end of the week)
     PUT    /vehicle-days/:id/deliveries       vehicle-days.create
     POST   /vehicle-days/:id/post             vehicle-days.post
     POST   /vehicle-days/:id/cancel           vehicle-days.cancel
-  Task 4: the reports + the employee statement (4).
+  Task 4 (4, doc/week7/fleet-reports.txt):
+    GET    /reports/fleet-costs               reports.fleet
+    GET    /reports/fleet-alerts              reports.fleet
+    GET    /reports/fleet-drivers             reports.fleet
+    GET    /employees/:id/statement           reports.accounts OR reports.fleet
 
 
 The 7 new accounts (migration week7_fleet, fixed ids)

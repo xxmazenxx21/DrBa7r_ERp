@@ -1,6 +1,7 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ReportsService } from './reports.service';
 import { AccountingReportsService } from './accounting-reports.service';
+import { FleetReportsService } from './fleet-reports.service';
 import { DailyReportQueryDto } from './dto/daily-report-query.dto';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
 import { PurchasesReportQueryDto } from './dto/purchases-report-query.dto';
@@ -15,6 +16,11 @@ import {
   IncomeStatementQueryDto,
   VatReportQueryDto,
 } from './dto/accounting-report-query.dto';
+import {
+  FleetAlertsQueryDto,
+  FleetCostsQueryDto,
+  FleetDriversQueryDto,
+} from './dto/fleet-report-query.dto';
 import { Permissions } from '../decorators/permissions.decorator';
 import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
@@ -29,6 +35,7 @@ export class ReportsController {
   constructor(
     private readonly reportsService: ReportsService,
     private readonly accountingReports: AccountingReportsService,
+    private readonly fleetReports: FleetReportsService,
   ) {}
 
   // التقرير اليومي (Task 3)
@@ -108,5 +115,35 @@ export class ReportsController {
   @Permissions(P.REPORTS_ACCOUNTS)
   aging(@Query() query: AgingReportQueryDto) {
     return this.accountingReports.aging(query);
+  }
+
+  // تكلفة الأسطول (Week 7 Task 4)
+  @Get('fleet-costs')
+  @Permissions(P.REPORTS_FLEET)
+  fleetCosts(
+    @Query() query: FleetCostsQueryDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.fleetReports.costs(query, user);
+  }
+
+  // تنبيهات الأسطول (Week 7 Task 4)
+  @Get('fleet-alerts')
+  @Permissions(P.REPORTS_FLEET)
+  fleetAlerts(
+    @Query() query: FleetAlertsQueryDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.fleetReports.alerts(query, user);
+  }
+
+  // مديونية السواقين (Week 7 Task 4)
+  @Get('fleet-drivers')
+  @Permissions(P.REPORTS_FLEET)
+  fleetDrivers(
+    @Query() query: FleetDriversQueryDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.fleetReports.drivers(query, user);
   }
 }
