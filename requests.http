@@ -1660,8 +1660,8 @@ Authorization: Bearer {{w6token}}
 # Same story names as before: w2branch (Maadi), w3nasrBranch (Nasr City),
 # @w6sara (sara, بياع, Nasr City: vehicles.view since Week 7 Task 1, no
 # vehicles.manage).
-# The steps come task by task (Task 1: W7-0 ... W7-4); the expected result is
-# in the comment above each request. The same steps are checked by
+# The steps come task by task (Task 1: W7-0 ... W7-4, Task 2: W7-5a ... W7-9);
+# the expected result is in the comment above each request. The same steps are checked by
 # npm run test:e2e (test/e2e/steps/week7.ts).
 
 ### W7-0 Login as admin -> 201, data.access_token (@w7token), user.role.isSuperAdmin true, 79 permissions
@@ -1764,9 +1764,122 @@ Authorization: Bearer {{w6sara}}
   "branchId": "{{w3nasrBranch.response.body.$.data.id}}"
 }
 
+### W7-5a The morning custody (عهدة الصبح): PV 500 from the cash box 1101 to the van's custody 110601 -> 201, PV-2026-000003 DRAFT, amount "500", account.code "110601" (@w7pv)
+# @name w7pv
+POST {{baseUrl}}/payment-vouchers
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "voucherDate": "2026-12-07",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "partyType": "ACCOUNT",
+  "accountId": "{{w7custody}}",
+  "amount": 500,
+  "notes": "عهدة سعيد"
+}
+
+### W7-5b Post it -> 201 POSTED, JE-2026-000019: 110601 Dr 500 / 1101 Cr 500; the van's custodyBalance "500.00"
+POST {{baseUrl}}/payment-vouchers/{{w7pv.response.body.$.data.id}}/post
+Authorization: Bearer {{w7token}}
+
+### W7-6a Fuel (بنزين): 50 L for 650 from the cash box, odometer 50000 -> 201, VX-2026-000001 DRAFT, branch Maadi and driver سعيد (from the van) (@w7fuel)
+# @name w7fuel
+POST {{baseUrl}}/vehicle-expenses
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "vehicleId": "{{w7vehicle.response.body.$.data.id}}",
+  "expenseDate": "2026-12-07",
+  "type": "FUEL",
+  "amount": 650,
+  "liters": 50,
+  "odometer": 50000,
+  "cashAccountId": "acc-1101"
+}
+
+### W7-6b Post it -> 201 POSTED, JE-2026-000020: 5202 وقود العربيات Dr 650 (the van) / 1101 Cr 650
+# @name w7fuelPosted
+POST {{baseUrl}}/vehicle-expenses/{{w7fuel.response.body.$.data.id}}/post
+Authorization: Bearer {{w7token}}
+
+### W7-6b (check) Its entry -> 200; line 1: 5202 debit "650", vehicle { plateNumber "ن ص ر 1234" }; line 2: 1101 credit "650", vehicle null; "مصروف عربية VX-2026-000001 - ن ص ر 1234 - بنزين"
+GET {{baseUrl}}/journal-entries/{{w7fuelPosted.response.body.$.data.journalEntry.id}}
+Authorization: Bearer {{w7token}}
+
+### W7-7 The workshop "ورشة الأمانة" (a supplier) -> 201 (@w7workshop)
+# @name w7workshop
+POST {{baseUrl}}/supplier
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "name": "ورشة الأمانة"
+}
+
+### W7-8a Maintenance (تغيير زيت وفلتر): 450 on credit to the workshop, odometer 50000, next service at 50500 km -> 201, VX-2026-000002 DRAFT, cashAccount null (@w7maintenance)
+# @name w7maintenance
+POST {{baseUrl}}/vehicle-expenses
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "vehicleId": "{{w7vehicle.response.body.$.data.id}}",
+  "expenseDate": "2026-12-07",
+  "type": "MAINTENANCE",
+  "amount": 450,
+  "odometer": 50000,
+  "nextServiceKm": 50500,
+  "supplierId": "{{w7workshop.response.body.$.data.id}}",
+  "notes": "تغيير زيت وفلتر"
+}
+
+### W7-8b Post it -> 201 POSTED, JE-2026-000021: 5203 صيانة العربيات Dr 450 (the van) / 2101 الموردين Cr 450 (the workshop); the workshop's balance "450.00", cash 1101 "8150.88"
+POST {{baseUrl}}/vehicle-expenses/{{w7maintenance.response.body.$.data.id}}/post
+Authorization: Bearer {{w7token}}
+
+### W7-9a Fuel WITHOUT liters -> 400 VALIDATION_FAILED, field liters; nothing saved
+POST {{baseUrl}}/vehicle-expenses
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "vehicleId": "{{w7vehicle.response.body.$.data.id}}",
+  "expenseDate": "2026-12-07",
+  "type": "FUEL",
+  "amount": 100,
+  "odometer": 50000,
+  "cashAccountId": "acc-1101"
+}
+
+### W7-9b A manual entry with the vehicle on a line of 1101 -> 400 BAD_REQUEST, field lines.0.vehicleId ("vehicleId is only allowed on an expense account"); nothing saved
+POST {{baseUrl}}/journal-entries
+Content-Type: application/json
+Authorization: Bearer {{w7token}}
+
+{
+  "entryDate": "2026-12-07",
+  "description": "قيد غلط",
+  "lines": [
+    { "accountId": "acc-1101", "debit": 100, "vehicleId": "{{w7vehicle.response.body.$.data.id}}" },
+    { "accountId": "acc-3101", "credit": 100 }
+  ]
+}
+
+### W7-9 (check) The books -> 200, ok true; LEDGER_BALANCED difference "0.00"; PARTY_LINES all 0
+GET {{baseUrl}}/accounts/integrity
+Authorization: Bearer {{w7token}}
+
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after the four big tests; same data)
 ### =====================================================================
+# NOTE (Week 7 Task 2): the Week 7 steps above now run before these samples.
+# In the comments of every MORE EXAMPLES section below, add 3 to the entry
+# numbers (JE-...), 1 to the payment-voucher numbers from PV-2026-000003 on,
+# 450 to the trial balance (15,500.40), and take 1,150 off the cash 1101.
+# (They are rewritten in Week 7 Task 5.)
 
 ### Currencies (default first)
 GET {{baseUrl}}/currency

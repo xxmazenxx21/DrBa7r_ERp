@@ -13,6 +13,7 @@ import { assertNotUsedByDeleted } from '../utils/unique/deleted-unique';
 import { AuditService } from '../audit/audit.service';
 import { toDate } from '../utils/document/document-lines';
 import { auditChanges } from '../audit/audit-changes';
+import { assertZeroBalance, employeeBalance } from '../journal/balances';
 import { AuditAction } from '../../generated/prisma/enums.js';
 import type { AuthUser } from '../guards/auth.guard';
 
@@ -154,6 +155,8 @@ export class EmployeesService {
           ),
         );
       }
+      // Week 7 Task 2: nor while he owes us (or we owe him) on 1107.
+      assertZeroBalance('Employee', await employeeBalance(tx, id));
       await tx.employee.update({
         where: { id },
         data: { deletedAt: new Date() },

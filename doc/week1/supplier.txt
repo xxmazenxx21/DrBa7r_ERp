@@ -155,7 +155,8 @@ SUPPLIER APIs
                 openingBalance (Week 4 Task 5): a DIFFERENT value is refused
                 once the supplier has a posted document (a not-deleted
                 purchase invoice, purchase return or voucher (سند قبض / صرف,
-                Week 4 Task 7) that is POSTED or CANCELLED) -> 400 below, nothing saved. The same value as
+                Week 4 Task 7, or vehicle expense مصروف عربية, Week 7 Task 2)
+                that is POSTED or CANCELLED) -> 400 below, nothing saved. The same value as
                 stored is accepted. Before that, a change reverses the old
                 opening entry and writes the new one.
 
@@ -216,7 +217,9 @@ SUPPLIER APIs
      "field": null
    }
    (or "Supplier is used by 1 purchase return(s) and cannot be deleted",
-   "Supplier is used by 1 voucher(s) and cannot be deleted")
+   "Supplier is used by 1 voucher(s) and cannot be deleted"; since Week 7 Task
+   2 "Supplier is used by 1 vehicle expense(s) and cannot be deleted": only a
+   POSTED or CANCELLED vehicle expense, a DRAFT one doesn't block)
    Arabic: لا يمكن حذف المورد: عليه فواتير / مرتجعات / سندات
 
    Error Response (400 - the balance is not 0, Week 4 Task 8):

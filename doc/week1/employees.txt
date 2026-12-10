@@ -215,3 +215,13 @@ EMPLOYEES APIs
      "code": "BAD_REQUEST",
      "field": "id"
    }
+   Error Response (400 - his balance on 1107 سلف وعهد الموظفين is not 0, Week 7
+   Task 2; + = he owes us, - = we owe him. Settle it with a voucher, partyType
+   EMPLOYEE, first):
+   {
+     "statusCode": 400,
+     "message": "Employee balance is 50.00: settle it before deleting",
+     "error": "Bad Request",
+     "code": "BAD_REQUEST",
+     "field": "id"
+   }

@@ -210,7 +210,7 @@ The service runs `scripts/start.js`: it loads the env file and does what the Doc
 >    [`doc/FRONTEND_WEEK7_READ_FIRST.txt`](doc/FRONTEND_WEEK7_READ_FIRST.txt): what is new / changed in Week 7 (updated with every Week 7 task; PART 0 = changes to screens you already built)
 >    [`doc/week7/00-overview.txt`](doc/week7/00-overview.txt): the Week 7 plan: the 20 decisions, the 7 rules, modules by task, the 7 new accounts, the 11 new permissions (79 in all) and the default roles
 >    ([`doc/week7/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week7/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 7 makes to Week 1–6 modules and docs, task by task)
->    Module docs: [`doc/week7/vehicles.txt`](doc/week7/vehicles.txt) (the vehicles and their documents)
+>    Module docs: [`doc/week7/vehicles.txt`](doc/week7/vehicles.txt) (the vehicles and their documents), [`doc/week7/vehicle-expenses.txt`](doc/week7/vehicle-expenses.txt) (the vehicle expenses)
 > 0. Week 6 (reports, dashboard, delivery; Tasks 10 - 11 postponed until the fleet is done):
 >    [`doc/FRONTEND_WEEK6_READ_FIRST.txt`](doc/FRONTEND_WEEK6_READ_FIRST.txt): what is new / changed in Week 6 (updated with every Week 6 task; PART 0 = changes to screens you already built)
 >    [`doc/week6/00-overview.txt`](doc/week6/00-overview.txt): the Week 6 plan: the 20 decisions, the 7 rules, modules by task, the 6 new permissions (68 in all) and the default roles, the shared report rules

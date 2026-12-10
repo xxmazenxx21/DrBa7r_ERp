@@ -1,7 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../../generated/prisma/client.js';
-import { DocumentStatus, VoucherType } from '../../generated/prisma/enums.js';
+import {
+  AccountType,
+  DocumentStatus,
+  VoucherType,
+} from '../../generated/prisma/enums.js';
 import { ok } from '../utils/response/response';
 import { SystemAccount } from '../utils/accounting/system-accounts';
 import {
@@ -244,7 +248,7 @@ export class AccountReportsService {
 
   /**
    * 3 DOCUMENTS_HAVE_ENTRIES: every active PI / PR / SI / SR / ST / SC / RV
-   * / PV that is POSTED has its original entry (POSTED), every CANCELLED
+   * / PV / VX that is POSTED has its original entry (POSTED), every CANCELLED
    * one its original (CANCELLED) + the reversal. A document with no entry is
    * fine when the entry it would get has no amount at all (every amount 0,
    * a count with no difference, a transfer of 0 value): recordDocument()
@@ -258,7 +262,7 @@ export class AccountReportsService {
       status: { in: [DocumentStatus.POSTED, DocumentStatus.CANCELLED] },
     };
     const select = { id: true, code: true, status: true };
-    const [pi, pr, si, sr, st, sc, vouchers] = await Promise.all([
+    const [pi, pr, si, sr, st, sc, vouchers, vx] = await Promise.all([
       this.prisma.purchaseInvoice.findMany({ where, select }),
       this.prisma.purchaseReturn.findMany({ where, select }),
       this.prisma.salesInvoice.findMany({ where, select }),
@@ -269,6 +273,7 @@ export class AccountReportsService {
         where,
         select: { ...select, voucherType: true },
       }),
+      this.prisma.vehicleExpense.findMany({ where, select }),
     ]);
     type Doc = { id: string; code: string; status: DocumentStatus };
     const docs: [EntryDocumentType, Doc][] = [
@@ -282,11 +287,14 @@ export class AccountReportsService {
         d.voucherType === VoucherType.RECEIPT ? 'RV' : 'PV',
         d,
       ]),
+      ...vx.map((d): [EntryDocumentType, Doc] => ['VX', d]),
     ];
     const entries = await this.prisma.journalEntry.findMany({
       where: {
         sourceKey: { not: null },
-        sourceType: { in: ['PI', 'PR', 'SI', 'SR', 'ST', 'SC', 'RV', 'PV'] },
+        sourceType: {
+          in: ['PI', 'PR', 'SI', 'SR', 'ST', 'SC', 'RV', 'PV', 'VX'],
+        },
       },
       select: { sourceKey: true, status: true, deletedAt: true },
     });
@@ -359,13 +367,16 @@ export class AccountReportsService {
   /**
    * 4 PARTY_LINES (customers = the sum of the customers): no counted line on
    * 1103 CUSTOMERS without customerId, on 2101 SUPPLIERS without supplierId,
-   * on 1104 INVENTORY without warehouseId. Then 1103 = the sum of the
-   * customers' balances (same for 2101 / suppliers, 1104 / warehouses).
+   * on 1104 INVENTORY without warehouseId, on 1107 EMPLOYEE_RECEIVABLES
+   * without employeeId (Week 7 Task 2). Then 1103 = the sum of the
+   * customers' balances (same for 2101 / suppliers, 1104 / warehouses, 1107 /
+   * employees). And no counted line with a vehicleId on an account that is
+   * not an EXPENSE one (Week 7 rule 3).
    */
   private async partyLines(): Promise<Check> {
     const missing = async (
       key: SystemAccount,
-      field: 'customerId' | 'supplierId' | 'warehouseId',
+      field: 'customerId' | 'supplierId' | 'warehouseId' | 'employeeId',
     ) =>
       this.prisma.journalLine.count({
         where: {
@@ -377,13 +388,26 @@ export class AccountReportsService {
     const customers = await missing(SystemAccount.CUSTOMERS, 'customerId');
     const suppliers = await missing(SystemAccount.SUPPLIERS, 'supplierId');
     const inventory = await missing(SystemAccount.INVENTORY, 'warehouseId');
+    const employees = await missing(
+      SystemAccount.EMPLOYEE_RECEIVABLES,
+      'employeeId',
+    );
+    const vehicles = await this.prisma.journalLine.count({
+      where: {
+        ...countedLine(),
+        vehicleId: { not: null },
+        account: { type: { not: AccountType.EXPENSE } },
+      },
+    });
     return {
       name: 'PARTY_LINES',
-      ok: customers + suppliers + inventory === 0,
+      ok: customers + suppliers + inventory + employees + vehicles === 0,
       details: {
         customersLinesWithoutCustomerId: customers,
         suppliersLinesWithoutSupplierId: suppliers,
         inventoryLinesWithoutWarehouseId: inventory,
+        employeeLinesWithoutEmployeeId: employees,
+        vehicleLinesOnNonExpenseAccounts: vehicles,
       },
     };
   }

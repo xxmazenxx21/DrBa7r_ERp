@@ -22,8 +22,8 @@ One section per task. Each entry says:
 Every Week 7 task updates this file in the same commit. The Week 4, 5 and 6
 files stay as they are.
 
-Last update: the CLAUDE.md split after Week 7 Task 1 (commit "docs: slim
-CLAUDE.md, move details to ARCHITECTURE.md and PROJECT_HISTORY.md").
+Last update: Week 7 Task 2 (journal: employee / vehicle lines, the van's cash,
+vehicle expenses).
 
 
 =====================================================================
@@ -264,3 +264,130 @@ S.3 File / module : doc/PROJECT_HISTORY.md (new)
                     form).
     Why           : history, not needed before every task.
     Frontend      : no.
+
+
+=====================================================================
+Task 2 - journal: employee / vehicle lines, van cash, vehicle expenses
+=====================================================================
+(NO old expected number changed: W2 ... W7-4 of npm run test:e2e are green
+untouched. No migration.)
+
+2.1 File / module : src/journal/journal.service.ts (the code of EVERY entry)
+    Week          : Week 4 (Task 3)
+    Change        : JournalLineInput / ResolvedLine / resolve() / the saved and
+                    the reversed lines carry employeeId and vehicleId.
+                    assertLines(): + employeeId required on 1107
+                    EMPLOYEE_RECEIVABLES and forbidden elsewhere (exactly like
+                    customerId on 1103), + vehicleId only on an EXPENSE
+                    account (400 BAD_REQUEST lines.N.vehicleId "vehicleId is
+                    only allowed on an expense account"). Every older rule and
+                    message is unchanged.
+                    recordDocument / reverseDocument / buildDocumentEntry also
+                    take 'VX'; VX is a keyed source ("VX:<id>").
+    Why           : Week 7 decision 10, rules 2 and 3.
+    Frontend      : yes, see PART 0 entry 0.9.
+
+2.2 File / module : src/journal/journal.service.ts documentCashAccountId()
+    Week          : Week 4 (Task 4), Week 3 (sales)
+    Change        : BEFORE: the entry of a sales invoice / return used
+                    branchCashAccountId(branch). AFTER: the new
+                    documentCashAccountId(tx, branchId, warehouseId): a
+                    vehicle's warehouse -> its custody, else the same branch
+                    cash box. PI / PR not changed.
+    Why           : decision 11, rule 4.
+    Frontend      : yes, see PART 0 entry 0.12.
+
+2.3 File / module : the manual entry (src/journal/journal-entries.service.ts,
+                    dto/journal-entry-line.dto.ts, dto/journal-entry-query.dto.ts)
+    Week          : Week 4 (Task 3)
+    Change        : a line accepts employeeId / vehicleId (an active employee /
+                    vehicle, else 400 DOES_NOT_EXIST lines.N....); the answers'
+                    lines have employee { id, fullName } / vehicle { id,
+                    plateNumber }; the list filters ?employeeId / ?vehicleId.
+    Why           : Task 2 point 1.
+    Frontend      : yes, see PART 0 entry 0.9.
+
+2.4 File / module : src/journal/balances.ts
+    Week          : Week 4 (Task 8)
+    Change        : ADD employeeBalances / employeeBalance (1107 by employeeId,
+                    countedLine()); assertZeroBalance also takes 'Employee'.
+    Why           : Task 2 points 2 and 5.
+    Frontend      : no (see 2.6).
+
+2.5 File / module : vouchers (src/vouchers, src/journal/voucher-entries.ts)
+    Week          : Week 4 (Task 7)
+    Change        : partyType EMPLOYEE + employeeId accepted (it was refused
+                    since Task 1, entry 1.10): the party line = 1107 +
+                    employeeId; employee { id, fullName } in the answers;
+                    ?employeeId filter; partyType ACCOUNT on 1107 -> 400.
+                    The 400 of an unknown partyType now lists EMPLOYEE too.
+    Why           : Task 2 point 3.
+    Frontend      : yes, see PART 0 entry 0.8.
+
+2.6 File / module : src/employees/employees.service.ts
+    Week          : Week 1
+    Change        : DELETE also refused while the employee's balance on 1107 is
+                    not 0 (400 BAD_REQUEST field id).
+    Why           : Task 2 point 5 (like a customer / supplier).
+    Frontend      : yes, see PART 0 entry 0.10.
+
+2.7 File / module : src/supplier/supplier.service.ts
+    Week          : Week 1 / Week 4 (Tasks 5, 7, 8)
+    Change        : a POSTED / CANCELLED vehicle expense on the supplier locks
+                    his openingBalance and blocks DELETE ("Supplier is used by
+                    N vehicle expense(s) and cannot be deleted"). A DRAFT one
+                    doesn't block (the task says "non-draft").
+    Why           : Task 2 point 5.
+    Frontend      : yes, see PART 0 entry 0.11.
+
+2.8 File / module : src/accounts/account-reports.service.ts (integrity)
+    Week          : Week 4 (Task 8)
+    Change        : DOCUMENTS_HAVE_ENTRIES + VX; PARTY_LINES + the details
+                    employeeLinesWithoutEmployeeId and
+                    vehicleLinesOnNonExpenseAccounts (both must be 0).
+    Why           : Task 2 point 5.
+    Frontend      : yes (two new keys), see PART 0 entry 0.13.
+
+2.9 File / module : src/journal/journal-backfill.service.ts
+    Week          : Week 4 (Task 6)
+    Change        : also writes the missing entry / reversal of a vehicle
+                    expense.
+    Why           : Task 2 point 5.
+    Frontend      : no.
+
+2.10 File / module : src/app.module.ts, scripts/list-permissions.js,
+                     doc/week5/permissions.txt
+     Week          : Weeks 1 / 5
+     Change        : VehicleExpensesModule registered; the list regenerated:
+                     194 -> 201 endpoints (@Permissions 176).
+     Why           : the new module.
+     Frontend      : the 7 new endpoints (FRONTEND PART 2).
+
+2.11 File / module : doc/week1/employees.txt, doc/week1/supplier.txt,
+                     doc/week3/sales-invoices.txt, doc/week3/sales-returns.txt,
+                     doc/week4/00-overview.txt, vouchers.txt,
+                     journal-entries.txt, statements.txt, doc/week5/audit.txt
+     Week          : Weeks 1, 3, 4, 5
+     Change        : notes for 2.1 - 2.8; audit.txt's entityType list gets
+                     Vehicle, VehicleDocument (Task 1) and VehicleExpense.
+     Why           : the docs describe the real behavior.
+     Frontend      : read PART 0 first.
+
+2.12 File / module : requests.http
+     Week          : Weeks 2 - 6 (the MORE EXAMPLES sections)
+     Change        : W7-5a ... W7-9 added to "WEEK 7 - THE BIG TEST", which
+                     runs BEFORE the MORE EXAMPLES, so the numbers written in
+                     THEIR comments shift after it: entry codes + 3, PV codes
+                     + 1, cash 1101 - 1,150, trial balance + 450. One note
+                     above the MORE EXAMPLES says so; the comments themselves
+                     are refreshed in Task 5. The big tests' own numbers don't
+                     change.
+     Why           : the same data is used from top to bottom.
+     Frontend      : no.
+
+2.13 File / module : README.md, CLAUDE.md, doc/ARCHITECTURE.md,
+                     doc/PROJECT_HISTORY.md
+     Week          : all
+     Change        : the new module, the journal's new rules, Task 2's log.
+     Why           : the project rule.
+     Frontend      : no.

@@ -32,6 +32,8 @@ interface ManualLine {
   accountId: string;
   customerId?: string | null;
   supplierId?: string | null;
+  employeeId?: string | null;
+  vehicleId?: string | null;
 }
 
 const branch = { select: { id: true, code: true, name: true } };
@@ -60,6 +62,8 @@ const detailInclude = {
       customer: { select: { id: true, code: true, name: true } },
       supplier: { select: { id: true, code: true, name: true } },
       warehouse: { select: { id: true, name: true } },
+      employee: { select: { id: true, fullName: true } },
+      vehicle: { select: { id: true, plateNumber: true } },
       branch,
     },
   },
@@ -105,7 +109,8 @@ export class JournalEntriesService {
    *  - 1104 المخزون is not allowed: the stock changes only through stock
    *    documents (400 BAD_REQUEST lines.N.accountId)
    *  - customerId / supplierId: an active customer / supplier
-   *    (400 DOES_NOT_EXIST lines.N.customerId / supplierId)
+   *    (400 DOES_NOT_EXIST lines.N.customerId / supplierId); the same for
+   *    employeeId / vehicleId (Week 7 Task 2)
    */
   private async assertManualLines(db: Tx, lines: ManualLine[]) {
     const inventoryId = await this.journal.accountId(
@@ -130,6 +135,12 @@ export class JournalEntriesService {
         if (line.supplierId) {
           await assertExists(db.supplier, 'supplierId', line.supplierId);
         }
+        if (line.employeeId) {
+          await assertExists(db.employee, 'employeeId', line.employeeId);
+        }
+        if (line.vehicleId) {
+          await assertExists(db.vehicle, 'vehicleId', line.vehicleId);
+        }
       });
     }
   }
@@ -141,6 +152,8 @@ export class JournalEntriesService {
       credit: l.credit,
       customerId: l.customerId,
       supplierId: l.supplierId,
+      employeeId: l.employeeId,
+      vehicleId: l.vehicleId,
       description: l.description,
     }));
   }
@@ -156,6 +169,8 @@ export class JournalEntriesService {
       ...(query.accountId && { accountId: query.accountId }),
       ...(query.customerId && { customerId: query.customerId }),
       ...(query.supplierId && { supplierId: query.supplierId }),
+      ...(query.employeeId && { employeeId: query.employeeId }),
+      ...(query.vehicleId && { vehicleId: query.vehicleId }),
     };
     const where: Prisma.JournalEntryWhereInput = {
       deletedAt: null,
@@ -185,7 +200,7 @@ export class JournalEntriesService {
     );
   }
 
-  /** GET /journal-entries/:id: header + lines (account, party, warehouse) + reversal links. */
+  /** GET /journal-entries/:id: header + lines (account, party, warehouse, vehicle) + reversal links. */
   async findOne(id: string, user: AuthUser) {
     await this.journal.getActive(this.prisma, id, branchWhere(user));
     return ok('Journal entry returned successfully', await this.getDetail(id));

@@ -68,7 +68,7 @@ It DROPS and re-creates the `_test` database every run; the clock is fixed at 20
 - `AccountsService.lockedTransaction()` for every write that adds / removes accounts or changes `isCash` / a branch cash box.
 - `src/utils/permissions/permissions.ts` (`P.X`) is the ONLY place a permission string is written.
 - `SystemAccount` / `SYSTEM_ACCOUNT_IDS` (`src/utils/accounting/system-accounts.ts`): never hard-code an `acc-…` id.
-- `documentCashAccountId(tx, branchId, warehouseId)` (Week 7 Task 2, not written yet): the ONE function for the cash account of a sales invoice / return.
+- `JournalService.documentCashAccountId(tx, branchId, warehouseId)`: the ONE function for the cash account of a sales invoice / return (a van's warehouse → its custody).
 - `src/utils/clock.ts` (`now()`, `cairoDate()`, `todayDate()`): the ONLY source of "today" for a business date.
 - An import uses the services' `createWith` / `openWith`, never its own copy of a rule.
 
@@ -135,7 +135,7 @@ It DROPS and re-creates the `_test` database every run; the clock is fixed at 20
 
 ## Modules (one line each; details: `doc/ARCHITECTURE.md` §3.5.N)
 
-Permission groups (`src/utils/permissions/permissions.ts`): البيانات الأساسية · المخزن · المشتريات · المبيعات · حركة المخزن · الحسابات · التقارير · الأسطول · الإدارة · خاصة (79 keys). Dropdown GETs (branch, inventory, categories, item-unit, currency, settings) are `@AnyUser()`. Who may call what: `doc/week5/permissions.txt` (194 endpoints).
+Permission groups (`src/utils/permissions/permissions.ts`): البيانات الأساسية · المخزن · المشتريات · المبيعات · حركة المخزن · الحسابات · التقارير · الأسطول · الإدارة · خاصة (79 keys). Dropdown GETs (branch, inventory, categories, item-unit, currency, settings) are `@AnyUser()`. Who may call what: `doc/week5/permissions.txt` (201 endpoints).
 
 | § | Module | Route prefix | Permissions (group) |
 |---|---|---|---|
@@ -173,6 +173,7 @@ Permission groups (`src/utils/permissions/permissions.ts`): البيانات ا�
 | 3.5.32 | `system` | `/health` (public), `/system` | `backup.manage` (الإدارة) |
 | 3.5.33 | `vehicles` | `/vehicles`, `/vehicle-documents` | `vehicles.view / manage` (الأسطول) |
 | 3.5.34 | `numbering` | (no routes) | `NumberingService.next()` |
+| 3.5.36 | `vehicle-expenses` | `/vehicle-expenses` | `vehicle-expenses.*` (الأسطول) |
 
 Special keys (خاصة): `cost.view` (sees the cost keys), `branches.all` (no branch scope). The system administrator (`role-superadmin`, `isSuperAdmin`) passes everything.
 
@@ -193,8 +194,9 @@ Special keys (خاصة): `cost.view` (sees the cost keys), `branches.all` (no br
 - The task list is `doc/week7/Week_7_Tasks.pdf` (5 tasks: the fleet, الأسطول = العربيات). Do **ONE task per request**: read section 0, section 1 and that task only (in Arabic; each task ends with the exact prompt). If something is unclear or conflicts with the code, ask before guessing. Tasks 2 (the new entry links + `JournalService.assertLines` + the sales-invoice cash box: touches every entry) and 3 (the vehicle day + the settlement with the driver) are the most important: the owner reviews them line by line. **Week 6 Tasks 10 (update) and 11 (docs + big test) are postponed on purpose until the fleet is done: don't do them, don't touch the installer.**
 - **The most important idea:** the fleet is NOT a separate system. A vehicle = an `Inventory` (its warehouse) + an `Account` (its custody, a cash leaf under 1106). Loading = a stock transfer, selling = a sales invoice from the van's warehouse, collecting = a receipt voucher on the custody, the count = a stock count. New: the vehicles register (Task 1), the vehicle expense VX (Task 2), the vehicle day VD (Task 3), the reports (Task 4). Stock and entries only through `StockService` / `JournalService`.
 - Tasks: 1 setup (ALL the week's schema in ONE migration `week7_fleet` + the 7 accounts + the 11 permissions) + `vehicles` (W7-0 … W7-4), 2 the new entry links (employeeId on 1107, vehicleId on expense lines, the van's custody as the cash box of its sales invoices / returns: `documentCashAccountId`) + `vehicle-expenses` (W7-5 … W7-9), 3 `vehicle-days` (W7-10 … W7-21), 4 fleet reports + the employee statement (W7-22 … W7-30), 5 docs + `week7flow.txt` + the whole big test. Tasks 2 - 4 have NO migration. 28 new endpoints (185 + 28 = 213). Story end: custody 0.00 · سعيد 0.00 · workshop 450.00 · النور 309.40 · الشفاء 559.52 · cash 9,071.56 · trial balance 16,309.80 = 16,309.80 · Maadi brush 48 · van cost 1,490.00 · 12.50 L/100 km.
-- **Done** (on `dev`, waiting for the owner's review): Task 1.
+- **Done** (on `dev`, waiting for the owner's review): Tasks 1 and 2. **Next: Task 3.**
   - Task 1 setup + vehicles (migration `week7_fleet`: the whole schema of the week, the 7 accounts → 32 default accounts / 20 system keys, the 11 permissions → 79 in 10 groups, roles 77 / 48 / 11 / 12 / 8; module `vehicles` (9 endpoints, 194 in all); the old-module protections of the van's warehouse / custody / driver; e2e W7-0 … W7-4). Full log: `doc/PROJECT_HISTORY.md` "Week 7 progress".
+  - Task 2 the journal's new links (employeeId on 1107, vehicleId on expense lines, `documentCashAccountId`), vouchers' party EMPLOYEE, `employeeBalance`, module `vehicle-expenses` (VX, 7 endpoints, 201 in all); e2e W7-5a … W7-9: custody 500.00, workshop 450.00, cash 8,150.88, trial balance 15,500.40, last entry JE-2026-000021. `requests.http` MORE EXAMPLES comments are shifted (a note there; Task 5 rewrites them).
 - **Owner decision during Task 1 (rule 7):** besides the permission counts, an old test that counts the DEFAULT CHART itself (number of accounts, of system keys, of children of acc-11 / acc-52) changes the same way (W4-1 25 → 32, comment "25 before Week 7 Task 1"; logged in CHANGES). Any other old number that changes (a balance, a trial-balance total or line, a stock number, a document code, an entry number) = stop and ask.
 - **The 20 decisions of Week 7** (taken by the owner; don't change them without asking):
   1. No questions to the client: every decision is the safest choice; anything missing is added later without breaking anything.

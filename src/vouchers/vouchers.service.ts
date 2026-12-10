@@ -28,7 +28,7 @@ import {
   toDate,
 } from '../utils/document/document-lines';
 import { SystemAccount } from '../utils/accounting/system-accounts';
-import { CreateVoucherDto, type VoucherParty } from './dto/create-voucher.dto';
+import { CreateVoucherDto } from './dto/create-voucher.dto';
 import { UpdateVoucherDto } from './dto/update-voucher.dto';
 import { VoucherQueryDto } from './dto/voucher-query.dto';
 import { AuditService } from '../audit/audit.service';
@@ -36,7 +36,7 @@ import { auditChanges } from '../audit/audit-changes';
 import { AuditAction } from '../../generated/prisma/enums.js';
 
 type Tx = Prisma.TransactionClient;
-type PartyField = 'customerId' | 'supplierId' | 'accountId';
+type PartyField = 'customerId' | 'supplierId' | 'accountId' | 'employeeId';
 
 /** Everything a voucher is made of (after merging a PATCH with the saved row). */
 interface VoucherInput {
@@ -47,6 +47,7 @@ interface VoucherInput {
   customerId: string | null;
   supplierId: string | null;
   accountId: string | null;
+  employeeId: string | null;
   amount: Prisma.Decimal;
   reference: string | null;
   notes: string | null;
@@ -58,17 +59,23 @@ const KIND = {
   [VoucherType.PAYMENT]: { docType: 'PV', name: 'Payment voucher' },
 } as const;
 
-/** partyType -> the ONE id it needs (the other two must be empty). */
-const PARTY_FIELD: Record<VoucherParty, PartyField> = {
+/** partyType -> the ONE id it needs (the others must be empty). */
+const PARTY_FIELD: Record<VoucherPartyType, PartyField> = {
   [VoucherPartyType.CUSTOMER]: 'customerId',
   [VoucherPartyType.SUPPLIER]: 'supplierId',
   [VoucherPartyType.ACCOUNT]: 'accountId',
+  [VoucherPartyType.EMPLOYEE]: 'employeeId', // Week 7 Task 2
 };
-const PARTY_FIELDS: PartyField[] = ['customerId', 'supplierId', 'accountId'];
+const PARTY_FIELDS: PartyField[] = [
+  'customerId',
+  'supplierId',
+  'accountId',
+  'employeeId',
+];
 
 /**
  * Accounts that can't be the "other account" of a voucher: they need a party
- * (use partyType CUSTOMER / SUPPLIER) or are moved only by the stock.
+ * (use partyType CUSTOMER / SUPPLIER / EMPLOYEE) or are moved only by the stock.
  */
 const NOT_A_VOUCHER_ACCOUNT: Partial<Record<string, string>> = {
   [SystemAccount.CUSTOMERS]:
@@ -77,6 +84,8 @@ const NOT_A_VOUCHER_ACCOUNT: Partial<Record<string, string>> = {
     'use partyType SUPPLIER for the suppliers account (2101)',
   [SystemAccount.INVENTORY]:
     "the inventory account (1104) can't be used in a voucher",
+  [SystemAccount.EMPLOYEE_RECEIVABLES]:
+    'use partyType EMPLOYEE for the employees account (1107)',
 };
 
 const code3 = { select: { id: true, code: true, name: true } };
@@ -86,6 +95,7 @@ const listInclude = {
   customer: code3,
   supplier: code3,
   account: code3,
+  employee: { select: { id: true, fullName: true } },
   journalEntry: { select: { id: true, code: true } },
 } satisfies Prisma.VoucherInclude;
 
@@ -155,6 +165,7 @@ export class VouchersService {
       customerId: dto.customerId ?? null,
       supplierId: dto.supplierId ?? null,
       accountId: dto.accountId ?? null,
+      employeeId: dto.employeeId ?? null,
       amount: new Prisma.Decimal(dto.amount),
       reference: dto.reference ?? null,
       notes: dto.notes ?? null,
@@ -167,16 +178,16 @@ export class VouchersService {
    *  - cashAccountId: an active LEAF account with isCash (missing / deleted
    *    -> 400 DOES_NOT_EXIST, else 400 BAD_REQUEST field cashAccountId)
    *  - partyType decides the ONE id that is required: CUSTOMER -> customerId,
-   *    SUPPLIER -> supplierId, ACCOUNT -> accountId (missing -> 400
-   *    VALIDATION_FAILED on it); the other two must be empty (400
+   *    SUPPLIER -> supplierId, ACCOUNT -> accountId, EMPLOYEE -> employeeId
+   *    (missing -> 400 VALIDATION_FAILED on it); the others must be empty (400
    *    BAD_REQUEST on that field). The id is checked with assertExists.
    *  - accountId (ACCOUNT): a leaf, not the cash account itself, not
-   *    1103 / 2101 / 1104 -> 400 BAD_REQUEST field accountId
+   *    1103 / 2101 / 1104 / 1107 -> 400 BAD_REQUEST field accountId
    *  - amount > 0 with 2 decimals: checked by the DTO (always stored so).
    * A negative cash balance is allowed (decision 13): no balance check.
    */
   private async assertVoucher(db: Tx, input: VoucherInput) {
-    const required = PARTY_FIELD[input.partyType as VoucherParty];
+    const required = PARTY_FIELD[input.partyType];
     for (const field of PARTY_FIELDS) {
       if (field !== required && input[field]) {
         throw badRequest(
@@ -202,6 +213,8 @@ export class VouchersService {
       await assertExists(db.customer, 'customerId', partyId);
     } else if (input.partyType === VoucherPartyType.SUPPLIER) {
       await assertExists(db.supplier, 'supplierId', partyId);
+    } else if (input.partyType === VoucherPartyType.EMPLOYEE) {
+      await assertExists(db.employee, 'employeeId', partyId);
     } else {
       const account = await assertExists(db.account, 'accountId', partyId);
       const refused = account.systemKey
@@ -229,6 +242,7 @@ export class VouchersService {
       customerId: input.customerId,
       supplierId: input.supplierId,
       accountId: input.accountId,
+      employeeId: input.employeeId,
       amount: input.amount,
       reference: input.reference,
       notes: input.notes,
@@ -300,6 +314,7 @@ export class VouchersService {
       customerId: query.customerId,
       supplierId: query.supplierId,
       accountId: query.accountId,
+      employeeId: query.employeeId,
       cashAccountId: query.cashAccountId,
       branchId: query.branchId,
       status: query.status,
@@ -356,7 +371,7 @@ export class VouchersService {
     const partyId = (field: PartyField) =>
       dto[field] !== undefined
         ? dto[field]
-        : field === PARTY_FIELD[partyType as VoucherParty]
+        : field === PARTY_FIELD[partyType]
           ? current[field]
           : null;
     const input: VoucherInput = {
@@ -369,6 +384,7 @@ export class VouchersService {
       customerId: partyId('customerId'),
       supplierId: partyId('supplierId'),
       accountId: partyId('accountId'),
+      employeeId: partyId('employeeId'),
       amount:
         dto.amount !== undefined
           ? new Prisma.Decimal(dto.amount)

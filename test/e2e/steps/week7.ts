@@ -4,12 +4,38 @@
  * clock 2026-12-07 (test/e2e/env.ts), the day of the story.
  * Tokens: w7token (admin, مدير النظام), ctx.w6sara (sara, بياع, Nasr City:
  * vehicles.view since Week 7 Task 1, no vehicles.manage).
- * The steps are added task by task (Task 1: W7-0 ... W7-4).
+ * The steps are added task by task (Task 1: W7-0 ... W7-4, Task 2: W7-5a ...
+ * W7-9).
  */
-import { expectError, expectStatus, id, Json, list } from '../app';
+import {
+  entriesOf,
+  entryLines,
+  expectError,
+  expectStatus,
+  id,
+  Json,
+  list,
+  text,
+} from '../app';
 import { api, ctx } from '../context';
 
 const PLATE = 'ن ص ر 1234';
+
+/** The balance of an account / custody / supplier as the API shows it (read-only). */
+const balanceOf = async (path: string) => {
+  const res = await api().get(path, ctx.w7token);
+  expectStatus(res, 200);
+  return res.body.data.balance;
+};
+
+/** How many entries and vehicle expenses there are (W7-9: nothing saved). */
+const counts = async () => {
+  const entries = await api().get('/journal-entries?pageSize=1', ctx.w7token);
+  expectStatus(entries, 200);
+  const expenses = await api().get('/vehicle-expenses?pageSize=1', ctx.w7token);
+  expectStatus(expenses, 200);
+  return [entries.body.data.meta.total, expenses.body.data.meta.total];
+};
 
 export function week7(): void {
   it('W7-0 Login as admin -> 201, data.access_token (@w7token), user.role.isSuperAdmin true, 79 permissions', async () => {
@@ -163,5 +189,239 @@ export function week7(): void {
       ctx.w6sara,
     );
     expectError(create, 403, 'FORBIDDEN');
+  });
+
+  it('W7-5a The morning custody (عهدة الصبح): PV 500 from the cash box 1101 to the custody 110601, "عهدة سعيد" -> 201, PV-2026-000003 DRAFT (@w7pv)', async () => {
+    const res = await api().post(
+      '/payment-vouchers',
+      {
+        voucherDate: '2026-12-07',
+        branchId: ctx.w2branch,
+        cashAccountId: 'acc-1101',
+        partyType: 'ACCOUNT',
+        accountId: ctx.w7custody,
+        amount: 500,
+        notes: 'عهدة سعيد',
+      },
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    const d = res.body.data;
+    expect([d.code, d.status, d.amount, d.account.code, d.employee]).toEqual([
+      'PV-2026-000003',
+      'DRAFT',
+      '500',
+      '110601',
+      null,
+    ]);
+    ctx.w7pv = id(d.id);
+  });
+
+  it('W7-5b Post it -> POSTED, JE-2026-000019: 110601 Dr 500 / 1101 Cr 500; the custody 500.00', async () => {
+    const res = await api().post(
+      `/payment-vouchers/${ctx.w7pv}/post`,
+      undefined,
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    expect([res.body.data.status, res.body.data.journalEntry.code]).toEqual([
+      'POSTED',
+      'JE-2026-000019',
+    ]);
+    const [entry] = await entriesOf(api(), 'PV-2026-000003', ctx.w7token);
+    expect(entryLines(entry)).toEqual(['110601 Dr 500', '1101 Cr 500']);
+    const van = await api().get(`/vehicles/${ctx.w7vehicle}`, ctx.w7token);
+    expectStatus(van, 200);
+    expect(van.body.data.custodyBalance).toBe('500.00');
+  });
+
+  it('W7-6a Fuel (بنزين) 50 L for 650 from the cash box, odometer 50000 -> 201, VX-2026-000001 DRAFT, branch Maadi, driver سعيد (@w7fuel)', async () => {
+    const res = await api().post(
+      '/vehicle-expenses',
+      {
+        vehicleId: ctx.w7vehicle,
+        expenseDate: '2026-12-07',
+        type: 'FUEL',
+        amount: 650,
+        liters: 50,
+        odometer: 50000,
+        cashAccountId: 'acc-1101',
+      },
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    const d = res.body.data;
+    expect([
+      d.code,
+      d.status,
+      d.type,
+      d.amount,
+      d.liters,
+      d.odometer,
+      d.branchId,
+    ]).toEqual([
+      'VX-2026-000001',
+      'DRAFT',
+      'FUEL',
+      '650',
+      '50',
+      50000,
+      ctx.w2branch,
+    ]);
+    expect([
+      d.vehicle.plateNumber,
+      d.driver.fullName,
+      d.cashAccount.code,
+      d.supplier,
+      d.journalEntry,
+    ]).toEqual([PLATE, 'سعيد محمود', '1101', null, null]);
+    ctx.w7fuel = id(d.id);
+  });
+
+  it('W7-6b Post it -> POSTED, JE-2026-000020: 5202 Dr 650 (the van) / 1101 Cr 650; odometer 50000', async () => {
+    const res = await api().post(
+      `/vehicle-expenses/${ctx.w7fuel}/post`,
+      undefined,
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    expect([res.body.data.status, res.body.data.journalEntry.code]).toEqual([
+      'POSTED',
+      'JE-2026-000020',
+    ]);
+    const [entry] = await entriesOf(api(), 'VX-2026-000001', ctx.w7token);
+    expect([
+      entry.sourceType,
+      entry.entryDate,
+      entry.branchId,
+      entry.description,
+    ]).toEqual([
+      'VX',
+      '2026-12-07T00:00:00.000Z',
+      ctx.w2branch,
+      `مصروف عربية VX-2026-000001 - ${PLATE} - بنزين`,
+    ]);
+    expect(entryLines(entry)).toEqual(['5202 Dr 650', '1101 Cr 650']);
+    expect(list(entry.lines).map((l) => l.vehicle)).toEqual([
+      { id: ctx.w7vehicle, plateNumber: PLATE },
+      null,
+    ]);
+    const van = await api().get(`/vehicles/${ctx.w7vehicle}`, ctx.w7token);
+    expect(van.body.data.currentOdometer).toBe(50000);
+  });
+
+  it('W7-7 The supplier "ورشة الأمانة" -> 201 (@w7workshop)', async () => {
+    const res = await api().post(
+      '/supplier',
+      { name: 'ورشة الأمانة' },
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    ctx.w7workshop = id(res.body.data.id);
+  });
+
+  it('W7-8a Maintenance (تغيير زيت وفلتر) 450 on credit to the workshop, odometer 50000, next service at 50500 km -> 201, VX-2026-000002 DRAFT (@w7maintenance)', async () => {
+    const res = await api().post(
+      '/vehicle-expenses',
+      {
+        vehicleId: ctx.w7vehicle,
+        expenseDate: '2026-12-07',
+        type: 'MAINTENANCE',
+        amount: 450,
+        odometer: 50000,
+        nextServiceKm: 50500,
+        supplierId: ctx.w7workshop,
+        notes: 'تغيير زيت وفلتر',
+      },
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    const d = res.body.data;
+    expect([
+      d.code,
+      d.status,
+      d.nextServiceKm,
+      d.liters,
+      d.cashAccount,
+      d.supplier.name,
+    ]).toEqual(['VX-2026-000002', 'DRAFT', 50500, null, null, 'ورشة الأمانة']);
+    ctx.w7maintenance = id(d.id);
+  });
+
+  it('W7-8b Post it -> POSTED, JE-2026-000021: 5203 Dr 450 (the van) / 2101 Cr 450 (the workshop); the workshop 450.00, cash 1101 8150.88', async () => {
+    const res = await api().post(
+      `/vehicle-expenses/${ctx.w7maintenance}/post`,
+      undefined,
+      ctx.w7token,
+    );
+    expectStatus(res, 201);
+    expect([res.body.data.status, res.body.data.journalEntry.code]).toEqual([
+      'POSTED',
+      'JE-2026-000021',
+    ]);
+    const [entry] = await entriesOf(api(), 'VX-2026-000002', ctx.w7token);
+    expect(entryLines(entry)).toEqual(['5203 Dr 450', '2101 Cr 450']);
+    expect(list(entry.lines).map((l) => [l.vehicleId, l.supplierId])).toEqual([
+      [ctx.w7vehicle, null],
+      [null, ctx.w7workshop],
+    ]);
+    expect(await balanceOf(`/supplier/${ctx.w7workshop}`)).toBe('450.00');
+    expect(await balanceOf('/accounts/acc-1101')).toBe('8150.88');
+  });
+
+  it('W7-9 (a) FUEL without liters -> 400 field liters; (b) a manual draft whose line 0 is on 1101 with vehicleId -> 400 BAD_REQUEST lines.0.vehicleId; nothing saved; total debit = total credit, integrity ok', async () => {
+    const before = await counts();
+
+    const fuel = await api().post(
+      '/vehicle-expenses',
+      {
+        vehicleId: ctx.w7vehicle,
+        expenseDate: '2026-12-07',
+        type: 'FUEL',
+        amount: 100,
+        odometer: 50000,
+        cashAccountId: 'acc-1101',
+      },
+      ctx.w7token,
+    );
+    expectError(fuel, 400, 'VALIDATION_FAILED', 'liters');
+
+    const entry = await api().post(
+      '/journal-entries',
+      {
+        entryDate: '2026-12-07',
+        description: 'قيد غلط',
+        lines: [
+          { accountId: 'acc-1101', debit: 100, vehicleId: ctx.w7vehicle },
+          { accountId: 'acc-3101', credit: 100 },
+        ],
+      },
+      ctx.w7token,
+    );
+    expectError(
+      entry,
+      400,
+      'BAD_REQUEST',
+      'lines.0.vehicleId',
+      'vehicleId is only allowed on an expense account',
+    );
+
+    expect(await counts()).toEqual(before);
+
+    // read-only checks: the books after Task 2
+    const integrity = await api().get('/accounts/integrity', ctx.w7token);
+    expectStatus(integrity, 200);
+    expect(integrity.body.data.ok).toBe(true);
+    const checks = new Map(
+      list(integrity.body.data.checks).map((c) => [text(c.name), c.details]),
+    );
+    expect(checks.get('LEDGER_BALANCED')!.difference).toBe('0.00');
+    expect(checks.get('PARTY_LINES')).toEqual({
+      customersLinesWithoutCustomerId: 0,
+      suppliersLinesWithoutSupplierId: 0,
+      inventoryLinesWithoutWarehouseId: 0,
+      employeeLinesWithoutEmployeeId: 0,
+      vehicleLinesOnNonExpenseAccounts: 0,
+    });
   });
 }

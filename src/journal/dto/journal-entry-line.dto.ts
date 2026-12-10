@@ -48,6 +48,18 @@ export class JournalEntryLineDto {
   @IsNotEmpty()
   supplierId?: string | null;
 
+  // الموظف: required on 1107 سلف وعهد الموظفين, not allowed elsewhere (Week 7)
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  employeeId?: string | null;
+
+  // العربية: optional, on an EXPENSE (مصروفات) account only (Week 7)
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  vehicleId?: string | null;
+
   // بيان السطر
   @IsOptional()
   @Trim()

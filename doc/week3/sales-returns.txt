@@ -129,6 +129,8 @@ Header fields (Arabic label = what the screen shows)
   taxValue         قيمة الضريبة             server
   netTotal         الصافي                   server
   refundAmount     المبلغ المردود للعميل     user, optional    0 .. netTotal (default 0), max 2 decimals
+                                                               (from the branch's cash box; a vehicle's warehouse:
+                                                               from the vehicle's custody, Week 7 Task 2)
   totalCost        تكلفة البضاعة الراجعة     server            set by POST (0 while DRAFT)
   postedDate / postedBy        تاريخ الترحيل / رحّله   server
   cancelledDate / cancelledBy  تاريخ الإلغاء / ألغاه   server

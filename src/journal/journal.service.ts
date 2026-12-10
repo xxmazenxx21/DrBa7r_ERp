@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { JournalEntry, Prisma } from '../../generated/prisma/client.js';
 import {
+  AccountType,
   DocumentStatus,
   ItemType,
   JournalSource,
@@ -35,6 +36,7 @@ import {
   stockAdjustmentValue,
 } from './stock-entries';
 import { buildVoucherEntry } from './voucher-entries';
+import { buildVehicleExpenseEntry } from './fleet-entries';
 import type { StockResult } from '../stock/stock.service';
 
 type Tx = Prisma.TransactionClient;
@@ -55,6 +57,8 @@ export interface JournalLineInput {
   customerId?: string | null; // required on CUSTOMERS (1103), else null
   supplierId?: string | null; // required on SUPPLIERS (2101), else null
   warehouseId?: string | null; // required on INVENTORY (1104), else null
+  employeeId?: string | null; // required on EMPLOYEE_RECEIVABLES (1107), else null
+  vehicleId?: string | null; // optional, on EXPENSE accounts only
   branchId?: string | null; // default: the entry's branchId
   description?: string | null;
 }
@@ -90,6 +94,8 @@ export interface ResolvedLine {
   customerId: string | null;
   supplierId: string | null;
   warehouseId: string | null;
+  employeeId: string | null;
+  vehicleId: string | null;
   branchId: string | null;
   description: string | null;
 }
@@ -109,6 +115,7 @@ const KEYED_SOURCES: ReadonlySet<JournalSource> = new Set<JournalSource>([
   JournalSource.SC,
   JournalSource.RV,
   JournalSource.PV,
+  JournalSource.VX,
   JournalSource.OPENING_STOCK,
   JournalSource.STOCK_ADJUSTMENT,
 ]);
@@ -121,9 +128,11 @@ type TradeDocumentType = 'PI' | 'PR' | 'SI' | 'SR';
 /**
  * The documents that recordDocument() / reverseDocument() handle: the trade
  * documents (Task 4) + stock transfer ST and stock count SC (Task 5) +
- * receipt voucher RV and payment voucher PV (Task 7).
+ * receipt voucher RV and payment voucher PV (Task 7) + vehicle expense VX
+ * (Week 7 Task 2).
  */
-export type EntryDocumentType = TradeDocumentType | 'ST' | 'SC' | 'RV' | 'PV';
+export type EntryDocumentType =
+  TradeDocumentType | 'ST' | 'SC' | 'RV' | 'PV' | 'VX';
 
 /** The voucherType that each voucher document type must have. */
 const VOUCHER_TYPE = { RV: VoucherType.RECEIPT, PV: VoucherType.PAYMENT };
@@ -174,6 +183,8 @@ const mirrorLines = (original: EntryWithLines): ReversalLine[] =>
     customerId: l.customerId,
     supplierId: l.supplierId,
     warehouseId: l.warehouseId,
+    employeeId: l.employeeId,
+    vehicleId: l.vehicleId,
     branchId: l.branchId,
     description: l.description,
   }));
@@ -226,8 +237,9 @@ const fail = (message: string, code: ErrorCode, field: string) =>
  * - recordDocument(tx, 'PI' | 'PR' | 'SI' | 'SR', id, userId) /
  *   reverseDocument(...): the entry of a purchase / sales invoice or return,
  *   built by document-entries.ts from what is stored in the db (Task 4);
- *   also 'ST' | 'SC' (stock transfer / count, stock-entries.ts, Task 5) and
- *   'RV' | 'PV' (receipt / payment voucher, voucher-entries.ts, Task 7).
+ *   also 'ST' | 'SC' (stock transfer / count, stock-entries.ts, Task 5),
+ *   'RV' | 'PV' (receipt / payment voucher, voucher-entries.ts, Task 7) and
+ *   'VX' (vehicle expense, fleet-entries.ts, Week 7 Task 2).
  * - recordStockAdjustment(tx, result, 'OPENING' | 'ADJUSTMENT', userId): the
  *   entry of POST / PATCH / DELETE product-inventory (Task 5).
  * - recordPartyOpening / replacePartyOpening: the opening balance of a
@@ -275,6 +287,29 @@ export class JournalService {
     return this.accountId(tx, SystemAccount.CASH);
   }
 
+  /**
+   * The cash account of a SALES invoice / return (rule 4 of Week 7): THE ONLY
+   * place that decides it. A vehicle's warehouse -> the vehicle's custody
+   * account (a van sale: the cash is with the driver), anything else -> the
+   * branch's cash box, as before. Used by tradeEntryInput(), so posting, the
+   * backfill and the integrity check all agree. Purchases don't use it.
+   */
+  async documentCashAccountId(
+    tx: Tx,
+    branchId: string | null,
+    warehouseId: string | null,
+  ): Promise<string> {
+    if (warehouseId) {
+      // No deletedAt filter: the old documents of a deleted vehicle keep its custody.
+      const vehicle = await tx.vehicle.findFirst({
+        where: { warehouseId },
+        select: { custodyAccountId: true },
+      });
+      if (vehicle) return vehicle.custodyAccountId;
+    }
+    return this.branchCashAccountId(tx, branchId);
+  }
+
   // ------------------------------------------------------------ lines
 
   /**
@@ -298,6 +333,8 @@ export class JournalService {
         customerId: line.customerId ?? null,
         supplierId: line.supplierId ?? null,
         warehouseId: line.warehouseId ?? null,
+        employeeId: line.employeeId ?? null,
+        vehicleId: line.vehicleId ?? null,
         branchId: line.branchId ?? null,
         description: line.description ?? null,
       });
@@ -313,8 +350,11 @@ export class JournalService {
    *  - the account: active (else 400 DOES_NOT_EXIST lines.N.accountId) and a
    *    LEAF (a group -> 400 BAD_REQUEST lines.N.accountId)
    *  - customerId required on CUSTOMERS (1103) and forbidden elsewhere; the
-   *    same for supplierId / SUPPLIERS (2101) and warehouseId / INVENTORY
-   *    (1104) -> 400 BAD_REQUEST on that field
+   *    same for supplierId / SUPPLIERS (2101), warehouseId / INVENTORY
+   *    (1104) and employeeId / EMPLOYEE_RECEIVABLES (1107)
+   *    -> 400 BAD_REQUEST on that field
+   *  - vehicleId: optional, on an EXPENSE account only -> 400 BAD_REQUEST
+   *    lines.N.vehicleId (Week 7 rule 3)
    *  - at least 2 lines, total debit = total credit -> 400 UNBALANCED_ENTRY
    *    field "lines" (the message has both totals)
    */
@@ -347,7 +387,7 @@ export class JournalService {
 
       const account = await tx.account.findFirst({
         where: { id: line.accountId, deletedAt: null },
-        select: { isGroup: true, systemKey: true },
+        select: { isGroup: true, systemKey: true, type: true },
       });
       if (!account) {
         throw fail(
@@ -367,6 +407,7 @@ export class JournalService {
         ['customerId', SystemAccount.CUSTOMERS, 'customers', '1103'],
         ['supplierId', SystemAccount.SUPPLIERS, 'suppliers', '2101'],
         ['warehouseId', SystemAccount.INVENTORY, 'inventory', '1104'],
+        ['employeeId', SystemAccount.EMPLOYEE_RECEIVABLES, 'employees', '1107'],
       ] as const;
       for (const [field, key, name, code] of parties) {
         const onIt = account.systemKey === key;
@@ -384,6 +425,13 @@ export class JournalService {
             at(field),
           );
         }
+      }
+      if (line.vehicleId && account.type !== AccountType.EXPENSE) {
+        throw fail(
+          'vehicleId is only allowed on an expense account',
+          ErrorCode.BAD_REQUEST,
+          at('vehicleId'),
+        );
       }
     }
 
@@ -421,6 +469,8 @@ export class JournalService {
       customerId: l.customerId,
       supplierId: l.supplierId,
       warehouseId: l.warehouseId,
+      employeeId: l.employeeId,
+      vehicleId: l.vehicleId,
       branchId: l.branchId ?? branchId,
       description: l.description,
     }));
@@ -624,6 +674,8 @@ export class JournalService {
         customerId: null,
         supplierId: null,
         warehouseId,
+        employeeId: null,
+        vehicleId: null,
         branchId: original.branchId,
         description: null,
       });
@@ -639,6 +691,8 @@ export class JournalService {
         customerId: null,
         supplierId: null,
         warehouseId: null,
+        employeeId: null,
+        vehicleId: null,
         branchId: original.branchId,
         description: `فرق تكلفة إلغاء ${original.sourceCode ?? original.code}`,
       });
@@ -679,7 +733,7 @@ export class JournalService {
    * transaction (after its stock movements), and by the backfill (Task 6)
    * for old documents. It loads everything from the db with `tx` (the
    * document, its lines + product.itemType, its stock movements, the linked
-   * invoice's exchangeRate for a return, the branch's cash box), builds the
+   * invoice's exchangeRate for a return, the cash account), builds the
    * entry with the pure builders of document-entries.ts and writes it with
    * record() (idempotent: a document that already has its entry gets it back).
    * Works for any POSTED or CANCELLED document (a CANCELLED one keeps its
@@ -716,7 +770,9 @@ export class JournalService {
         ? await this.stockCountEntryInput(tx, id, userId)
         : type === 'RV' || type === 'PV'
           ? await this.voucherEntryInput(tx, type, id, userId)
-          : await this.tradeEntryInput(tx, type, id, userId);
+          : type === 'VX'
+            ? await this.vehicleExpenseEntryInput(tx, id, userId)
+            : await this.tradeEntryInput(tx, type, id, userId);
   }
 
   /** Writes the entry, unless every amount is 0 (then nothing, null). */
@@ -799,7 +855,12 @@ export class JournalService {
         ...doc,
         date: doc.invoiceDate,
         rate: doc.exchangeRate,
-        cashAccountId: await this.branchCashAccountId(tx, doc.branchId),
+        // a van's warehouse -> its custody (Week 7 rule 4)
+        cashAccountId: await this.documentCashAccountId(
+          tx,
+          doc.branchId,
+          doc.warehouseId,
+        ),
         userId,
         movements,
       });
@@ -816,7 +877,12 @@ export class JournalService {
         ...doc,
         date: doc.returnDate,
         rate: returnRate(doc.salesInvoice), // always linked
-        cashAccountId: await this.branchCashAccountId(tx, doc.branchId),
+        // a van's warehouse -> its custody (Week 7 rule 4)
+        cashAccountId: await this.documentCashAccountId(
+          tx,
+          doc.branchId,
+          doc.warehouseId,
+        ),
         userId,
         movements,
       });
@@ -909,7 +975,12 @@ export class JournalService {
     const name = { select: { name: true } };
     const doc = await tx.voucher.findUniqueOrThrow({
       where: { id },
-      include: { customer: name, supplier: name, account: name },
+      include: {
+        customer: name,
+        supplier: name,
+        account: name,
+        employee: { select: { fullName: true } },
+      },
     });
     this.assertHasEffect(type, doc);
     if (doc.voucherType !== VOUCHER_TYPE[type]) {
@@ -921,7 +992,28 @@ export class JournalService {
       ...doc,
       date: doc.voucherDate,
       partyName:
-        (doc.customer ?? doc.supplier ?? doc.account)?.name ?? doc.partyType,
+        (doc.customer ?? doc.supplier ?? doc.account)?.name ??
+        doc.employee?.fullName ??
+        doc.partyType,
+      userId,
+    });
+  }
+
+  /** VX (Week 7 Task 2): the vehicle expense + its vehicle's plate number. */
+  private async vehicleExpenseEntryInput(
+    tx: Tx,
+    id: string,
+    userId: string,
+  ): Promise<RecordEntryInput> {
+    const doc = await tx.vehicleExpense.findUniqueOrThrow({
+      where: { id },
+      include: { vehicle: { select: { plateNumber: true } } },
+    });
+    this.assertHasEffect('VX', doc);
+    return buildVehicleExpenseEntry({
+      ...doc,
+      date: doc.expenseDate,
+      plateNumber: doc.vehicle.plateNumber,
       userId,
     });
   }
@@ -933,7 +1025,7 @@ export class JournalService {
    * CANCELLED and a reversing entry with the same date is POSTED.
    * PI PR SI SR ST: the reversal's INVENTORY lines = the document's CANCEL
    * movements, the difference -> one 5102 line (cancelReversalLines, rule 7).
-   * RV PV (no stock): the pure mirror (reverseBySource). SC has no cancel.
+   * RV PV VX (no stock): the pure mirror (reverseBySource). SC has no cancel.
    * A document with no entry (posted before Task 4 and not backfilled yet)
    * -> nothing, null. Already reversed -> that reversal (idempotent).
    */
@@ -943,7 +1035,7 @@ export class JournalService {
     id: string,
     userId: string,
   ): Promise<JournalEntry | null> {
-    if (type === 'RV' || type === 'PV' || type === 'SC') {
+    if (type === 'RV' || type === 'PV' || type === 'SC' || type === 'VX') {
       return this.reverseBySource(tx, type, id, userId);
     }
     const key = sourceKeyOf(type, id)!;

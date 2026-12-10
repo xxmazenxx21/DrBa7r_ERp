@@ -217,7 +217,9 @@ How the amounts are made (the code: src/journal/document-entries.ts):
     line on 5102 فروق وتسويات المخزون: a debit when the credits are bigger, a
     credit when the debits are bigger. So the entry always balances.
   - "branch cash" = the cash box of the document's branch:
-    Branch.cashAccountId, else 1101 (decision 8).
+    Branch.cashAccountId, else 1101 (decision 8). Since Week 7 Task 2, in SI and
+    SR only: when the document's warehouse is a vehicle's, it is the vehicle's
+    custody account instead (doc/week7/00-overview.txt "The cash account of a sale").
   - A document where every amount is 0 (free goods at price 0) has no entry.
 
 PI فاتورة الشراء
@@ -440,7 +442,8 @@ currency (decision 14), not linked to an invoice (decision 9).
   RV سند قبض:  cash box (cashAccountId) Dr amount / the party Cr amount
   PV سند صرف:  the party Dr amount / cash box (cashAccountId) Cr amount
   the party = 1103 + customerId (CUSTOMER), 2101 + supplierId (SUPPLIER), or
-  accountId (ACCOUNT: a leaf, not the cash box, not 1103 / 2101 / 1104).
+  accountId (ACCOUNT: a leaf, not the cash box, not 1103 / 2101 / 1104 / 1107),
+  or 1107 + employeeId (EMPLOYEE, Week 7 Task 2).
   entryDate = voucherDate, branch = the voucher's, sourceType RV / PV,
   description "سند قبض RV-2026-000001 - صيدلية الشفاء" (the notes instead of
   the party name when the voucher has notes).

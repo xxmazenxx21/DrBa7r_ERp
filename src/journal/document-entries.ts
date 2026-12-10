@@ -27,8 +27,10 @@ import type { JournalLineInput, RecordEntryInput } from './journal.service';
  *  - "the difference": whatever the main lines need to balance goes to ONE
  *    line on 5102 INVENTORY_VARIANCE (debit when the credits are bigger,
  *    credit when the debits are bigger), so the entry always balances.
- *  - the paid / refund lines use the cash box of the document's branch
- *    (decision 8: Branch.cashAccountId, else 1101).
+ *  - the paid / refund lines use doc.cashAccountId: the cash box of the
+ *    document's branch (decision 8: Branch.cashAccountId, else 1101); a sale /
+ *    sales return from a vehicle's warehouse: that vehicle's custody (Week 7
+ *    rule 4, JournalService.documentCashAccountId).
  *  - entryDate = the document date, branchId = the document's branch,
  *    sourceCode = the document number, description e.g.
  *    "فاتورة بيع SI-2026-000001 - صيدلية الشفاء".
@@ -65,7 +67,7 @@ interface EntryDocBase {
   discountValue: Decimal;
   taxValue: Decimal;
   netTotal: Decimal;
-  cashAccountId: string; // the branch's cash box
+  cashAccountId: string; // the branch's cash box (a van sale: the van's custody)
   userId: string;
 }
 
@@ -298,7 +300,7 @@ export function buildPurchaseReturnEntry(
  *   2 SALES              credit  m2((subTotal - discountValue) x rate)
  *   3 VAT_OUTPUT         credit  m2(taxValue x rate)
  *   4 INVENTORY_VARIANCE         1 - (2 + 3) (rounding), if != 0
- *   5 branch cash box    debit   m2(paidAmount x rate)
+ *   5 cash account       debit   m2(paidAmount x rate) (a van sale: its custody)
  *   6 CUSTOMERS          credit  = 5
  *   7 COGS               debit   sum(-totalCost) of its SALE movements
  *                                (= the invoice's totalCost)
@@ -364,7 +366,7 @@ export function buildSalesInvoiceEntry(
  *   3 CUSTOMERS          credit  m2(netTotal x rate)
  *   4 INVENTORY_VARIANCE         3 - (1 + 2) (rounding), if != 0
  *   5 CUSTOMERS          debit   m2(refundAmount x rate)
- *   6 branch cash box    credit  = 5
+ *   6 cash account       credit  = 5 (a van's return: its custody)
  *   7 INVENTORY          debit   sum(totalCost) of its SALE_RETURN movements
  *   8 COGS               credit  = 7
  */

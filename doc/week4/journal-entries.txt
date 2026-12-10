@@ -87,13 +87,17 @@ The rules of every entry (manual and automatic)
   - customerId: required on 1103 العملاء, not allowed on any other account.
   - supplierId: required on 2101 الموردين, not allowed on any other account.
   - (warehouseId: required on 1104 المخزون only - automatic entries.)
+  - employeeId: required on 1107 سلف وعهد الموظفين, not allowed on any other
+    account (Week 7 Task 2).
+  - vehicleId: optional, on an EXPENSE (مصروفات) account only (Week 7 Task 2).
   Nothing is saved when a rule fails.
 
 Extra rules of a MANUAL entry
 -----------------------------
   - 1104 المخزون can't be used (the stock value changes only through stock
     documents) -> 400 BAD_REQUEST lines.N.accountId.
-  - customerId / supplierId: an active customer / supplier.
+  - customerId / supplierId / employeeId / vehicleId: an active customer /
+    supplier / employee / vehicle.
   - The rules are checked when you SAVE the draft too: an unbalanced draft is
     not saved. They are checked again when you post.
   - The number (JE-2026-000001) is given at create, by entryDate's year; it
@@ -134,6 +138,8 @@ Line fields (السطور)
   credit       دائن          user              >= 0, max 2 decimals (one of the two > 0)
   customerId   العميل        user              on 1103 only; customer: { id, code, name }
   supplierId   المورد        user              on 2101 only; supplier: { id, code, name }
+  employeeId   الموظف        user              on 1107 only; employee: { id, fullName } (Week 7 Task 2)
+  vehicleId    العربية       user, optional    on EXPENSE accounts only; vehicle: { id, plateNumber } (Week 7 Task 2)
   warehouseId  المخزن        server            on 1104 only (automatic entries); warehouse: { id, name }
   branchId     الفرع         server            = the entry's branchId; branch: { id, code, name }
   description  بيان السطر     user, optional    max 250
@@ -145,7 +151,8 @@ sourceType labels (JournalSource)
   RV = سند قبض               PV = سند صرف               MANUAL = قيد يدوي
   OPENING_STOCK = رصيد افتتاحي لصنف                     STOCK_ADJUSTMENT = تسوية مخزن يدوي
   CUSTOMER_OPENING = رصيد افتتاحي لعميل                 SUPPLIER_OPENING = رصيد افتتاحي لمورد
-  (All 13 values are written: MANUAL by this API, the others automatically
+  VX = مصروف عربية (Week 7 Task 2)                      VD = يومية عربية (Week 7 Task 3, not written yet)
+  (The first 13 values are written: MANUAL by this API, the others automatically
   by the documents, product-inventory, customers / suppliers and vouchers.)
 
 Journal entry object (create / update / get one / post / cancel) - real CANCELLED example
@@ -198,9 +205,11 @@ tests, the same entry is JE-2026-000023 and its reversal JE-2026-000025.)
       "branchId": null,
       "description": null,
       "account": { "id": "acc-1101", "code": "1101", "name": "الخزنة الرئيسية", "type": "ASSET" },
+      "employeeId": null, "vehicleId": null,            <-- since Week 7 Task 2
       "customer": null,
       "supplier": null,
       "warehouse": null,
+      "employee": null, "vehicle": null,                <-- since Week 7 Task 2
       "branch": null
     },
     { ...lineNo 2: "acc-1102" البنك, "debit": "2000", "credit": "0" ... },
@@ -226,7 +235,8 @@ JOURNAL ENTRY APIs
      - description  required string, max 500 (trimmed)
      - branchId     optional (an active branch; null = none)
      - lines        required array; each: { accountId, debit?, credit?,
-                    customerId?, supplierId?, description? }
+                    customerId?, supplierId?, employeeId?, vehicleId?,
+                    description? }
    Request Example (the capital):
    {
      "entryDate": "2026-11-01",
@@ -255,7 +265,11 @@ JOURNAL ENTRY APIs
      { "statusCode": 400, "message": "customerId is required on the customers account (1103)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "lines.0.customerId" }
    - 400 customerId / supplierId on another account
      { "statusCode": 400, "message": "customerId is only allowed on the customers account (1103)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "lines.0.customerId" }
-   - 400 customer / supplier / branch missing or deleted
+   - 400 employeeId missing on 1107 / sent on another account, vehicleId on an account that is not an expense (Week 7 Task 2)
+     { "statusCode": 400, "message": "employeeId is required on the employees account (1107)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "lines.0.employeeId" }
+     { "statusCode": 400, "message": "employeeId is only allowed on the employees account (1107)", "error": "Bad Request", "code": "BAD_REQUEST", "field": "lines.0.employeeId" }
+     { "statusCode": 400, "message": "vehicleId is only allowed on an expense account", "error": "Bad Request", "code": "BAD_REQUEST", "field": "lines.0.vehicleId" }
+   - 400 customer / supplier / employee / vehicle / branch missing or deleted
      { "statusCode": 400, "message": "customerId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "lines.0.customerId" }
      { "statusCode": 400, "message": "branchId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "branchId" }
    - 400 negative / more than 2 decimals / not a number
@@ -270,13 +284,13 @@ JOURNAL ENTRY APIs
                 Deleted drafts are not shown.
    Query (all optional): dateFrom, dateTo (entryDate, inclusive),
      sourceType (MANUAL, SI ...), sourceCode (exact: "SI-2026-000001"),
-     accountId / customerId / supplierId (entries with at least one line on
-     it), status (DRAFT / POSTED / CANCELLED), search (part of the code or
+     accountId / customerId / supplierId / employeeId / vehicleId (entries with
+     at least one line on it; several of them = the SAME line), status (DRAFT / POSTED / CANCELLED), search (part of the code or
      the description, any case), page, pageSize.
    Example: /journal-entries?sourceType=MANUAL&accountId=acc-1101&dateFrom=2026-11-01&dateTo=2026-11-30
    Response (200):
    { "message": "Journal entries returned successfully", "data": { "items": [ { ...header, "branch": null, "_count": { "lines": 3 } } ], "meta": { "page": 1, "pageSize": 20, "total": 1, "totalPages": 1 } } }
-   Error (400): { "statusCode": 400, "message": ["sourceType must be one of the following values: PI, PR, SI, SR, ST, SC, RV, PV, MANUAL, OPENING_STOCK, STOCK_ADJUSTMENT, CUSTOMER_OPENING, SUPPLIER_OPENING"], "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "sourceType" }
+   Error (400): { "statusCode": 400, "message": ["sourceType must be one of the following values: PI, PR, SI, SR, ST, SC, RV, PV, MANUAL, OPENING_STOCK, STOCK_ADJUSTMENT, CUSTOMER_OPENING, SUPPLIER_OPENING, VX, VD"], "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "sourceType" }
 
 3) Get one
    Method: GET

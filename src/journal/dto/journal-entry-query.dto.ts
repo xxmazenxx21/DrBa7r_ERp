@@ -35,7 +35,8 @@ export class JournalEntryQueryDto extends PaginationQueryDto {
   @IsNotEmpty()
   sourceCode?: string;
 
-  // entries with at least one line on this account / customer / supplier
+  // entries with ONE line that matches all of these (account / customer /
+  // supplier / employee / vehicle)
   @IsOptional()
   @IsString()
   @IsNotEmpty()
@@ -50,6 +51,16 @@ export class JournalEntryQueryDto extends PaginationQueryDto {
   @IsString()
   @IsNotEmpty()
   supplierId?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  employeeId?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  vehicleId?: string;
 
   @IsOptional()
   @IsEnum(DocumentStatus)

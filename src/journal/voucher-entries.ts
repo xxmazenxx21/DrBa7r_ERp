@@ -26,7 +26,8 @@ export interface VoucherEntryData {
   customerId: string | null;
   supplierId: string | null;
   accountId: string | null;
-  partyName: string; // the customer's / supplier's / account's name
+  employeeId: string | null;
+  partyName: string; // the customer's / supplier's / account's / employee's name
   amount: Prisma.Decimal;
   notes: string | null;
   userId: string;
@@ -38,7 +39,9 @@ export interface VoucherEntryData {
  * سند صرف PV (money out):  1 the party                 debit  amount
  *                          2 cash box                  credit amount
  * The party line: CUSTOMER -> CUSTOMERS (1103) + customerId, SUPPLIER ->
- * SUPPLIERS (2101) + supplierId, ACCOUNT -> accountId.
+ * SUPPLIERS (2101) + supplierId, ACCOUNT -> accountId, EMPLOYEE ->
+ * EMPLOYEE_RECEIVABLES (1107) + employeeId (Week 7 Task 2: PV = an advance to
+ * the employee, RV = he paid it back).
  * Description: "سند قبض RV-2026-000001 - صيدلية الشفاء" (the voucher's notes
  * instead of the party name when it has notes). entryDate = voucherDate,
  * branchId = the voucher's; sourceType RV / PV (sourceKey "RV:<id>").
@@ -54,7 +57,12 @@ export function buildVoucherEntry(v: VoucherEntryData): RecordEntryInput {
       ? { account: SystemAccount.CUSTOMERS, customerId: v.customerId }
       : v.partyType === VoucherPartyType.SUPPLIER
         ? { account: SystemAccount.SUPPLIERS, supplierId: v.supplierId }
-        : { account: v.accountId! };
+        : v.partyType === VoucherPartyType.EMPLOYEE
+          ? {
+              account: SystemAccount.EMPLOYEE_RECEIVABLES,
+              employeeId: v.employeeId,
+            }
+          : { account: v.accountId! };
   const cash: JournalLineInput = { account: v.cashAccountId };
 
   return {

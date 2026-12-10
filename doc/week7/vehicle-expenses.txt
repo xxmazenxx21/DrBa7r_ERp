@@ -1,0 +1,242 @@
+VEHICLE EXPENSES (مصروفات العربيات, VX) - Week 7 Task 2
+=====================================================
+
+Access (Week 5 permissions, see doc/week5/permissions.txt):
+  GET /vehicle-expenses, GET /vehicle-expenses/:id            : vehicle-expenses.view
+  POST /vehicle-expenses, PATCH / DELETE /vehicle-expenses/:id : vehicle-expenses.create
+  POST /vehicle-expenses/:id/post                              : vehicle-expenses.post
+  POST /vehicle-expenses/:id/cancel                            : vehicle-expenses.cancel
+  - the four keys: مدير and محاسب (and the system administrator).
+  - branch scope (like a document, Week 5), by the expense's branchId = its
+    vehicle's branch: a user without branches.all sees only his branch's
+    expenses (?branchId of another branch -> an empty list); another branch's
+    expense -> 404 on every route; an expense on a vehicle of another branch
+    (POST, or PATCH vehicleId) -> 403 FORBIDDEN field vehicleId "You can only
+    work on your own branch".
+
+All answers are { message, data }; errors { statusCode, message, error, code, field }.
+Unknown body / query fields -> 400 "property X should not exist".
+
+What is it?
+-----------
+Money spent on a vehicle: fuel, maintenance, licences and insurance, tolls,
+fines. A document like a voucher, numbers VX-2026-000001 (by expenseDate's
+year), DRAFT -> POSTED -> CANCELLED:
+  - DRAFT     (مسودة): no effect. Edit and delete only here.
+  - POSTED    (مرحّل): the journal entry is written; the vehicle's odometer goes up.
+  - CANCELLED (ملغي): the entry is reversed (same date). Never edited again.
+It is PAID from a cash account, OR ON CREDIT to a supplier (a workshop, ورشة):
+exactly one of the two (decision 8). No VAT: the whole amount is the expense
+(decision 9). Base currency only. A negative cash balance is allowed.
+
+Fields (Arabic label = what the screen shows)
+---------------------------------------------
+  id               string
+  code             string                      رقم المصروف: VX-2026-000001 (server)
+  expenseDate      "2026-12-07T00:00:00.000Z"  التاريخ (send "2026-12-07")
+  status           DRAFT | POSTED | CANCELLED  الحالة
+  vehicleId        string                      العربية
+  branchId         string                      الفرع (server: the vehicle's branch)
+  driverId         string | null               السواق (not sent = the vehicle's driver; null = none)
+  type             see below                   نوع المصروف
+  amount           "650"                       المبلغ (> 0, max 2 decimals)
+  liters           "50" | null                 اللترات (FUEL only)
+  odometer         50000 | null                قراية العداد (كم, a whole number)
+  nextServiceKm    50500 | null                الصيانة الجاية عند (كم) (MAINTENANCE only)
+  nextServiceDate  date | null                 الصيانة الجاية بتاريخ (MAINTENANCE only)
+  cashAccountId    string | null               اتدفع من (خزنة / بنك / عهدة العربية)
+  supplierId       string | null               آجل على مورد (الورشة)
+  reference        string | null               رقم الإيصال (max 100)
+  notes            string | null               ملاحظات (max 500)
+  journalEntryId   string | null               القيد (set on post; stays the original entry after cancel)
+  postedDate / postedBy, cancelledDate / cancelledBy, createdDate / createdBy,
+  modifiedDate / modifiedBy, deletedAt (null)
+  + objects: vehicle { id, code, plateNumber, name }, driver { id, code,
+    fullName } | null, branch / cashAccount / supplier { id, code, name }
+    (cashAccount or supplier is null), journalEntry { id, code } | null.
+  GET /:id and the create / update / post / cancel answers also have
+  createdByUser / modifiedByUser / postedByUser / cancelledByUser { id, username } | null.
+
+type (نوع المصروف) and the account it goes to:
+  FUEL               بنزين / سولار       5202 وقود العربيات
+  MAINTENANCE        صيانة وقطع غيار     5203 صيانة العربيات
+  LICENSE_INSURANCE  رخص وتأمين          5204 رخص وتأمين العربيات
+  TOLLS              كارتة ومواقف        5205 مصروفات عربيات أخرى
+  FINES              مخالفات             5205 مصروفات عربيات أخرى
+  OTHER              أخرى                5205 مصروفات عربيات أخرى
+(The server finds the account by its systemKey, FLEET_FUEL ...: the codes may
+differ on another chart.)
+
+The rules (create, update, and checked AGAIN when posting)
+----------------------------------------------------------
+  - vehicleId: an active (not deleted) vehicle, any status; else 400
+    DOES_NOT_EXIST field vehicleId.
+  - driverId: any active employee; else 400 DOES_NOT_EXIST field driverId.
+  - FUEL: liters and odometer required -> 400 VALIDATION_FAILED
+    ["liters is required when type is FUEL"] / ["odometer is required when type is FUEL"].
+    Any other type: liters must be empty -> 400 BAD_REQUEST field liters
+    "liters must be empty when type is TOLLS".
+  - nextServiceKm / nextServiceDate: MAINTENANCE only -> 400 BAD_REQUEST
+    "nextServiceKm must be empty when type is FUEL". nextServiceKm needs the
+    odometer (400 VALIDATION_FAILED field odometer ["odometer is required when
+    nextServiceKm is sent"]) and must be greater (400 BAD_REQUEST
+    "nextServiceKm must be greater than odometer"). nextServiceDate >=
+    expenseDate ("nextServiceDate must be on or after expenseDate").
+  - exactly ONE of cashAccountId / supplierId: both or none -> 400
+    BAD_REQUEST field cashAccountId "Send cashAccountId OR supplierId".
+  - cashAccountId: an active LEAF account with isCash (GET /accounts/cash, the
+    van's custody too): missing -> 400 DOES_NOT_EXIST; not cash -> 400
+    BAD_REQUEST "cashAccountId must be a cash account (a leaf account with isCash)".
+  - supplierId: an active supplier; else 400 DOES_NOT_EXIST field supplierId.
+  - an odometer lower than the vehicle's current one is accepted (an old
+    receipt entered late): it just doesn't change the vehicle.
+
+The journal entry (written by POST /:id/post, in the same transaction)
+-----------------------------------------------------------------------
+  1  the type's expense account          debit   amount   (line.vehicleId = the vehicle)
+  2  cashAccountId                       credit  amount   when it is paid
+     or 2101 الموردين                     credit  amount   (line.supplierId) when it is on credit
+  entryDate = expenseDate, branch = the expense's, sourceType VX, sourceCode =
+  its code, description "مصروف عربية VX-2026-000001 - ن ص ر 1234 - بنزين".
+  On credit, the supplier's balance goes up; pay him with a normal payment
+  voucher (PV, partyType SUPPLIER).
+  Posting also sets the vehicle's currentOdometer = the highest of the two
+  readings (decision 6).
+  Cancel: a reversing entry (debit <-> credit, same date). The odometer never
+  goes back (decision 17): if the reading was wrong, correct it by hand
+  (PATCH /vehicles/:id currentOdometer).
+
+---------------------------------------------------------
+VEHICLE EXPENSES APIs
+---------------------------------------------------------
+
+1) POST /vehicle-expenses                       -> 201 a new DRAFT
+   Body: vehicleId*, expenseDate*, type*, amount*, driverId, liters, odometer,
+   nextServiceKm, nextServiceDate, cashAccountId, supplierId, reference, notes.
+   Do NOT send branchId / code / status (400 "property X should not exist").
+   Fuel from the cash box (W7-6a of the big test):
+   {
+     "vehicleId": "<the van>", "expenseDate": "2026-12-07", "type": "FUEL",
+     "amount": 650, "liters": 50, "odometer": 50000, "cashAccountId": "acc-1101"
+   }
+   An oil change on credit to the workshop (W7-8a):
+   {
+     "vehicleId": "<the van>", "expenseDate": "2026-12-07", "type": "MAINTENANCE",
+     "amount": 450, "odometer": 50000, "nextServiceKm": 50500,
+     "supplierId": "<ورشة الأمانة>", "notes": "تغيير زيت وفلتر"
+   }
+   Response 201: { "message": "Vehicle expense created successfully", "data": { ...the expense, status "DRAFT" } }
+   Errors: the rules above, and 400 VALIDATION_FAILED on a body field
+   (amount 0, 1.234 or not a number; type unknown; odometer 1.5 or negative ...).
+
+2) GET /vehicle-expenses                        -> 200 paginated list
+   Query (all optional): page, pageSize (1-100, default 20), vehicleId,
+   driverId, type, status, branchId, supplierId, dateFrom, dateTo
+   (expenseDate, inclusive), search (part of code / reference / notes, any case).
+   Order: expenseDate newest first, then created newest first.
+   data = { "items": [ <expense, no user objects> ], "meta": { page, pageSize, total, totalPages } }
+   message "Vehicle expenses returned successfully".
+
+3) GET /vehicle-expenses/:id                    -> 200 the expense (all objects)
+   Example (the fuel, posted):
+   {
+     "message": "Vehicle expense returned successfully",
+     "data": {
+       "id": "cmxgu2swr007ktjijylp9q2ch",
+       "code": "VX-2026-000001",
+       "expenseDate": "2026-12-07T00:00:00.000Z",
+       "status": "POSTED",
+       "vehicleId": "cmxgu2sr10075tjijafg3kfbk",
+       "branchId": "cmxgu2pjx0003tjij9ky597wu",
+       "driverId": "cmxgu2sqb0071tjijnr90pluf",
+       "type": "FUEL",
+       "amount": "650",
+       "liters": "50",
+       "odometer": 50000,
+       "nextServiceKm": null,
+       "nextServiceDate": null,
+       "cashAccountId": "acc-1101",
+       "supplierId": null,
+       "reference": null,
+       "notes": null,
+       "journalEntryId": "cmxgu2sxo007ntjij7sin2x09",
+       "postedDate": "2026-12-07T08:00:25.293Z", "postedBy": "<user id>",
+       "cancelledDate": null, "cancelledBy": null,
+       "createdBy": "<user id>", "createdDate": "2026-12-07T08:00:25.275Z",
+       "modifiedBy": null, "modifiedDate": "2026-12-07T08:00:25.312Z",
+       "deletedAt": null,
+       "vehicle": { "id": "cmxgu2sr10075tjijafg3kfbk", "code": "VEH-483634", "plateNumber": "ن ص ر 1234", "name": "ربع نقل" },
+       "driver": { "id": "cmxgu2sqb0071tjijnr90pluf", "code": "EMP-680661", "fullName": "سعيد محمود" },
+       "branch": { "id": "cmxgu2pjx0003tjij9ky597wu", "code": "branch-751341", "name": "فرع المعادي" },
+       "cashAccount": { "id": "acc-1101", "code": "1101", "name": "الخزنة الرئيسية" },
+       "supplier": null,
+       "journalEntry": { "id": "cmxgu2sxo007ntjij7sin2x09", "code": "JE-2026-000020" },
+       "createdByUser": { "id": "<user id>", "username": "admin" },
+       "modifiedByUser": null,
+       "postedByUser": { "id": "<user id>", "username": "admin" },
+       "cancelledByUser": null
+     }
+   }
+   Missing / deleted / of another branch -> 404 NOT_FOUND
+   "Vehicle expense with id <id> not found"
+
+4) PATCH /vehicle-expenses/:id                  -> 200 the expense (DRAFT only)
+   Any field of the create body; merged with the saved expense, then every
+   rule is checked again:
+   - a new vehicleId brings its branch, and its driver when driverId is not sent;
+   - a new type clears the fields it can't have (FUEL -> TOLLS: liters becomes
+     null; MAINTENANCE -> FUEL: nextServiceKm / nextServiceDate), unless you
+     send them (then the 400 "... must be empty ...");
+   - cashAccountId sent -> supplierId becomes null, and the other way round
+     (both sent -> the 400 "Send cashAccountId OR supplierId").
+   null clears driverId, liters, odometer, nextServiceKm, nextServiceDate,
+   cashAccountId, supplierId, reference, notes (the rules still apply); null
+   on vehicleId / expenseDate / type / amount -> 400. The code never changes.
+   Not DRAFT -> 409 INVALID_STATUS field status
+   "This vehicle expense is POSTED: only a DRAFT vehicle expense can be edited".
+
+5) DELETE /vehicle-expenses/:id                 -> 200 { "message": "Vehicle expense deleted successfully", "data": null }
+   DRAFT only (soft delete; its number is not reused). Else 409 "... can be deleted".
+
+6) POST /vehicle-expenses/:id/post              -> 201 the expense, status POSTED, journalEntry { id, code }
+   No body. Checks every rule again, writes the entry, raises the odometer.
+   Not DRAFT (posted twice) -> 409 INVALID_STATUS "... only a DRAFT vehicle expense can be posted".
+
+7) POST /vehicle-expenses/:id/cancel            -> 201 the expense, status CANCELLED
+   No body. Reverses the entry (same date). Not POSTED -> 409 INVALID_STATUS
+   "... only a POSTED vehicle expense can be cancelled".
+
+Audit log (Week 5): ONE line per write, CREATE / UPDATE ({ from, to } of the
+changed fields) / DELETE / POST / CANCEL, entityType "VehicleExpense",
+entityCode = its code, branchId = its branch.
+
+What else an expense changes
+----------------------------
+  - A supplier used by a POSTED or CANCELLED expense: his openingBalance is
+    locked and he can't be deleted (doc/week1/supplier.txt). A DRAFT one
+    doesn't block; posting it after the supplier was deleted -> 400
+    DOES_NOT_EXIST field supplierId.
+  - A vehicle with an expense (not deleted) can't be deleted (vehicles.txt).
+
+The story's numbers (requests.http "WEEK 7 - THE BIG TEST" W7-5 ... W7-9)
+-------------------------------------------------------------------------
+  PV-2026-000003  500 custody to سعيد    -> JE-2026-000019: 110601 Dr 500 / 1101 Cr 500
+  VX-2026-000001  fuel 650 (50 L)        -> JE-2026-000020: 5202 Dr 650 (the van) / 1101 Cr 650
+  VX-2026-000002  oil change 450         -> JE-2026-000021: 5203 Dr 450 (the van) / 2101 Cr 450 (ورشة الأمانة)
+  After them: custody 500.00, workshop 450.00, cash 1101 8,150.88, trial
+  balance 15,500.40 = 15,500.40, odometer 50,000, integrity ok.
+
+Suggested Arabic messages
+-------------------------
+  VALIDATION_FAILED + liters              اكتب عدد اللترات
+  VALIDATION_FAILED + odometer            اكتب قراية العداد
+  VALIDATION_FAILED + amount              المبلغ لازم يكون أكبر من صفر وبحد أقصى رقمين عشريين
+  BAD_REQUEST + liters                    اللترات للبنزين بس
+  BAD_REQUEST + nextServiceKm             الصيانة الجاية لازم تكون أكبر من العداد (وللصيانة بس)
+  BAD_REQUEST + nextServiceDate           تاريخ الصيانة الجاية لازم يكون بعد تاريخ المصروف (وللصيانة بس)
+  BAD_REQUEST + cashAccountId             اختر: اتدفع من خزنة، أو آجل على مورد (واحد بس)
+  DOES_NOT_EXIST + vehicleId              العربية غير موجودة أو محذوفة
+  DOES_NOT_EXIST + supplierId             المورد غير موجود أو محذوف
+  FORBIDDEN + vehicleId                   العربية دي مش في فرعك
+  INVALID_STATUS                          لا يمكن تنفيذ العملية على مصروف بهذه الحالة
+  NOT_FOUND                               المصروف غير موجود

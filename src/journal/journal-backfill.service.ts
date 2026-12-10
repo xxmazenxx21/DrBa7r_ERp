@@ -45,7 +45,7 @@ interface Known {
 interface DocRow {
   id: string;
   code: string;
-  date: Date; // invoiceDate / returnDate / transferDate / countDate
+  date: Date; // invoiceDate / returnDate / transferDate / countDate / voucherDate / expenseDate
   status: DocumentStatus;
   createdBy: string;
   createdDate: Date;
@@ -87,10 +87,11 @@ const cancelSelect = { cancelledBy: true, cancelledDate: true };
  *      movement's day in Cairo. old value = balanceAfter x avgCostAfter of the
  *      previous movement of the same product + warehouse (none -> 0), new
  *      value = the same for the movement itself
- *   3. every active POSTED / CANCELLED PI PR SI SR ST SC RV PV ->
+ *   3. every active POSTED / CANCELLED PI PR SI SR ST SC RV PV VX ->
  *      recordDocument (dated the document date; RV / PV = the vouchers of
- *      Task 7, which always get their entry at posting: the backfill only
- *      writes one if it went missing, and leaves Voucher.journalEntryId alone)
+ *      Task 7 and VX = the vehicle expenses of Week 7 Task 2, which always get
+ *      their entry at posting: the backfill only writes one if it went
+ *      missing, and leaves the document's journalEntryId alone)
  *   4. every CANCELLED one of them -> reverseDocument, after the original
  * All the sources are run in ONE timeline, ordered by entry date, then by the
  * time it happened (posting / cancel / movement / creation), then by step, so
@@ -344,7 +345,7 @@ export class JournalBackfillService {
   /** Every active POSTED / CANCELLED document, + a reversal for CANCELLED ones. */
   private async documentSources(): Promise<Source[]> {
     const select = { ...docSelect, ...cancelSelect };
-    const [pi, pr, si, sr, st, sc, vouchers] = await Promise.all([
+    const [pi, pr, si, sr, st, sc, vouchers, vx] = await Promise.all([
       this.prisma.purchaseInvoice.findMany({
         where: docWhere,
         select: { ...select, invoiceDate: true },
@@ -373,6 +374,10 @@ export class JournalBackfillService {
         where: docWhere,
         select: { ...select, voucherDate: true, voucherType: true },
       }),
+      this.prisma.vehicleExpense.findMany({
+        where: docWhere,
+        select: { ...select, expenseDate: true },
+      }),
     ]);
     const docs: TypedDoc[] = [
       ...pi.map((d): TypedDoc => ['PI', { ...d, date: d.invoiceDate }]),
@@ -385,6 +390,7 @@ export class JournalBackfillService {
         d.voucherType === VoucherType.RECEIPT ? 'RV' : 'PV',
         { ...d, date: d.voucherDate },
       ]),
+      ...vx.map((d): TypedDoc => ['VX', { ...d, date: d.expenseDate }]),
     ];
     return docs.flatMap(([type, doc]) => this.docSources(type, doc));
   }

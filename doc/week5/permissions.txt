@@ -19,7 +19,7 @@ Last column = which DEFAULT role passes (a role edited later on the roles screen
 may differ): A = role-admin (مدير), C = role-accountant (محاسب),
 S = role-sales (بياع), K = role-storekeeper (أمين مخزن), V = role-viewer (عرض فقط).
 
-Endpoints: 194 (@Permissions 169, @PermissionsAny 7, @AnyUser 15, @Public 3)
+Endpoints: 201 (@Permissions 176, @PermissionsAny 7, @AnyUser 15, @Public 3)
 
 AppController   (src/app.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
@@ -325,3 +325,13 @@ VehicleDocumentsController   (src/vehicles/vehicle-documents.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
   PATCH   /vehicle-documents/:id                       vehicles.manage                                                            A . . . .
   DELETE  /vehicle-documents/:id                       vehicles.manage                                                            A . . . .
+
+VehicleExpensesController   (src/vehicle-expenses/vehicle-expenses.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /vehicle-expenses                            vehicle-expenses.create                                                    A C . . .
+  GET     /vehicle-expenses                            vehicle-expenses.view                                                      A C . . .
+  GET     /vehicle-expenses/:id                        vehicle-expenses.view                                                      A C . . .
+  PATCH   /vehicle-expenses/:id                        vehicle-expenses.create                                                    A C . . .
+  DELETE  /vehicle-expenses/:id                        vehicle-expenses.create                                                    A C . . .
+  POST    /vehicle-expenses/:id/post                   vehicle-expenses.post                                                      A C . . .
+  POST    /vehicle-expenses/:id/cancel                 vehicle-expenses.cancel                                                    A C . . .

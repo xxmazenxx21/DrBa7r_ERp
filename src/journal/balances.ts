@@ -17,6 +17,7 @@ import { ErrorCode, errorBody } from '../utils/errors/error-codes';
  *   counted lines        = lines whose entry is not DRAFT and not deleted (rule 5)
  *   customerBalance(id)  = SUM(debit - credit) on CUSTOMERS (1103) lines with customerId = id  (he owes us)
  *   supplierBalance(id)  = SUM(credit - debit) on SUPPLIERS (2101) lines with supplierId = id  (we owe him)
+ *   employeeBalance(id)  = SUM(debit - credit) on EMPLOYEE_RECEIVABLES (1107) lines with employeeId = id  (he owes us)
  *   accountBalance(acc)  = SUM(debit - credit) for ASSET / EXPENSE accounts
  *                        = SUM(credit - debit) for LIABILITY / EQUITY / REVENUE
  *                          (a group account = the sum of all its leaf descendants)
@@ -132,6 +133,38 @@ export async function supplierBalances(
 /** The balance of ONE supplier: + we owe him, - he owes us. */
 export async function supplierBalance(db: Db, id: string): Promise<Decimal> {
   return (await supplierBalances(db, [id])).get(id)!;
+}
+
+/**
+ * The balances of the employees on EMPLOYEE_RECEIVABLES (1107 سلف وعهد
+ * الموظفين, Week 7 Task 2) with ONE groupBy. `ids` given: exactly these (no
+ * line -> 0); not given: every employee that has a counted line there.
+ */
+export async function employeeBalances(
+  db: Db,
+  ids?: string[],
+): Promise<Map<string, Decimal>> {
+  const rows = await db.journalLine.groupBy({
+    by: ['employeeId'],
+    where: {
+      ...countedLine(),
+      ...(ids && { employeeId: { in: ids } }),
+      account: { systemKey: SystemAccount.EMPLOYEE_RECEIVABLES },
+    },
+    _sum: { debit: true, credit: true },
+  });
+  const map = new Map<string, Decimal>((ids ?? []).map((id) => [id, ZERO]));
+  for (const r of rows) {
+    if (r.employeeId) {
+      map.set(r.employeeId, dec(r._sum.debit).minus(dec(r._sum.credit)));
+    }
+  }
+  return map;
+}
+
+/** The balance of ONE employee: + he owes us (سلفة / عجز), - we owe him. */
+export async function employeeBalance(db: Db, id: string): Promise<Decimal> {
+  return (await employeeBalances(db, [id])).get(id)!;
 }
 
 // ------------------------------------------------------------ accounts
@@ -373,11 +406,11 @@ export async function buildStatement(
 }
 
 /**
- * 400 BAD_REQUEST field id "<Customer|Supplier> balance is 79.76: settle it
+ * 400 BAD_REQUEST field id "<Customer|Supplier|Employee> balance is 79.76: settle it
  * before deleting" when the balance isn't 0 (Week 4 Task 8).
  */
 export function assertZeroBalance(
-  who: 'Customer' | 'Supplier',
+  who: 'Customer' | 'Supplier' | 'Employee',
   balance: Decimal,
 ): void {
   if (!balance.isZero()) {

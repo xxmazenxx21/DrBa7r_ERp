@@ -63,6 +63,7 @@ const ORDER = [
   'system', // Week 6 Task 8 (GET /health, /system/*)
   'vehicles', // Week 7 Task 1
   'vehicle-documents', // Week 7 Task 1
+  'vehicle-expenses', // Week 7 Task 2
 ];
 
 function controllerFiles(dir) {

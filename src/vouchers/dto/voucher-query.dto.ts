@@ -36,6 +36,11 @@ export class VoucherQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsString()
   @IsNotEmpty()
+  employeeId?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
   cashAccountId?: string;
 
   @IsOptional()

@@ -4,19 +4,24 @@ FRONTEND - READ THIS FIRST (Week 7 backend changes: the fleet, الأسطول)
 >>> This file is updated with every Week 7 task. Check the "Last update" line
 >>> below after every pull.
 
-Last update: Week 7 Task 1 (setup + the vehicles register, سجل العربيات):
-9 new endpoints for the vehicles screen and its documents (PART 1). The
-roles screen gets 79 permissions in 10 groups (a new group "الأسطول"), the
+Last update: Week 7 Task 2 (the journal's new links + the vehicle expenses,
+مصروفات العربيات): 7 new endpoints for the expenses screen (PART 2), a fourth
+party «موظف» on the two voucher screens, two new links on the entry lines, and
+the cash of a sale from a van goes to the van's custody: PART 0 entries 0.8 -
+0.13.
+Before it, Task 1 (setup + the vehicles register, سجل العربيات): 9 new
+endpoints for the vehicles screen and its documents (PART 1). The roles screen gets 79 permissions in 10 groups (a new group "الأسطول"), the
 chart of accounts gets 7 accounts, and a few old screens refuse to delete /
 change what belongs to a vehicle (its warehouse, its custody account, its
 driver); the employee screen has 2 new optional fields: PART 0 entries
 0.1 - 0.7.
 
 Changes to screens you already built (Weeks 1 - 6): PART 0 - check it first.
-The vehicles and their documents: PART 1.
+The vehicles and their documents: PART 1. The vehicle expenses + the employee
+party on the vouchers: PART 2.
 The whole Week 7 plan (the idea, the story, the 20 decisions, the 7 rules,
 the 7 new accounts, the 11 new permissions): doc/week7/00-overview.txt.
-The vehicles API in detail: doc/week7/vehicles.txt. Who may call every
+The APIs in detail: doc/week7/vehicles.txt, doc/week7/vehicle-expenses.txt. Who may call every
 endpoint: doc/week5/permissions.txt (it lists all weeks). Week 6 stays in
 doc/FRONTEND_WEEK6_READ_FIRST.txt.
 
@@ -40,8 +45,10 @@ body, what you must do and a suggested Arabic message.
             keys (+ "vehicles.view"), a محاسب 48.
     You must: nothing if you show / hide with "is the key in
             user.permissions?". Don't hard-code a count. Show the menu item
-            "العربيات" for vehicles.view (PART 1); the other new keys open
-            screens of Tasks 2 - 4: don't show them yet.
+            "العربيات" for vehicles.view (PART 1) and "مصروفات العربيات" for
+            vehicle-expenses.view (PART 2, since Task 2); the vehicle-days.*
+            and reports.fleet keys open screens of Tasks 3 - 4: don't show
+            them yet.
 
 0.2 Roles screen - 79 permissions in 10 groups, a new group "الأسطول" (Task 1)
     Request: GET /permissions
@@ -148,6 +155,92 @@ body, what you must do and a suggested Arabic message.
     You must: add the two fields to the employee form (optional; show them
             mainly for a سائق). The licence alerts report comes with Task 4.
 
+0.8 Voucher screens - a new party «موظف», and account 1107 is refused (Task 2)
+    Requests: POST / PATCH /receipt-vouchers and /payment-vouchers, every
+              voucher answer, the two lists
+    a) The party EMPLOYEE
+    BEFORE: partyType EMPLOYEE -> 400 "partyType must be one of the following
+            values: CUSTOMER, SUPPLIER, ACCOUNT".
+    AFTER:  accepted, with "employeeId" (an active employee). Every voucher
+            has 2 more keys: "employeeId": "<id>" | null and
+            "employee": { "id": "...", "fullName": "سعيد محمود" } | null.
+            The lists accept ?partyType=EMPLOYEE and ?employeeId=.
+            An unknown partyType now says "... values: CUSTOMER, SUPPLIER,
+            ACCOUNT, EMPLOYEE".
+    b) partyType ACCOUNT on 1107 سلف وعهد الموظفين
+    BEFORE: allowed.
+    AFTER:  { "statusCode": 400, "message": "accountId: use partyType EMPLOYEE for the employees account (1107)",
+              "error": "Bad Request", "code": "BAD_REQUEST", "field": "accountId" }
+    You must: add the fourth option «موظف» (PART 2); show employee.fullName
+            in the party column; hide acc-1107 in the ACCOUNT dropdown.
+            Suggested Arabic: "استخدم نوع الطرف «موظف» لحساب سلف وعهد الموظفين".
+
+0.9 Journal entries screen - employee / vehicle on the lines (Task 2)
+    Requests: GET /journal-entries/:id (and every entry answer with lines),
+              POST / PATCH /journal-entries, GET /journal-entries
+    BEFORE: no such keys; 1107 took any manual line.
+    AFTER:  every line has 4 more keys:
+              "employeeId": null, "employee": null,   ({ "id", "fullName" } on 1107)
+              "vehicleId": null,  "vehicle": null     ({ "id", "plateNumber" })
+            A manual line on 1107 NEEDS employeeId (a saved manual DRAFT with
+            a line on 1107 and no employee must be edited before posting):
+              { "statusCode": 400, "message": "employeeId is required on the employees account (1107)",
+                "error": "Bad Request", "code": "BAD_REQUEST", "field": "lines.0.employeeId" }
+            On any other account: "employeeId is only allowed on the employees
+            account (1107)". vehicleId is optional, on an EXPENSE (مصروفات)
+            account only:
+              { "statusCode": 400, "message": "vehicleId is only allowed on an expense account",
+                "error": "Bad Request", "code": "BAD_REQUEST", "field": "lines.0.vehicleId" }
+            A missing / deleted id -> 400 DOES_NOT_EXIST lines.N.employeeId /
+            lines.N.vehicleId. The list has the filters ?employeeId= and
+            ?vehicleId=. A new sourceType: VX (مصروف عربية).
+    You must: on a line whose account is acc-1107 show the dropdown «الموظف»
+            (required), like «العميل» on 1103; on a line whose account.type is
+            EXPENSE show an optional «العربية». Add the label VX.
+            Suggested Arabic: "اختر الموظف" / "العربية بتتحط على حساب مصروفات بس".
+
+0.10 Employees screen - an employee with a balance can't be deleted (Task 2)
+    Request: DELETE /employees/:id
+    BEFORE: 200 (unless he drives a vehicle, 0.6).
+    AFTER:  while his balance on 1107 is not 0 (+ he owes us, - we owe him):
+              { "statusCode": 400, "message": "Employee balance is 50.00: settle it before deleting",
+                "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+    You must: show the message. Suggested Arabic: "الموظف عليه (أو ليه)
+            رصيد: لازم يتسوّى قبل المسح".
+
+0.11 Suppliers screen - a vehicle expense counts like an invoice (Task 2)
+    Requests: PATCH /supplier/:id (openingBalance), DELETE /supplier/:id
+    BEFORE: only purchase invoices, purchase returns and vouchers counted.
+    AFTER:  a POSTED or CANCELLED vehicle expense on credit to him too:
+            - another openingBalance -> the OLD 400 "openingBalance can't
+              change after the supplier has posted documents";
+            - DELETE -> { "statusCode": 400, "message": "Supplier is used by 1 vehicle expense(s) and cannot be deleted",
+                          "error": "Bad Request", "code": "BAD_REQUEST", "field": null }
+    You must: nothing if you show the message. Suggested Arabic: "لا يمكن حذف
+            المورد: عليه مصروفات عربيات".
+
+0.12 Sales invoice + sales return - the cash of a van sale (Task 2)
+    Requests: POST /sales-invoices/:id/post, POST /sales-returns/:id/post
+              (documents whose warehouse is a vehicle's warehouse)
+    BEFORE: the entry put paidAmount / refundAmount on the branch's cash box
+            (1101 الخزنة الرئيسية ...).
+    AFTER:  on the vehicle's custody account (110601 عهدة عربية ...): the
+            driver has the money. The request and the answer don't change;
+            what you see is the entry's line, the vehicle's custodyBalance and
+            the cash reports. Every other warehouse: as before.
+    You must: nothing. Optional hint on the invoice screen when the warehouse
+            is a van: "المدفوع هيتسجل على عهدة العربية".
+
+0.13 Integrity screen - PARTY_LINES has 2 more numbers (Task 2)
+    Request: GET /accounts/integrity
+    BEFORE: PARTY_LINES details { customersLinesWithoutCustomerId,
+            suppliersLinesWithoutSupplierId, inventoryLinesWithoutWarehouseId }.
+    AFTER:  + "employeeLinesWithoutEmployeeId": 0,
+              "vehicleLinesOnNonExpenseAccounts": 0
+            DOCUMENTS_HAVE_ENTRIES checks the vehicle expenses too (a problem
+            can have type "VX").
+    You must: nothing if you show the details as they come.
+
 
 =====================================================================
 PART 1 - THE VEHICLES (العربيات) AND THEIR DOCUMENTS (Task 1)
@@ -193,13 +286,12 @@ Arabic labels of the new enum values
   VehicleStatus:        ACTIVE شغالة · MAINTENANCE في الصيانة · INACTIVE متوقفة
   VehicleDocumentType:  VEHICLE_LICENSE رخصة العربية · INSURANCE التأمين ·
                         INSPECTION الفحص الفني · OTHER أخرى
-  (used from Task 2 / 3, listed now because the schema has them:)
   VehicleExpenseType:   FUEL بنزين / سولار · MAINTENANCE صيانة وقطع غيار ·
                         LICENSE_INSURANCE رخص وتأمين · TOLLS كارتة ومواقف ·
                         FINES مخالفات · OTHER أخرى
-  VoucherPartyType:     EMPLOYEE موظف (NOT accepted yet: 400 until Task 2)
+  VoucherPartyType:     EMPLOYEE موظف (accepted since Task 2, PART 2)
   DocumentType / JournalSource (sourceType of an entry):
-                        VX مصروف عربية · VD يومية عربية
+                        VX مصروف عربية (since Task 2) · VD يومية عربية (Task 3)
 
 The vehicles screen
 -------------------
@@ -223,3 +315,72 @@ The vehicles screen
     same PATCH).
 
 Suggested Arabic messages: doc/week7/vehicles.txt, the end.
+
+
+=====================================================================
+PART 2 - THE VEHICLE EXPENSES (مصروفات العربيات) + THE EMPLOYEE VOUCHER (Task 2)
+=====================================================================
+Full API: doc/week7/vehicle-expenses.txt. In short:
+
+  POST   /vehicle-expenses               vehicle-expenses.create   new DRAFT (201)
+  GET    /vehicle-expenses               vehicle-expenses.view     paginated { items, meta }
+         ?page&pageSize&vehicleId&driverId&type&status&branchId&supplierId&dateFrom&dateTo&search
+  GET    /vehicle-expenses/:id           vehicle-expenses.view
+  PATCH  /vehicle-expenses/:id           vehicle-expenses.create   DRAFT only
+  DELETE /vehicle-expenses/:id           vehicle-expenses.create   DRAFT only
+  POST   /vehicle-expenses/:id/post      vehicle-expenses.post     ترحيل -> the entry + the odometer
+  POST   /vehicle-expenses/:id/cancel    vehicle-expenses.cancel   إلغاء -> reverses the entry
+
+Arabic labels
+-------------
+  code             رقم المصروف               expenseDate      التاريخ
+  vehicleId        العربية                    driverId         السواق
+  type             نوع المصروف                amount           المبلغ
+  liters           اللترات                    odometer         قراية العداد (كم)
+  nextServiceKm    الصيانة الجاية عند (كم)     nextServiceDate  الصيانة الجاية بتاريخ
+  cashAccountId    اتدفع من                   supplierId       آجل على مورد (الورشة)
+  reference        رقم الإيصال                notes            ملاحظات
+  status           الحالة (مسودة / مرحّل / ملغي)   journalEntry     القيد
+  (the types' labels: PART 1 "VehicleExpenseType")
+
+The form (which fields for which type)
+--------------------------------------
+                       FUEL       MAINTENANCE   the 4 others
+  liters               required   hide          hide
+  odometer             required   optional *    optional
+  nextServiceKm        hide       optional *    hide
+  nextServiceDate      hide       optional      hide
+  * required when nextServiceKm is filled, and smaller than it.
+  - A switch «طريقة الدفع»: «مدفوع» -> cashAccountId (GET /accounts/cash: the
+    cash boxes, the bank, and the vehicles' custody) / «آجل» -> supplierId
+    (GET /supplier). Send ONLY one of them. Switching type or payment on a
+    saved draft: send only the new field, the server clears the other.
+  - driverId: pre-fill the vehicle's driver. Not sent = the vehicle's driver;
+    null = none.
+  - Never send branchId / code / status (400). The branch is the vehicle's.
+  - Vehicles dropdown: GET /vehicles (needs vehicles.view).
+
+Buttons by status: DRAFT تعديل / حذف / ترحيل · POSTED إلغاء / عرض القيد ·
+CANCELLED عرض القيد (journalEntry.id -> GET /journal-entries/:id).
+After ترحيل re-read the vehicle: its currentOdometer may be higher.
+إلغاء doesn't lower the odometer.
+
+The employee on the voucher screens (سند صرف = سلفة, سند قبض = سداد)
+--------------------------------------------------------------------
+نوع الطرف gets a fourth option: موظف (EMPLOYEE) -> show «الموظف» (employeeId,
+GET /employees). Send only employeeId (the other three ids empty), e.g.
+  POST /payment-vouchers
+  { "voucherDate": "2026-12-07", "branchId": "<Maadi>", "cashAccountId": "acc-1101",
+    "partyType": "EMPLOYEE", "employeeId": "<سعيد>", "amount": 50, "notes": "سلفة" }
+The entry: 1107 سلف وعهد الموظفين debit 50 (سعيد) / 1101 credit 50: he owes us
+50 more. A receipt voucher is the opposite.
+Don't mix it with the van's custody (عهدة العربية): the morning custody is a
+PV with partyType ACCOUNT on the vehicle's custodyAccountId; EMPLOYEE is the
+driver's own debt.
+Errors: 400 VALIDATION_FAILED field employeeId ["employeeId is required when
+partyType is EMPLOYEE"] -> "اختر الموظف"; 400 DOES_NOT_EXIST field employeeId
+-> "الموظف غير موجود أو محذوف"; 400 BAD_REQUEST "employeeId must be empty when
+partyType is CUSTOMER" (two parties sent: a frontend bug).
+
+Suggested Arabic messages of the expenses: doc/week7/vehicle-expenses.txt, the
+end.

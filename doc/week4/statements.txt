@@ -187,7 +187,7 @@ changed to 4 cartons (779.76) and posted (SI-2026-000003).
                                details { unbalanced, entries: [{ id, code, totalDebit, totalCredit, linesDebit, linesCredit }] }
      2 LEDGER_BALANCED         sum of debits = sum of credits over every counted line
                                details { totalDebit, totalCredit, difference }
-     3 DOCUMENTS_HAVE_ENTRIES  every active PI / PR / SI / SR / ST / SC / RV / PV that is POSTED has
+     3 DOCUMENTS_HAVE_ENTRIES  every active PI / PR / SI / SR / ST / SC / RV / PV (/ VX, Week 7 Task 2) that is POSTED has
                                its entry (POSTED), every CANCELLED one its entry (CANCELLED) + the
                                reversal. A document whose entry would have NO amount (all amounts 0,
                                a stock count with no difference, a transfer worth 0) has no entry on
@@ -196,8 +196,11 @@ changed to 4 cartons (779.76) and posted (SI-2026-000003).
                                problem e.g. "no entry", "the document is CANCELLED but its entry has no reversal"
      4 PARTY_LINES             no counted line on 1103 without customerId, on 2101 without
                                supplierId, on 1104 without warehouseId (so 1103 = the sum of the
-                               customers, 2101 = the sum of the suppliers)
-                               details { customersLinesWithoutCustomerId, suppliersLinesWithoutSupplierId, inventoryLinesWithoutWarehouseId }
+                               customers, 2101 = the sum of the suppliers); since Week 7 Task 2 also
+                               none on 1107 without employeeId, and no line with a vehicleId on an
+                               account that is not an EXPENSE one
+                               details { customersLinesWithoutCustomerId, suppliersLinesWithoutSupplierId, inventoryLinesWithoutWarehouseId,
+                                         employeeLinesWithoutEmployeeId, vehicleLinesOnNonExpenseAccounts }
      5 INVENTORY_VALUE         the balance of 1104 against the stock's value (sum of quantity x
                                costPrice of the active product-inventory rows), per warehouse and
                                in total. difference = ledger - stock value (2 decimals); ok while the
@@ -210,7 +213,8 @@ changed to 4 cartons (779.76) and posted (SI-2026-000003).
      ENTRIES_BALANCED        { "unbalanced": 0, "entries": [] }
      LEDGER_BALANCED         { "totalDebit": "19163.22", "totalCredit": "19163.22", "difference": "0.00" }
      DOCUMENTS_HAVE_ENTRIES  { "documents": 10, "noEntryOnPurpose": 0, "problemCount": 0, "problems": [] }
-     PARTY_LINES             { "customersLinesWithoutCustomerId": 0, "suppliersLinesWithoutSupplierId": 0, "inventoryLinesWithoutWarehouseId": 0 }
+     PARTY_LINES             { "customersLinesWithoutCustomerId": 0, "suppliersLinesWithoutSupplierId": 0, "inventoryLinesWithoutWarehouseId": 0,
+                               "employeeLinesWithoutEmployeeId": 0, "vehicleLinesOnNonExpenseAccounts": 0 }
      INVENTORY_VALUE         { "warehouses": [
                                  { "warehouseId": "...", "name": "مخزن المعادي", "ledger": "1036.14", "stockValue": "1036.13", "difference": "0.01" },
                                  { "warehouseId": "...", "name": "مخزن مدينة نصر", "ledger": "256.36", "stockValue": "256.36", "difference": "0.00" } ],

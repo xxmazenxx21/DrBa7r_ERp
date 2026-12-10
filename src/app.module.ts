@@ -37,6 +37,7 @@ import { ReportsModule } from './reports/reports.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { SystemModule } from './system/system.module';
 import { VehiclesModule } from './vehicles/vehicles.module';
+import { VehicleExpensesModule } from './vehicle-expenses/vehicle-expenses.module';
 import { JwtModule, type JwtSignOptions } from '@nestjs/jwt';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthGuard } from './guards/auth.guard';
@@ -114,6 +115,7 @@ function jwtExpiresIn(configService: ConfigService) {
     DashboardModule,
     SystemModule,
     VehiclesModule,
+    VehicleExpensesModule,
   ],
   controllers: [AppController],
   providers: [

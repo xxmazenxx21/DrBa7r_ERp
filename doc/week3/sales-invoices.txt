@@ -93,6 +93,8 @@ Payment, currency and cost rules
   CREDIT -> paidAmount 0 .. netTotal (default 0); remainingAmount = netTotal - paidAmount
             (what the customer still owes us). Changing CASH -> CREDIT without
             paidAmount sets it to 0.
+  The paid money goes to the branch's cash box in the entry; when the warehouse
+            is a vehicle's, to the vehicle's custody (Week 7 Task 2).
   Currency: not sent -> the DEFAULT currency, exchangeRate 1 (no default -> 400);
             the default currency -> exchangeRate must be 1 (or not sent);
             another currency -> exchangeRate is REQUIRED (> 0, max 4 decimals).

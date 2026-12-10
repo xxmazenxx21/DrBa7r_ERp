@@ -64,6 +64,10 @@ export interface Context {
   w7vehicle: string; // the van "ن ص ر 1234" (W7-2)
   w7warehouse: string; // its warehouse "عربية ن ص ر 1234"
   w7custody: string; // its custody account 110601 "عهدة عربية ن ص ر 1234"
+  w7pv: string; // the morning custody PV-2026-000003 (W7-5)
+  w7fuel: string; // the fuel expense VX-2026-000001 (W7-6)
+  w7workshop: string; // the supplier ورشة الأمانة (W7-7)
+  w7maintenance: string; // the oil change VX-2026-000002 (W7-8)
 }
 
 export const ctx = {} as Context;

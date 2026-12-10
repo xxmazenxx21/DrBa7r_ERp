@@ -61,10 +61,11 @@ Voucher fields (Arabic label = what the screen shows)
   status          DRAFT | POSTED | CANCELLED      الحالة
   branchId        string                          الفرع
   cashAccountId   string                          الخزنة / البنك
-  partyType       CUSTOMER | SUPPLIER | ACCOUNT   نوع الطرف: عميل / مورد / حساب آخر
+  partyType       CUSTOMER | SUPPLIER | ACCOUNT | EMPLOYEE   نوع الطرف: عميل / مورد / حساب آخر / موظف (EMPLOYEE since Week 7 Task 2)
   customerId      string | null                   العميل   (partyType CUSTOMER)
   supplierId      string | null                   المورد   (partyType SUPPLIER)
   accountId       string | null                   الحساب   (partyType ACCOUNT)
+  employeeId      string | null                   الموظف   (partyType EMPLOYEE)
   amount          "300"                           المبلغ
   reference       string | null                   رقم الإيصال / التحويل (max 100)
   notes           string | null                   البيان / ملاحظات (max 500)
@@ -72,8 +73,8 @@ Voucher fields (Arabic label = what the screen shows)
   postedDate / postedBy, cancelledDate / cancelledBy, createdDate / createdBy,
   modifiedDate / modifiedBy, deletedAt (null)
   + objects: branch { id, code, name }, cashAccount { id, code, name },
-    customer / supplier / account { id, code, name } (null when not the
-    party), journalEntry { id, code } (null until posted).
+    customer / supplier / account { id, code, name } and employee { id,
+    fullName } (null when not the party), journalEntry { id, code } (null until posted).
   GET /:id (and the create / update / post / cancel responses) also have
   createdByUser / modifiedByUser / postedByUser / cancelledByUser
   { id, username } (null when empty).
@@ -90,18 +91,20 @@ The rules (create, update, and checked AGAIN when posting)
     The screen suggests the branch's cash box: branch.cashAccountId, or
     acc-1101 when the branch has none.
   - partyType decides the ONE id that is required:
-      CUSTOMER -> customerId, SUPPLIER -> supplierId, ACCOUNT -> accountId
+      CUSTOMER -> customerId, SUPPLIER -> supplierId, ACCOUNT -> accountId,
+      EMPLOYEE -> employeeId (Week 7 Task 2)
       the required one missing / null -> 400 VALIDATION_FAILED on it
         ["customerId is required when partyType is CUSTOMER"]
-      one of the other two sent -> 400 BAD_REQUEST on it
+      one of the others sent -> 400 BAD_REQUEST on it
         "supplierId must be empty when partyType is CUSTOMER"
-      the id: active (else 400 DOES_NOT_EXIST, field customerId / supplierId / accountId)
+      the id: active (else 400 DOES_NOT_EXIST, field customerId / supplierId / accountId / employeeId)
   - accountId (partyType ACCOUNT): -> 400 BAD_REQUEST field accountId when
       a group account   "accountId must be a leaf account (entries never go on a group account)"
       the cash account  "accountId must be different from cashAccountId"
       1103 العملاء      "accountId: use partyType CUSTOMER for the customers account (1103)"
       2101 الموردين     "accountId: use partyType SUPPLIER for the suppliers account (2101)"
       1104 المخزون      "accountId: the inventory account (1104) can't be used in a voucher"
+      1107 سلف وعهد الموظفين  "accountId: use partyType EMPLOYEE for the employees account (1107)" (Week 7 Task 2)
     Another cash box IS allowed (e.g. a PV from the cash box to the bank 1102
     = moving cash to the bank).
   - amount: > 0, at most 2 decimals (else 400 VALIDATION_FAILED field amount:
@@ -114,7 +117,9 @@ The journal entry (written by POST /:id/post, in the same transaction)
                2  the party                   credit  amount
   سند صرف PV:  1  the party                   debit   amount
                2  cash box (cashAccountId)    credit  amount
-  the party = 1103 العملاء + customerId / 2101 الموردين + supplierId / accountId.
+  the party = 1103 العملاء + customerId / 2101 الموردين + supplierId / accountId
+  / 1107 سلف وعهد الموظفين + employeeId (PV = an advance: he owes us more; RV =
+  he pays it back).
   entryDate = voucherDate, branch = the voucher's, sourceType RV / PV,
   sourceCode = the voucher code. Description (البيان):
   "سند قبض RV-2026-000001 - صيدلية الشفاء" (the voucher's notes instead of
@@ -189,15 +194,18 @@ messages "Payment voucher ...").
    }
    Payment voucher to a supplier: "partyType": "SUPPLIER", "supplierId": "..."
    Payment voucher for an expense: "partyType": "ACCOUNT", "accountId": "acc-5201"
+   An advance to an employee (سلفة): "partyType": "EMPLOYEE", "employeeId": "..."
+   (The answers also have "employeeId" and "employee" since Week 7 Task 2, null
+   here.)
 
 2) GET /receipt-vouchers                       -> 200 paginated list
    Query (all optional): page, pageSize (1-100, default 20), partyType,
-   customerId, supplierId, accountId, cashAccountId, branchId, status,
+   customerId, supplierId, accountId, employeeId, cashAccountId, branchId, status,
    dateFrom, dateTo (voucherDate, inclusive), search (part of code /
    reference / notes, any case).
    Order: voucherDate newest first, then created newest first.
    data = { "items": [ <voucher with branch, cashAccount, customer, supplier,
-   account, journalEntry; no user objects> ],
+   account, employee, journalEntry; no user objects> ],
    "meta": { "page": 1, "pageSize": 20, "total": 2, "totalPages": 1 } }
    message "Receipt vouchers returned successfully".
 
