@@ -11,6 +11,7 @@ import {
   DocumentStatus,
   ItemType,
   JournalSource,
+  MaintenanceStatus,
   StockMovementType,
   VoucherType,
 } from '../../generated/prisma/enums.js';
@@ -37,7 +38,7 @@ import {
 } from './stock-entries';
 import { buildVoucherEntry } from './voucher-entries';
 import { buildCashTransferEntry } from './cash-entries';
-import { buildScrapNoteEntry } from './service-entries';
+import { buildMaintenanceEntry, buildScrapNoteEntry } from './service-entries';
 import {
   buildVehicleDayEntry,
   buildVehicleExpenseEntry,
@@ -124,6 +125,7 @@ const KEYED_SOURCES: ReadonlySet<JournalSource> = new Set<JournalSource>([
   JournalSource.VD,
   JournalSource.CT,
   JournalSource.SW,
+  JournalSource.MO,
   JournalSource.OPENING_STOCK,
   JournalSource.STOCK_ADJUSTMENT,
 ]);
@@ -138,13 +140,34 @@ type TradeDocumentType = 'PI' | 'PR' | 'SI' | 'SR';
  * documents (Task 4) + stock transfer ST and stock count SC (Task 5) +
  * receipt voucher RV and payment voucher PV (Task 7) + vehicle expense VX
  * (Week 7 Task 2) + vehicle day VD (Week 7 Task 3) + cash transfer CT
- * (Week 8 Task 1) + scrap note SW (Week 8 Task 2).
+ * (Week 8 Task 1) + scrap note SW (Week 8 Task 2) + maintenance order MO
+ * (Week 8 Task 3).
  */
 export type EntryDocumentType =
-  TradeDocumentType | 'ST' | 'SC' | 'RV' | 'PV' | 'VX' | 'VD' | 'CT' | 'SW';
+  | TradeDocumentType
+  | 'ST'
+  | 'SC'
+  | 'RV'
+  | 'PV'
+  | 'VX'
+  | 'VD'
+  | 'CT'
+  | 'SW'
+  | 'MO';
+
+/**
+ * A maintenance order that was delivered, as the document it is for the
+ * journal: DELIVERED = POSTED, cancelled after the delivery = CANCELLED.
+ */
+export const deliveredDocStatus = (
+  status: MaintenanceStatus,
+): DocumentStatus =>
+  status === MaintenanceStatus.CANCELLED
+    ? DocumentStatus.CANCELLED
+    : DocumentStatus.POSTED;
 
 /** The documents whose cancel moves stock (reverseDocument() reads those movements). */
-type StockDocumentType = TradeDocumentType | 'ST' | 'SW';
+type StockDocumentType = TradeDocumentType | 'ST' | 'SW' | 'MO';
 
 /** The voucherType that each voucher document type must have. */
 const VOUCHER_TYPE = { RV: VoucherType.RECEIPT, PV: VoucherType.PAYMENT };
@@ -177,6 +200,7 @@ const CANCEL_MOVEMENTS: Record<
     StockMovementType.TRANSFER_IN_CANCEL,
   ],
   SW: [StockMovementType.SCRAP_CANCEL], // the cost they left with
+  MO: [StockMovementType.MAINTENANCE_CANCEL], // the cost they left with
 };
 
 /** A line of a reversing entry (no index: it is never a user's input). */
@@ -636,13 +660,13 @@ export class JournalService {
 
   /**
    * The reversing lines of a document whose cancel moved stock (PI PR SI SR
-   * ST SW): the mirror of the original, but every INVENTORY line is replaced by
+   * ST SW MO): the mirror of the original, but every INVENTORY line is replaced by
    * the value of the document's CANCEL movements in that warehouse
    * (Σ totalCost: + = goods came back in = debit, - = goods went out =
    * credit; the line keeps the original line's place, branch and
    * description). Whatever is then needed to balance -> ONE
    * INVENTORY_VARIANCE line "فرق تكلفة إلغاء <code>" (debit or credit).
-   * A cancel at the SAME cost (PR, SI, SW) gives difference 0 = the pure mirror.
+   * A cancel at the SAME cost (PR, SI, SW, MO) gives difference 0 = the pure mirror.
    */
   private async cancelReversalLines(
     tx: Tx,
@@ -793,7 +817,9 @@ export class JournalService {
                 ? await this.cashTransferEntryInput(tx, id, userId)
                 : type === 'SW'
                   ? await this.scrapNoteEntryInput(tx, id, userId)
-                  : await this.tradeEntryInput(tx, type, id, userId);
+                  : type === 'MO'
+                    ? await this.maintenanceEntryInput(tx, id, userId)
+                    : await this.tradeEntryInput(tx, type, id, userId);
   }
 
   /** Writes the entry, unless every amount is 0 (then nothing, null). */
@@ -1124,11 +1150,52 @@ export class JournalService {
   }
 
   /**
+   * MO (Week 8 Task 3): the order, the names of its customer and product, its
+   * MAINTENANCE movements. Only an order that was DELIVERED has them
+   * (deliveredBy stays on a delivered order that was cancelled later).
+   */
+  private async maintenanceEntryInput(
+    tx: Tx,
+    id: string,
+    userId: string,
+  ): Promise<RecordEntryInput> {
+    const name = { select: { name: true } };
+    const doc = await tx.maintenanceOrder.findUniqueOrThrow({
+      where: { id },
+      include: { customer: name, product: name },
+    });
+    if (!doc.deliveredBy || !doc.deliveredDate || doc.deletedAt) {
+      throw new InternalServerErrorException(
+        `MO ${doc.code} is ${doc.status}: only a DELIVERED order has an entry`,
+      );
+    }
+    const movements = await tx.stockMovement.findMany({
+      where: {
+        sourceType: 'MO',
+        sourceId: id,
+        type: StockMovementType.MAINTENANCE,
+      },
+      select: { totalCost: true, warehouseId: true },
+      orderBy: [{ warehouseId: 'asc' }, { id: 'asc' }],
+    });
+    return buildMaintenanceEntry({
+      id: doc.id,
+      code: doc.code,
+      date: doc.deliveredDate,
+      branchId: doc.branchId,
+      customerName: doc.customer.name,
+      productName: doc.product.name,
+      movements,
+      userId,
+    });
+  }
+
+  /**
    * Cancels the automatic entry of a document: the LAST step of its cancel(),
    * in the same transaction, AFTER its cancel movements (the backfill of
    * Task 6 calls it too, for CANCELLED documents). The entry becomes
    * CANCELLED and a reversing entry with the same date is POSTED.
-   * PI PR SI SR ST SW: the reversal's INVENTORY lines = the document's CANCEL
+   * PI PR SI SR ST SW MO: the reversal's INVENTORY lines = the document's CANCEL
    * movements, the difference -> one 5102 line (cancelReversalLines, rule 7).
    * RV PV VX VD CT (no stock): the pure mirror (reverseBySource). SC has no cancel.
    * A document with no entry (posted before Task 4 and not backfilled yet)

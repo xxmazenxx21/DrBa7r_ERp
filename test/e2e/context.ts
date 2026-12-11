@@ -83,6 +83,17 @@ export interface Context {
   w8bank: string; // the account بنك مصر 110201 (W8-2)
   w8ct1: string; // the deposit CT-2026-000001 (W8-3)
   w8ct2: string; // the withdrawal CT-2026-000002 (W8-4)
+  w8electric: string; // the product فرشة كهربائية, 12 months of warranty (W8-5)
+  w8si6: string; // its sale to النور, SI-2026-000006 (W8-7)
+  w8si6line: string; // the line of SI-2026-000006
+  w8mo1: string; // in warranty, MO-2026-000001 (W8-8)
+  w8fee: string; // the service أجرة صيانة (W8-12)
+  w8mo2: string; // out of warranty, MO-2026-000002 (W8-13)
+  w8si7: string; // its charge invoice SI-2026-000007 (W8-14)
+  w8sr2: string; // the damaged return SR-2026-000002 (W8-16)
+  w8damaged: string; // the damaged warehouse «تالف - فرع المعادي» (W8-16)
+  w8sw1: string; // the scrap note SW-2026-000001 (W8-17)
+  w8sw2: string; // the scrap note SW-2026-000002 (W8-18)
 }
 
 export const ctx = {} as Context;

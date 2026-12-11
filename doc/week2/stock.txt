@@ -69,6 +69,8 @@ Movement types (type)
   PURCHASE_RETURN_CANCEL  إلغاء مرتجع شراء     POST /purchase-returns/:id/cancel
   SCRAP                   هالك                 POST /scrap-notes/:id/post    (Week 8 Task 2)
   SCRAP_CANCEL            إلغاء هالك           POST /scrap-notes/:id/cancel  (Week 8 Task 2)
+  MAINTENANCE             صيانة                POST /maintenance-orders/:id/deliver (Week 8 Task 3)
+  MAINTENANCE_CANCEL      إلغاء صيانة          POST /maintenance-orders/:id/cancel  (Week 8 Task 3)
 
 Movement object (Arabic label = what the screen shows)
 -----------------------------------------------------

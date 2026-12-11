@@ -3,7 +3,10 @@ FRONTEND - READ THIS FIRST (Week 8 backend changes: after-sales service)
 
 >>> Check the "Last update" line below after every pull.
 
-Last update: Week 8 Task 2 (damaged goods): sales returns have a condition
+Last update: Week 8 Task 3 (maintenance orders): a new screen (PART 3: 9 new
+endpoints); a customer with open orders can't be deleted (0.10); new labels
+(0.11).
+Before it: Task 2 (damaged goods): sales returns have a condition
 (سليم / تالف), a branch can have a damaged-goods warehouse that invoices,
 quotations and the opening stock refuse (PART 0 entries 0.6 - 0.9), and a new
 screen, the scrap notes (PART 2: 7 new endpoints).
@@ -11,11 +14,11 @@ Before it: Task 1 (the product image + the cash transfers: PART 1, 0.1 - 0.5).
 
 Changes to screens you already built (Weeks 1 - 7): PART 0 - check it first.
 The product image + the cash transfers: PART 1. The damaged goods + the scrap
-notes: PART 2. (The maintenance orders = Task 3, the reports = Task 4: not yet.)
+notes: PART 2. The maintenance orders: PART 3. (The reports = Task 4: not yet.)
 The whole Week 8 plan (the story, the 18 decisions, the 7 rules, the 3 new
 accounts, the 13 new permissions): doc/week8/00-overview.txt.
 The APIs in detail: doc/week8/product-image.txt, doc/week8/cash-transfers.txt,
-doc/week8/scrap-notes.txt.
+doc/week8/scrap-notes.txt, doc/week8/maintenance-orders.txt.
 Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks).
 Week 7 stays in doc/FRONTEND_WEEK7_READ_FIRST.txt.
 
@@ -39,9 +42,10 @@ body, what you must do and a suggested Arabic message.
             محاسب 59 (0.2).
     You must: nothing if you show / hide with "is the key in
             user.permissions?". Don't hard-code a count. Show the menu item
-            "تحويل النقدية" for cash-transfers.view (PART 1) and "إذن هالك" for
-            scrap-notes.view (PART 2). The screens of maintenance.* and
-            reports.service come with Tasks 3 - 4: no menu item for them yet.
+            "تحويل النقدية" for cash-transfers.view (PART 1), "إذن هالك" for
+            scrap-notes.view (PART 2) and "أوامر الصيانة" for maintenance.view
+            (PART 3). The screen of reports.service comes with Task 4: no menu
+            item for it yet.
 
 0.2 Roles screen - 92 permissions in 11 groups, a new group "الصيانة" (Task 1)
     Request: GET /permissions
@@ -105,7 +109,7 @@ body, what you must do and a suggested Arabic message.
     - a product inside another answer (a document's line ...) may have
       "warrantyMonths", never "image".
     - GET /journal-entries: sourceType can be CT (تحويل نقدية); SW is 0.9, MO is
-      accepted by the filter, no entry has it yet. GET /audit-logs: entityType
+      0.11. GET /audit-logs: entityType
       CashTransfer (تحويل نقدية); a product's line may have changes { "image":
       "added" | "removed", "mimeType", "sizeBytes" }: these are plain values,
       not { from, to }.
@@ -161,6 +165,25 @@ body, what you must do and a suggested Arabic message.
     - GET /journal-entries, the ledgers and the statements: sourceType SW
       "إذن هالك" (its document screen: /scrap-notes/:id).
     - GET /audit-logs: entityType ScrapNote "إذن هالك".
+    You must: add the labels.
+
+0.10 Customers screen - a customer with open maintenance orders (Task 3)
+    Request: DELETE /customer/:id
+    BEFORE: refused only for sales invoices, vouchers or a balance.
+    AFTER:  also while a device of theirs is with us (an order that is not
+            DELIVERED and not CANCELLED):
+              400 { "statusCode": 400, "message": "Customer is used by 2 open maintenance order(s) and cannot be deleted",
+                    "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+    You must: nothing new if you already show the 400 of this button.
+    Suggested Arabic: "مينفعش تمسح العميل: عليه أوامر صيانة مفتوحة".
+
+0.11 New labels (Task 3)
+    - stock movements / item card: type MAINTENANCE "صيانة", MAINTENANCE_CANCEL
+      "إلغاء صيانة".
+    - GET /journal-entries, the ledgers: sourceType MO "أمر صيانة" (its document
+      screen: /maintenance-orders/:id).
+    - GET /audit-logs: entityType MaintenanceOrder "أمر صيانة"; a CANCEL line may
+      have changes { "reason": "..." } (a plain value).
     You must: add the labels.
 
 
@@ -291,3 +314,110 @@ Exactly the shape of the stock transfers screens (list + form with lines + post
          الخدمة ملهاش مخزون
      409 INVALID_STATUS "This scrap note is POSTED: only a DRAFT scrap note can be edited"
          الإذن ده اترحّل: مينفعش يتعدّل
+
+
+=====================================================================
+PART 3 - MAINTENANCE (أوامر الصيانة والضمان) (Task 3)
+=====================================================================
+Details, every field and every error: doc/week8/maintenance-orders.txt.
+
+A customer brings back something we sold. IN warranty: the spare parts are on
+the order, he pays nothing. OUT of warranty: a normal sales invoice, linked to
+the order. The server works the warranty out: never ask the user for it.
+
+  POST   /maintenance-orders              maintenance.create
+  GET    /maintenance-orders              maintenance.view     (paginated)
+  GET    /maintenance-orders/:id          maintenance.view
+  PATCH  /maintenance-orders/:id          maintenance.create
+  PUT    /maintenance-orders/:id/parts    maintenance.create
+  POST   /maintenance-orders/:id/status   maintenance.create
+  POST   /maintenance-orders/:id/deliver  maintenance.deliver
+  POST   /maintenance-orders/:id/cancel   maintenance.cancel
+  DELETE /maintenance-orders/:id          maintenance.create   (RECEIVED only)
+
+Labels
+  status: RECEIVED اتستلم · IN_REPAIR تحت الصيانة · READY جاهز للتسليم ·
+          DELIVERED اتسلّم · CANCELLED ملغي
+  result: REPAIRED اتصلّح · REPLACED اتغيّر بجديد · SCRAPPED هالك ·
+          RETURNED_TO_SUPPLIER رجع للمورد · NO_FAULT مفيهوش عطل
+
+1. THE LIST: filters status, branchId, customerId, productId, technicianId,
+   underWarranty (true / false), dateFrom, dateTo (the received date), search (the
+   code, the serial number, the complaint). Columns: code, receivedDate,
+   customer.name, product.name, a badge في الضمان / برا الضمان, status,
+   technician.fullName, expectedDate.
+
+2. THE RECEIVE FORM (استلام جهاز): الفرع branchId, العميل customerId, الجهاز productId,
+   فاتورة البيع salesInvoiceId (optional), الرقم التسلسلي serialNumber, تاريخ الاستلام
+   receivedDate, ميعاد التسليم expectedDate, العطل complaint, الفني technicianId
+   (GET /employees), ملاحظات notes.
+   For the invoice dropdown: GET /sales-invoices?customerId=<العميل>&status=POSTED.
+     { "branchId": "...", "customerId": "...", "productId": "...", "salesInvoiceId": "...",
+       "receivedDate": "2026-12-07", "complaint": "مبتشحنش" }
+   The answer says it: show "في الضمان لحد 2027-12-07" or "برا الضمان".
+
+3. THE ORDER PAGE: the details, daysOpen ("عندنا من N يوم"), and the buttons by
+   status (and by permission):
+     RECEIVED    [تحت الصيانة] [تعديل] [مسح] [إلغاء]
+     IN_REPAIR   [جاهز] (asks for the result) [تعديل] [إلغاء]
+     READY       [تسليم للعميل] [رجوع للصيانة] [تعديل] [إلغاء]
+     DELIVERED   [إلغاء]  (warn: "القطع هترجع المخزن والقيد هيتعكس")
+     CANCELLED   nothing
+   [تحت الصيانة] POST /:id/status { "status": "IN_REPAIR", "diagnosis": "..." }
+   [جاهز]       POST /:id/status { "status": "READY", "result": "REPAIRED" }
+   [رجوع للصيانة] POST /:id/status { "status": "IN_REPAIR" }
+   [تسليم للعميل] POST /:id/deliver {} (or { "deliveredDate": "2026-12-07" })
+   [إلغاء]      POST /:id/cancel { "reason": "..." }
+   [تعديل]      PATCH /:id. The customer, the device, the sales invoice and the
+                received date can change in RECEIVED only: lock them after it.
+
+4. THE PARTS TABLE: only when underWarranty is true, editable until the delivery.
+   Saving sends ALL the lines again (PUT), [] clears them:
+     PUT /:id/parts { "lines": [ { "productId": "...", "itemUnitId": "...", "quantity": 1, "warehouseId": "..." } ] }
+   STOCK products only; warehouses of the order's branch, without the damaged one
+   (isDamaged). "اتغيّر بجديد" = add the same product as a part. The stock is checked
+   at the delivery, not here. After it every part has unitCost / totalCost
+   (absent without cost.view).
+
+5. THE CHARGE INVOICE (out of warranty), a button "عمل فاتورة الأجرة":
+     a) opens the normal sales invoice screen with the customer (and the branch)
+        already chosen: a SERVICE product «أجرة صيانة» + any spare parts as normal
+        lines. The user saves and POSTS it there.
+     b) then links it: PATCH /:id { "chargeInvoiceId": "<the invoice's id>" }.
+   Show chargeInvoice.code + netTotal as a link. null unlinks.
+
+6. THE DELIVERY writes the entry when there are parts: show journalEntry.code as a
+   link (5104 مصروفات الضمان debit the cost, 1104 المخزون credit). The entry's lines
+   have NO customer (customerId is on 1103 lines only): the customer is in the
+   description, "صيانة في الضمان MO-2026-000001 - <العميل> - <الصنف>", and on the order
+   itself (the entry's sourceId). No parts -> journalEntry null: not an error.
+
+7. Errors to show:
+     400 salesInvoiceId "The invoice doesn't contain this product"
+         الفاتورة دي مفيهاش الصنف ده
+     400 salesInvoiceId "salesInvoiceId must be an invoice of the order's customer"
+         الفاتورة دي مش بتاعة العميل ده
+     400 salesInvoiceId "salesInvoiceId must be a POSTED invoice (this one is DRAFT)"
+         الفاتورة لازم تكون مرحّلة
+     400 receivedDate "receivedDate can't be in the future"
+         تاريخ الاستلام مينفعش يكون في المستقبل
+     400 lines "Out of warranty: sell the parts on the charge invoice"
+         الجهاز برا الضمان: القطع تتباع في فاتورة الأجرة
+     400 lines.N.warehouseId "This is the damaged-goods warehouse: it can't be used here"
+         ده مخزن التالف: مينفعش يتستخدم هنا
+     400 lines.N.warehouseId "warehouseId must belong to branchId"
+         المخزن لازم يكون من نفس الفرع
+     400 result ["result is required for a READY maintenance order"]
+         اختار النتيجة الأول
+     400 deliveredDate "deliveredDate must be on or after receivedDate"
+         تاريخ التسليم مينفعش يكون قبل الاستلام
+     400 INSUFFICIENT_STOCK lines.N.quantity (on deliver; N = the part, from 0)
+         القطعة مش موجودة في المخزن
+     400 chargeInvoiceId "chargeInvoiceId must be an invoice of the order's customer"
+         الفاتورة لازم تكون لنفس العميل
+     409 ALREADY_EXISTS chargeInvoiceId "This invoice is already linked to another maintenance order"
+         الفاتورة دي مربوطة بأمر صيانة تاني
+     409 INVALID_STATUS "This maintenance order is IN_REPAIR: only a READY maintenance order can be delivered"
+         العملية دي مش متاحة في حالة الأمر دلوقتي (reload the page)
+     403 salesInvoiceId / chargeInvoiceId: an invoice of another branch
+         الفاتورة دي من فرع تاني

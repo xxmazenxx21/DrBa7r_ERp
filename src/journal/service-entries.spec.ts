@@ -1,5 +1,10 @@
 import { Prisma } from '../../generated/prisma/client.js';
-import { buildScrapNoteEntry, ScrapNoteEntryData } from './service-entries';
+import {
+  buildMaintenanceEntry,
+  buildScrapNoteEntry,
+  MaintenanceEntryData,
+  ScrapNoteEntryData,
+} from './service-entries';
 import { hasAmounts, RecordEntryInput } from './journal.service';
 
 const D = (v: number | string) => new Prisma.Decimal(v);
@@ -71,5 +76,68 @@ describe('buildScrapNoteEntry (SW)', () => {
     );
     expect(e.description).toHaveLength(500);
     for (const l of e.lines) expect(l.description).toHaveLength(250);
+  });
+});
+
+describe('buildMaintenanceEntry (MO)', () => {
+  const order = (
+    over: Partial<MaintenanceEntryData> = {},
+  ): MaintenanceEntryData => ({
+    id: 'mo1',
+    code: 'MO-2026-000001',
+    date: new Date('2026-12-07'),
+    branchId: 'maadi',
+    customerName: 'سوبر ماركت النور',
+    productName: 'فرشة كهربائية',
+    movements: [{ warehouseId: 'w1', totalCost: D('-400') }],
+    userId: 'u1',
+    ...over,
+  });
+
+  it('W8-11: WARRANTY_EXPENSE (5104) debit 400 / INVENTORY (1104, its warehouse) credit 400', () => {
+    expect(short(buildMaintenanceEntry(order()))).toEqual([
+      ['WARRANTY_EXPENSE', '400.00', null, null],
+      ['INVENTORY', null, '400.00', 'w1'],
+    ]);
+  });
+
+  it('no customerId on any line (1103 only, Week 4): the customer is in the description', () => {
+    const e = buildMaintenanceEntry(order());
+    expect(e.lines.some((l) => l.customerId)).toBe(false);
+    const text =
+      'صيانة في الضمان MO-2026-000001 - سوبر ماركت النور - فرشة كهربائية';
+    expect(e).toMatchObject({
+      entryDate: new Date('2026-12-07'),
+      description: text,
+      sourceType: 'MO',
+      sourceId: 'mo1',
+      sourceCode: 'MO-2026-000001',
+      branchId: 'maadi',
+      userId: 'u1',
+    });
+    expect(e.lines.map((l) => l.description)).toEqual([text, text]);
+  });
+
+  it('parts from two warehouses: ONE debit, one credit per warehouse', () => {
+    const movements = [
+      { warehouseId: 'w1', totalCost: D('-400') },
+      { warehouseId: 'w2', totalCost: D('-10.68') },
+      { warehouseId: 'w1', totalCost: D('-0.02') },
+    ];
+    expect(short(buildMaintenanceEntry(order({ movements })))).toEqual([
+      ['WARRANTY_EXPENSE', '410.70', null, null],
+      ['INVENTORY', null, '400.02', 'w1'],
+      ['INVENTORY', null, '10.68', 'w2'],
+    ]);
+  });
+
+  it('no parts (or parts of cost 0) -> no amount at all -> no entry', () => {
+    expect(hasAmounts(buildMaintenanceEntry(order({ movements: [] })))).toBe(
+      false,
+    );
+    const free = [{ warehouseId: 'w1', totalCost: D(0) }];
+    expect(hasAmounts(buildMaintenanceEntry(order({ movements: free })))).toBe(
+      false,
+    );
   });
 });

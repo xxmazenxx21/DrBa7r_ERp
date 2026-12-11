@@ -2279,6 +2279,295 @@ Authorization: Bearer {{w8token}}
 POST {{baseUrl}}/cash-transfers/{{w8ct2.response.body.$.data.id}}/post
 Authorization: Bearer {{w8token}}
 
+### W8-5 A new product فرشة كهربائية, 12 months of warranty -> 201, warrantyMonths 12, image null (@w8electric)
+# @name w8electric
+POST {{baseUrl}}/products
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{
+  "name": "فرشة كهربائية",
+  "categoryId": "{{w2category.response.body.$.data.id}}",
+  "primaryItemUnitId": "{{w2piece.response.body.$.data.id}}",
+  "itemType": "STOCK",
+  "retailPrice": 650,
+  "wholesalePrice": 650,
+  "bulkWholesalePrice": 650,
+  "warrantyMonths": 12
+}
+
+### W8-6 Its opening stock in Maadi: 5 at 400 -> 201; JE-2026-000032: 1104 Dr 2000 / 3102 Cr 2000 (the refusal on the damaged warehouse: after W8-16b)
+POST {{baseUrl}}/product-inventory/inventory/{{w2warehouse.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{ "productId": "{{w8electric.response.body.$.data.id}}", "quantity": 5, "costPrice": 400 }
+
+### W8-7a The sale: النور, credit, 2 x 650 + 14% -> 201, SI-2026-000006 DRAFT, 1300 / 182 / 1482 (@w8si6)
+# @name w8si6
+POST {{baseUrl}}/sales-invoices
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{
+  "invoiceDate": "2026-12-07",
+  "paymentType": "CREDIT",
+  "customerId": "{{w7customer.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "taxPercent": 14,
+  "lines": [
+    { "productId": "{{w8electric.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 2, "unitPrice": 650 }
+  ]
+}
+
+### W8-7b Post it -> 201; JE-2026-000033: 1103 Dr 1482, 4101 Cr 1300, 2102 Cr 182, 5101 Dr 800, 1104 Cr 800 (2282 each side); Maadi 3
+POST {{baseUrl}}/sales-invoices/{{w8si6.response.body.$.data.id}}/post
+Authorization: Bearer {{w8token}}
+
+### W8-8 An invoice of الشفاء instead of النور's -> 400 BAD_REQUEST, field salesInvoiceId
+POST {{baseUrl}}/maintenance-orders
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "customerId": "{{w7customer.response.body.$.data.id}}",
+  "productId": "{{w8electric.response.body.$.data.id}}",
+  "salesInvoiceId": "{{w3invoiceId}}",
+  "receivedDate": "2026-12-07",
+  "complaint": "مبتشحنش"
+}
+
+### W8-8 النور brings one back «مبتشحنش» -> 201, MO-2026-000001 RECEIVED, underWarranty true, warrantyUntil 2027-12-07 (@w8mo1)
+# @name w8mo1
+POST {{baseUrl}}/maintenance-orders
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "customerId": "{{w7customer.response.body.$.data.id}}",
+  "productId": "{{w8electric.response.body.$.data.id}}",
+  "salesInvoiceId": "{{w8si6.response.body.$.data.id}}",
+  "receivedDate": "2026-12-07",
+  "complaint": "مبتشحنش"
+}
+
+### W8-9 تحت الصيانة -> 201 IN_REPAIR
+POST {{baseUrl}}/maintenance-orders/{{w8mo1.response.body.$.data.id}}/status
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{ "status": "IN_REPAIR", "diagnosis": "البطارية بايظة" }
+
+### W8-9 Deliver now -> 409 INVALID_STATUS
+POST {{baseUrl}}/maintenance-orders/{{w8mo1.response.body.$.data.id}}/deliver
+Authorization: Bearer {{w8token}}
+
+### W8-10 The spare parts: a new electric brush from Maadi -> 200 (no stock moved yet)
+PUT {{baseUrl}}/maintenance-orders/{{w8mo1.response.body.$.data.id}}/parts
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{
+  "lines": [
+    { "productId": "{{w8electric.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 1, "warehouseId": "{{w2warehouse.response.body.$.data.id}}" }
+  ]
+}
+
+### W8-10 READY without a result -> 400 VALIDATION_FAILED, field result
+POST {{baseUrl}}/maintenance-orders/{{w8mo1.response.body.$.data.id}}/status
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{ "status": "READY" }
+
+### W8-10 READY, replaced (اتغيّر بجديد) -> 201 READY
+POST {{baseUrl}}/maintenance-orders/{{w8mo1.response.body.$.data.id}}/status
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{ "status": "READY", "result": "REPLACED" }
+
+### W8-11 Deliver -> 201 DELIVERED, deliveredDate 2026-12-07; JE-2026-000034: 5104 Dr 400 / 1104 Cr 400 (no customer on 5104); Maadi 2
+POST {{baseUrl}}/maintenance-orders/{{w8mo1.response.body.$.data.id}}/deliver
+Authorization: Bearer {{w8token}}
+
+### W8-12 The service أجرة صيانة, 150 -> 201 (@w8fee)
+# @name w8fee
+POST {{baseUrl}}/products
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{
+  "name": "أجرة صيانة",
+  "categoryId": "{{w2category.response.body.$.data.id}}",
+  "primaryItemUnitId": "{{w2piece.response.body.$.data.id}}",
+  "itemType": "SERVICE",
+  "retailPrice": 150,
+  "wholesalePrice": 150,
+  "bulkWholesalePrice": 150
+}
+
+### W8-13 الشفاء, without an invoice, «الزرار واقع» -> 201, MO-2026-000002, underWarranty false, warrantyUntil null (@w8mo2)
+# @name w8mo2
+POST {{baseUrl}}/maintenance-orders
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "customerId": "{{w3customer.response.body.$.data.id}}",
+  "productId": "{{w8electric.response.body.$.data.id}}",
+  "receivedDate": "2026-12-07",
+  "complaint": "الزرار واقع"
+}
+
+### W8-13 Its spare parts -> 400 BAD_REQUEST, field lines "Out of warranty: sell the parts on the charge invoice"
+PUT {{baseUrl}}/maintenance-orders/{{w8mo2.response.body.$.data.id}}/parts
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{
+  "lines": [
+    { "productId": "{{w8electric.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 1, "warehouseId": "{{w2warehouse.response.body.$.data.id}}" }
+  ]
+}
+
+### W8-14 The charge invoice: الشفاء, cash, أجرة صيانة 150 + 14% -> 201, SI-2026-000007 DRAFT, 171 (@w8si7)
+# @name w8si7
+POST {{baseUrl}}/sales-invoices
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{
+  "invoiceDate": "2026-12-07",
+  "paymentType": "CASH",
+  "customerId": "{{w3customer.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "taxPercent": 14,
+  "lines": [
+    { "productId": "{{w8fee.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 1, "unitPrice": 150 }
+  ]
+}
+
+### W8-14 Post it -> 201; JE-2026-000035: 1103 Dr 171, 4101 Cr 150, 2102 Cr 21, 1101 Dr 171, 1103 Cr 171 (no 5101: a service); cash 4742.56
+POST {{baseUrl}}/sales-invoices/{{w8si7.response.body.$.data.id}}/post
+Authorization: Bearer {{w8token}}
+
+### W8-15 Link it to the order -> 200, chargeInvoice SI-2026-000007
+PATCH {{baseUrl}}/maintenance-orders/{{w8mo2.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{ "chargeInvoiceId": "{{w8si7.response.body.$.data.id}}" }
+
+### W8-15 The same invoice on MO-2026-000001 -> 409 ALREADY_EXISTS, field chargeInvoiceId
+PATCH {{baseUrl}}/maintenance-orders/{{w8mo1.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{ "chargeInvoiceId": "{{w8si7.response.body.$.data.id}}" }
+
+### W8-15 تحت الصيانة -> 201 IN_REPAIR
+POST {{baseUrl}}/maintenance-orders/{{w8mo2.response.body.$.data.id}}/status
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{ "status": "IN_REPAIR" }
+
+### W8-15 جاهز، اتصلّح -> 201 READY
+POST {{baseUrl}}/maintenance-orders/{{w8mo2.response.body.$.data.id}}/status
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{ "status": "READY", "result": "REPAIRED" }
+
+### W8-15 Deliver -> 201 DELIVERED, journalEntryId null (no parts: no entry)
+POST {{baseUrl}}/maintenance-orders/{{w8mo2.response.body.$.data.id}}/deliver
+Authorization: Bearer {{w8token}}
+
+### W8-16a النور returns the second one DAMAGED -> 201, SR-2026-000002, in «تالف - فرع المعادي», made by itself (@w8sr2)
+# @name w8sr2
+POST {{baseUrl}}/sales-returns
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{
+  "returnDate": "2026-12-07",
+  "salesInvoiceId": "{{w8si6.response.body.$.data.id}}",
+  "condition": "DAMAGED",
+  "refundAmount": 0,
+  "lines": [
+    { "salesInvoiceLineId": "{{w8si6.response.body.$.data.lines[0].id}}", "quantity": 1 }
+  ]
+}
+
+### W8-16b Post it -> 201; JE-2026-000036: 4102 Dr 650, 2102 Dr 91, 1103 Cr 741, 1104 (damaged) Dr 400, 5101 Cr 400 (1141 each side)
+POST {{baseUrl}}/sales-returns/{{w8sr2.response.body.$.data.id}}/post
+Authorization: Bearer {{w8token}}
+
+### W8-6 (the negative part) The opening stock on «تالف - فرع المعادي» -> 400 BAD_REQUEST, field warehouseId
+POST {{baseUrl}}/product-inventory/inventory/{{w8sr2.response.body.$.data.warehouseId}}
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{ "productId": "{{w2brush.response.body.$.data.id}}", "quantity": 5, "costPrice": 400 }
+
+### W8-17 A sales invoice from the damaged warehouse -> 400 BAD_REQUEST, field warehouseId
+POST {{baseUrl}}/sales-invoices
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{
+  "invoiceDate": "2026-12-07",
+  "paymentType": "CASH",
+  "customerId": "{{w3customer.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w8sr2.response.body.$.data.warehouseId}}",
+  "lines": [
+    { "productId": "{{w8electric.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 1, "unitPrice": 650 }
+  ]
+}
+
+### W8-17 Scrap note: the damaged warehouse, 1 electric brush, عيب صناعة -> 201, SW-2026-000001 DRAFT (@w8sw1)
+# @name w8sw1
+POST {{baseUrl}}/scrap-notes
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{
+  "scrapDate": "2026-12-07",
+  "warehouseId": "{{w8sr2.response.body.$.data.warehouseId}}",
+  "lines": [
+    { "productId": "{{w8electric.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 1, "reason": "DEFECT" }
+  ]
+}
+
+### W8-17 Post it -> 201; JE-2026-000037: 5103 Dr 400 / 1104 Cr 400; the damaged warehouse 0
+POST {{baseUrl}}/scrap-notes/{{w8sw1.response.body.$.data.id}}/post
+Authorization: Bearer {{w8token}}
+
+### W8-18 Scrap note: Maadi, 2 فرشة, كسر -> 201, SW-2026-000002 DRAFT (@w8sw2)
+# @name w8sw2
+POST {{baseUrl}}/scrap-notes
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{
+  "scrapDate": "2026-12-07",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "lines": [
+    { "productId": "{{w2brush.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 2, "reason": "BROKEN" }
+  ]
+}
+
+### W8-18 Post it -> 201; JE-2026-000038: 5103 Dr 21.36 / 1104 Cr 21.36; Maadi brush 46; scrap 421.36, warranty 400.00, النور 1050.40, trial balance 19871.80
+POST {{baseUrl}}/scrap-notes/{{w8sw2.response.body.$.data.id}}/post
+Authorization: Bearer {{w8token}}
+
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after all the big tests; same data)
 ### =====================================================================

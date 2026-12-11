@@ -20,6 +20,7 @@ import {
   money,
 } from '../journal/balances';
 import { SystemAccount } from '../utils/accounting/system-accounts';
+import { OPEN_STATUSES } from '../maintenance-orders/maintenance-status';
 import { StatementQueryDto } from '../utils/dto/statement-query.dto';
 import { AuditService } from '../audit/audit.service';
 import { auditChanges } from '../audit/audit-changes';
@@ -252,6 +253,24 @@ export class CustomerService {
     if (vouchers > 0) {
       throw new BadRequestException(
         `Customer is used by ${vouchers} voucher(s) and cannot be deleted`,
+      );
+    }
+    // Week 8 Task 3: nor while a device of theirs is still with us.
+    const orders = await this.prisma.maintenanceOrder.count({
+      where: {
+        customerId: id,
+        deletedAt: null,
+        status: { in: OPEN_STATUSES },
+      },
+    });
+    if (orders > 0) {
+      throw new BadRequestException(
+        errorBody(
+          400,
+          `Customer is used by ${orders} open maintenance order(s) and cannot be deleted`,
+          ErrorCode.BAD_REQUEST,
+          'id',
+        ),
       );
     }
     // Week 4 Task 8: nor while it still owes us / we owe it (its opening

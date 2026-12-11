@@ -19,7 +19,7 @@ Last column = which DEFAULT role passes (a role edited later on the roles screen
 may differ): A = role-admin (مدير), C = role-accountant (محاسب),
 S = role-sales (بياع), K = role-storekeeper (أمين مخزن), V = role-viewer (عرض فقط).
 
-Endpoints: 230 (@Permissions 204, @PermissionsAny 8, @AnyUser 15, @Public 3)
+Endpoints: 239 (@Permissions 213, @PermissionsAny 8, @AnyUser 15, @Public 3)
 
 AppController   (src/app.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
@@ -376,3 +376,15 @@ ScrapNotesController   (src/scrap-notes/scrap-notes.controller.ts)
   DELETE  /scrap-notes/:id                             scrap-notes.create                                                         A . . K .
   POST    /scrap-notes/:id/post                        scrap-notes.post                                                           A C . . .
   POST    /scrap-notes/:id/cancel                      scrap-notes.cancel                                                         A C . . .
+
+MaintenanceOrdersController   (src/maintenance-orders/maintenance-orders.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /maintenance-orders                          maintenance.create                                                         A . S . .
+  GET     /maintenance-orders                          maintenance.view                                                           A C S K V
+  GET     /maintenance-orders/:id                      maintenance.view                                                           A C S K V
+  PATCH   /maintenance-orders/:id                      maintenance.create                                                         A . S . .
+  PUT     /maintenance-orders/:id/parts                maintenance.create                                                         A . S . .
+  POST    /maintenance-orders/:id/status               maintenance.create                                                         A . S . .
+  POST    /maintenance-orders/:id/deliver              maintenance.deliver                                                        A C S . .
+  POST    /maintenance-orders/:id/cancel               maintenance.cancel                                                         A C . . .
+  DELETE  /maintenance-orders/:id                      maintenance.create                                                         A . S . .

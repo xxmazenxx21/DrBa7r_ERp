@@ -120,7 +120,7 @@ It DROPS and re-creates the `_test` database every run; the clock is fixed at 20
 2. The money of CT, SW, MO goes only through `JournalService`, the stock only through `StockService`, both in the same tx.
 3. `damagedWarehouseId()` (`src/inventory/damaged-warehouse.ts`) is the only place that finds / makes the damaged warehouse; `assertNotDamaged()` (same file) is the ONE "not a damaged warehouse" guard (invoices, quotations, opening stock).
 4. The sales return's warehouse (SOUND = the invoice's, DAMAGED = the damaged one) decides everything (entry + cash box); how its entry is built doesn't change.
-5. The warranty is worked out by the server, never sent by the client (Task 3).
+5. The warranty is worked out by the server (`src/maintenance-orders/warranty.ts`), never sent by the client.
 6. Branch scope on CT, SW, MO and the reports.
 7. `npm run test:e2e` green after every task; the only old numbers that change: the counts (permissions 79 → 92, default chart 32 → 35).
 
@@ -146,7 +146,7 @@ It DROPS and re-creates the `_test` database every run; the clock is fixed at 20
 
 ## Modules (one line each; details: `doc/ARCHITECTURE.md` §3.5.N)
 
-Permission groups (`src/utils/permissions/permissions.ts`): البيانات الأساسية · المخزن · المشتريات · المبيعات · حركة المخزن · الحسابات · التقارير · الأسطول · الصيانة · الإدارة · خاصة (92 keys, 11 groups). Dropdown GETs (branch, inventory, categories, item-unit, currency, settings) are `@AnyUser()`. Who may call what: `doc/week5/permissions.txt` (230 endpoints).
+Permission groups (`src/utils/permissions/permissions.ts`): البيانات الأساسية · المخزن · المشتريات · المبيعات · حركة المخزن · الحسابات · التقارير · الأسطول · الصيانة · الإدارة · خاصة (92 keys, 11 groups). Dropdown GETs (branch, inventory, categories, item-unit, currency, settings) are `@AnyUser()`. Who may call what: `doc/week5/permissions.txt` (239 endpoints).
 
 | § | Module | Route prefix | Permissions (group) |
 |---|---|---|---|
@@ -188,6 +188,7 @@ Permission groups (`src/utils/permissions/permissions.ts`): البيانات ا�
 | 3.5.37 | `vehicle-days` | `/vehicle-days` | `vehicle-days.*` (الأسطول) |
 | 3.5.38 | `cash-transfers` | `/cash-transfers` | `cash-transfers.*` (الحسابات) |
 | 3.5.39 | `scrap-notes` | `/scrap-notes` | `scrap-notes.*` (المخزن) |
+| 3.5.40 | `maintenance-orders` | `/maintenance-orders` | `maintenance.*` (الصيانة) |
 
 Special keys (خاصة): `cost.view` (sees the cost keys), `branches.all` (no branch scope). The system administrator (`role-superadmin`, `isSuperAdmin`) passes everything.
 
@@ -208,7 +209,7 @@ Special keys (خاصة): `cost.view` (sees the cost keys), `branches.all` (no br
 - The task list is `doc/week8/Week_8_Tasks.pdf` (5 tasks: after-sales service). **ONE task per request**: read section 0, section 1 and that task only. If something is unclear or conflicts with the code, STOP and ask. Tasks 2 and 3 are the most dangerous (the owner reviews each before the next). **Week 6 Tasks 10 and 11 stay postponed: the owner decides when; don't touch the installer.**
 - The idea: nothing is a separate system. A damaged-goods warehouse = a normal `Inventory` (`isDamaged`), a bank = a cash account under acc-1102, an out-of-warranty repair = a normal sales invoice. New documents: CT (cash transfer), SW (scrap note), MO (maintenance order). The 18 decisions, the story and the accounts: `doc/week8/00-overview.txt`.
 - Tasks: 1 setup (the whole schema in ONE migration `week8_service`, 3 accounts, 13 permissions) + product image + `cash-transfers` (W8-0 … W8-4); 2 damaged goods: damaged warehouse, `SalesReturn.condition`, `scrap-notes` (no steps of its own); 3 `maintenance-orders` (W8-5 … W8-18); 4 scrap rate + maintenance reports (W8-19 … W8-23); 5 docs + `week8flow.txt` + the big test. Tasks 2 - 4 have NO migration. 28 new endpoints (213 → 241). Story end: بنك مصر 4,495.00 · cash 4,742.56 · النور 1,050.40 · scrap 421.36 · warranty 400.00 · trial balance 19,871.80.
-- **Done** (on `dev`): Task 1 (223 endpoints; e2e 180 + 1 skipped; after W8-4: JE-2026-000031, بنك مصر 4,495.00, cash 4,571.56, trial balance 16,309.80); Task 2 (230 endpoints; e2e unchanged). **Next: Task 3.** Log: `doc/PROJECT_HISTORY.md` "Week 8 progress".
+- **Done** (on `dev`): Task 1 (223 endpoints; e2e 180 + 1 skipped; after W8-4: JE-2026-000031, بنك مصر 4,495.00, cash 4,571.56, trial balance 16,309.80); Task 2 (230 endpoints; e2e unchanged); Task 3 (239 endpoints; e2e 197 + 1 skipped; after W8-18: JE-2026-000038, cash 4,742.56, النور 1,050.40, scrap 421.36, warranty 400.00, trial balance 19,871.80). Owner decision: NO customerId on the 5104 line of a MO entry (customerId stays on 1103 only). **Next: the owner's review, then Task 4.** Log: `doc/PROJECT_HISTORY.md` "Week 8 progress".
 - Accounts by id, never by code: acc-5103 الهالك والتالف (SCRAP_EXPENSE), acc-5104 مصروفات الضمان (WARRANTY_EXPENSE), acc-5207 مصروفات بنكية (BANK_CHARGES).
 
 ## Week 7 progress
@@ -220,7 +221,7 @@ Special keys (خاصة): `cost.view` (sees the cost keys), `branches.all` (no br
 - Tasks: 1 setup (ALL the week's schema in ONE migration `week7_fleet` + the 7 accounts + the 11 permissions) + `vehicles` (W7-0 … W7-4), 2 the new entry links (employeeId on 1107, vehicleId on expense lines, the van's custody as the cash box of its sales invoices / returns: `documentCashAccountId`) + `vehicle-expenses` (W7-5 … W7-9), 3 `vehicle-days` (W7-10 … W7-21), 4 fleet reports + the employee statement (W7-22 … W7-30), 5 docs + `week7flow.txt` + the whole big test. Tasks 2 - 4 have NO migration. 28 new endpoints (185 + 28 = 213). Story end: custody 0.00 · سعيد 0.00 · workshop 450.00 · النور 309.40 · الشفاء 559.52 · cash 9,071.56 · trial balance 16,309.80 = 16,309.80 · Maadi brush 48 · van cost 1,490.00 · 12.50 L/100 km.
 - **Small edits after the Week 7 frontend test** (custody of a day hides same-day cancelled pairs, `balance` on `GET /employees`, use the account ids): `doc/week7/SMALL_EDITS_AFTER_WEEK7.txt`.
 - **Done**: all 5 tasks, merged into `main`.
-- **How to run the e2e:** `docker compose up -d db`, `DATABASE_URL_TEST` in `.env` (see "Run"), `npm run test:e2e` → 180 steps green + 1 skipped since Week 8 Task 1 (169 at the end of Week 7; W6-20, the real backup: only with `E2E_BACKUP=1`). By hand: `requests.http`, "WEEK 2 - THE BIG TEST" … "WEEK 8 - THE BIG TEST" in order on an EMPTY database; the MORE EXAMPLES right after W7-30, without Week 8 (they undo themselves; their numbers are the ones after W7-30).
+- **How to run the e2e:** `docker compose up -d db`, `DATABASE_URL_TEST` in `.env` (see "Run"), `npm run test:e2e` → 197 steps green + 1 skipped since Week 8 Task 3 (169 at the end of Week 7; W6-20, the real backup: only with `E2E_BACKUP=1`). By hand: `requests.http`, "WEEK 2 - THE BIG TEST" … "WEEK 8 - THE BIG TEST" in order on an EMPTY database; the MORE EXAMPLES right after W7-30, without Week 8 (they undo themselves; their numbers are the ones after W7-30).
   - Task 1 setup + vehicles (migration `week7_fleet`: the whole schema of the week, the 7 accounts → 32 default accounts / 20 system keys, the 11 permissions → 79 in 10 groups, roles 77 / 48 / 11 / 12 / 8; module `vehicles` (9 endpoints, 194 in all); the old-module protections of the van's warehouse / custody / driver; e2e W7-0 … W7-4). Full log: `doc/PROJECT_HISTORY.md` "Week 7 progress".
   - Task 2 the journal's new links (employeeId on 1107, vehicleId on expense lines, `documentCashAccountId`), vouchers' party EMPLOYEE, `employeeBalance`, module `vehicle-expenses` (VX, 7 endpoints, 201 in all); e2e W7-5a … W7-9: custody 500.00, workshop 450.00, cash 8,150.88, trial balance 15,500.40, last entry JE-2026-000021.
   - Task 3 module `vehicle-days` (VD, 8 endpoints, 209 in all): open / summary / deliveries / close = the settlement entry (`buildVehicleDayEntry`) / cancel; `custodyBalance()` in `balances.ts`; e2e W7-10 … W7-21: JE-2026-000028 = 920.68, custody 0.00, سعيد 20.68 on 1107, cash 9,050.88, trial balance 16,309.80. No cost key in a day's summary, ever.

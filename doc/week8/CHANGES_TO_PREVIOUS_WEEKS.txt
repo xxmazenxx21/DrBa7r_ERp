@@ -22,7 +22,7 @@ One section per task. Each entry says:
 Every Week 8 task updates this file in the same commit. The files of Weeks 4 -
 7 stay as they are.
 
-Last update: Week 8 Task 2 (damaged goods + scrap notes).
+Last update: Week 8 Task 3 (maintenance orders).
 
 
 =====================================================================
@@ -243,5 +243,66 @@ Task 2 - damaged goods: damaged warehouse, return condition, scrap notes
     Week          : all
     Change        : the module scrap-notes (ARCHITECTURE 3.5.39), the damaged
                     warehouse, the SW entry, Task 2 done.
+    Why           : the project rules.
+    Frontend      : no.
+
+
+=====================================================================
+Task 3 - maintenance orders: warranty, parts, delivery
+=====================================================================
+(No old expected number changed: W2 ... W8-4 give the same results.)
+The task's table was corrected (no old rule changed): it put customerId on the
+5104 line of the delivery entry, but the Week 4 rule (customerId on 1103 only)
+stays exactly as it is, so the 5104 line has the branch only; assertLines is
+not touched.
+
+3.1 File / module : src/customer/customer.service.ts (remove)
+    Week          : Week 1 (+ Weeks 3, 4: its delete rules)
+    Change        : + one more rule: an open maintenance order (not DELIVERED,
+                    not CANCELLED) -> 400 BAD_REQUEST field id "Customer is used
+                    by N open maintenance order(s) and cannot be deleted". The
+                    old rules and messages are the same.
+    Why           : we still have a device of theirs.
+    Frontend      : see PART 0 entry 0.10.
+
+3.2 File / module : src/journal/journal.service.ts, journal-backfill.service.ts,
+                    src/accounts/account-reports.service.ts
+    Week          : Weeks 4, 7, 8
+    Change        : recordDocument / reverseDocument / buildDocumentEntry take
+                    'MO' (builder in src/journal/service-entries.ts); the cancel
+                    of a MO uses its MAINTENANCE_CANCEL movements; the backfill
+                    and DOCUMENTS_HAVE_ENTRIES read the orders that were
+                    delivered (one without parts has no entry on purpose).
+    Why           : the entry of a delivery under warranty.
+    Frontend      : sourceType MO: see PART 0 entry 0.11.
+
+3.3 File / module : src/app.module.ts, scripts/list-permissions.js,
+                    doc/week5/permissions.txt
+    Week          : Weeks 1, 5
+    Change        : + MaintenanceOrdersModule; the generated list: 230 -> 239
+                    endpoints (@Permissions 213).
+    Why           : the new endpoints.
+    Frontend      : no.
+
+3.4 File / module : test/e2e/context.ts, requests.http
+    Week          : Weeks 2, 6
+    Change        : ctx + w8electric ... w8sw2; requests.http + W8-5 ... W8-18
+                    (after W8-4b). No old step changed.
+    Why           : the story of Tasks 2 and 3.
+    Frontend      : no.
+
+3.5 File / module : doc/week1/customer.txt, doc/week2/stock.txt,
+                    doc/week4/statements.txt, doc/week5/audit.txt
+    Week          : Weeks 1, 2, 4, 5
+    Change        : the customer delete rule, the MAINTENANCE movements, MO in
+                    the integrity check, the audit's MaintenanceOrder.
+    Why           : the docs describe the real behavior.
+    Frontend      : see PART 0.
+
+3.6 File / module : README.md, CLAUDE.md, doc/ARCHITECTURE.md,
+                    doc/PROJECT_HISTORY.md
+    Week          : all
+    Change        : the module maintenance-orders (ARCHITECTURE 3.5.40), the MO
+                    entry, Task 3 done.
     Why           : the project rules.
     Frontend      : no.

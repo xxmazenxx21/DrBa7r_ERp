@@ -1,0 +1,293 @@
+MAINTENANCE ORDERS (أوامر الصيانة, MO) - Week 8 Task 3
+======================================================
+
+Access (Week 5 permissions, see doc/week5/permissions.txt):
+  GET /maintenance-orders, GET /:id                        : maintenance.view
+  POST /maintenance-orders, PATCH / DELETE /:id,
+  PUT /:id/parts, POST /:id/status                         : maintenance.create
+  POST /:id/deliver                                        : maintenance.deliver
+  POST /:id/cancel                                         : maintenance.cancel
+  - مدير all four; محاسب view + deliver + cancel; بياع view + create + deliver;
+    أمين مخزن and عرض فقط view.
+  - branch scope by the order's branchId: a user without branches.all sees only
+    his branch's orders; another branch's order -> 404 on every route; POST
+    with another branchId -> 403 FORBIDDEN field branchId "You can only work on
+    your own branch"; a sales invoice of another branch -> the same 403 on
+    salesInvoiceId / chargeInvoiceId.
+  - hidden cost: without cost.view the keys unitCost and totalCost of the parts
+    are absent.
+
+All answers are { message, data }; errors { statusCode, message, error, code, field }.
+Unknown body / query fields -> 400 "property X should not exist".
+
+What is it?
+-----------
+The after-sales service: a customer brings back something WE sold, we repair or
+replace it and give it back. Numbers MO-2026-000001 (by receivedDate's year).
+
+  the customer brings the device -> the server looks at the sales invoice:
+    |
+    |- IN warranty     the spare parts are on the order. The customer pays
+    |                  nothing; their cost goes to 5104 مصروفات الضمان.
+    |
+    '- OUT of warranty no parts on the order. The customer pays a NORMAL sales
+                       invoice (a service item «أجرة صيانة» + the parts), made
+                       on the sales invoice screen and linked to the order.
+
+The statuses (الحالة)
+---------------------
+  RECEIVED اتستلم --> IN_REPAIR تحت الصيانة <--> READY جاهز --> DELIVERED اتسلّم
+  and from any of the four --> CANCELLED ملغي
+
+  from             to          request            condition
+  RECEIVED         IN_REPAIR   POST /:id/status
+  IN_REPAIR        READY       POST /:id/status   a result, in the request or already on the order
+  READY            IN_REPAIR   POST /:id/status   (the customer complained again)
+  READY            DELIVERED   POST /:id/deliver  the stock and the entry, see "The money moment"
+  not CANCELLED    CANCELLED   POST /:id/cancel   after the delivery: everything comes back
+  Anything else -> 409 INVALID_STATUS field status, e.g.
+    "This maintenance order is IN_REPAIR: only a READY maintenance order can be delivered"
+
+  The result (النتيجة): REPAIRED اتصلّح · REPLACED اتغيّر بجديد · SCRAPPED هالك ·
+  RETURNED_TO_SUPPLIER رجع للمورد · NO_FAULT مفيهوش عطل
+
+The warranty (الضمان): the server works it out, never send it
+--------------------------------------------------------------
+  no salesInvoiceId                        -> underWarranty false, warrantyUntil null
+  the product has no warrantyMonths        -> underWarranty false, warrantyUntil null
+  else  warrantyUntil = the invoice's date + warrantyMonths (the LAST day;
+        2026-01-31 + 1 month = 2026-02-28)
+        underWarranty = receivedDate <= warrantyUntil
+  Example (W8-8): sold 2026-12-07, 12 months -> warrantyUntil 2027-12-07.
+  - worked out on create, and again when a PATCH changes salesInvoiceId /
+    productId / receivedDate. Changing the product's months later doesn't touch
+    the orders already there.
+  - salesInvoiceId (optional) must be, else 400 on that field:
+      an existing invoice          DOES_NOT_EXIST "salesInvoiceId does not exist"
+      POSTED                       BAD_REQUEST "salesInvoiceId must be a POSTED invoice (this one is DRAFT)"
+      of the order's customer      BAD_REQUEST "salesInvoiceId must be an invoice of the order's customer"
+      with this product on it      BAD_REQUEST "The invoice doesn't contain this product"
+                                   Arabic: الفاتورة دي مفيهاش الصنف ده
+
+The money moment (التسليم)
+--------------------------
+The delivery is the ONLY moment an order touches the stock and the accounts.
+Nothing is reserved before it. In one transaction:
+  1. READY -> DELIVERED, deliveredDate = the request's, or today
+  2. each part leaves its warehouse at the average cost; unitCost / totalCost
+     are saved on it
+  3. only when there are parts, the entry:
+       5104 مصروفات الضمان   debit   the cost of all the parts   (the order's branch)
+       1104 المخزون          credit  the cost of the parts of one warehouse
+                                     (that warehouse): one line per warehouse
+     entryDate = deliveredDate, sourceType MO, sourceCode = the order's code,
+     description "صيانة في الضمان MO-2026-000001 - سوبر ماركت النور - فرشة كهربائية".
+     The customer is NOT on the 5104 line (customerId is for 1103 only): he is
+     known from the order (the entry's sourceId) and from the description.
+  An order without parts: no entry, journalEntryId null.
+  Example (W8-11): a new electric brush at 400 -> 5104 debit 400, 1104 credit 400.
+  CANCEL after it: the parts come back at the SAME cost and the entry is
+  reversed. Cancel before it: only the status changes.
+
+Fields (Arabic label = what the screen shows)
+---------------------------------------------
+  id               string
+  code             string                      رقم الأمر (server)
+  status           see above                   الحالة (server)
+  branchId         string                      الفرع
+  customerId       string                      العميل
+  productId        string                      الجهاز / الصنف
+  serialNumber     string | null               الرقم التسلسلي (max 100, for information)
+  salesInvoiceId   string | null               فاتورة البيع (for the warranty)
+  underWarranty    true | false                في الضمان (server)
+  warrantyUntil    "2027-12-07T..." | null     الضمان لحد (server)
+  receivedDate     "2026-12-07T..."            تاريخ الاستلام (not in the future)
+  expectedDate     "2026-12-10T..." | null     ميعاد التسليم المتوقع
+  deliveredDate    "2026-12-07T..." | null     تاريخ التسليم (set on deliver)
+  complaint        string                      العطل: the customer's words (max 500)
+  diagnosis        string | null               تشخيص الفني (max 500)
+  result           see above | null            النتيجة
+  technicianId     string | null               الفني (an employee)
+  chargeInvoiceId  string | null               فاتورة الأجرة (out of warranty)
+  notes            string | null               ملاحظات (max 500)
+  journalEntryId   string | null               القيد (set on deliver when there are parts;
+                                               stays the original entry after a cancel)
+  deliveredBy, cancelledBy / cancelledDate, createdBy / createdDate, modifiedBy /
+  modifiedDate, deletedAt (null)
+  + objects: branch, customer, product { id, code, name }, technician { id,
+    code, fullName } | null, _count { parts }.
+  GET /:id and every write's answer also have:
+    daysOpen       number                      عدد الأيام عندنا: receivedDate -> the delivery (or the
+                                               cancel), or today while it is open
+    salesInvoice, chargeInvoice { id, code, invoiceDate, status, netTotal } | null
+    journalEntry { id, code } | null
+    parts [ ... ] (below), createdByUser / modifiedByUser / deliveredByUser /
+    cancelledByUser { id, username } | null
+
+  Part (قطعة غيار): productId (a STOCK product), itemUnitId, quantity (> 0),
+  warehouseId; server: id, baseQuantity, unitCost, totalCost (null before the
+  delivery); objects product, itemUnit { id, code, name }, warehouse { id, name }.
+
+---------------------------------------------------------
+MAINTENANCE ORDERS APIs
+---------------------------------------------------------
+
+1) POST /maintenance-orders                     -> 201 a RECEIVED order, the warranty worked out
+   Body: branchId*, customerId*, productId*, receivedDate*, complaint*,
+   serialNumber, salesInvoiceId, expectedDate, technicianId, notes.
+   Do NOT send code / status / underWarranty / warrantyUntil (400).
+   {
+     "branchId": "<فرع المعادي>", "customerId": "<النور>", "productId": "<فرشة كهربائية>",
+     "salesInvoiceId": "<SI-2026-000006>",
+     "receivedDate": "2026-12-07", "complaint": "مبتشحنش"
+   }
+   Response 201: { "message": "Maintenance order created successfully", "data": { ...the order,
+     "code": "MO-2026-000001", "status": "RECEIVED", "underWarranty": true,
+     "warrantyUntil": "2027-12-07T00:00:00.000Z", "daysOpen": 0, "parts": [] } }
+   Errors: the salesInvoiceId ones above, and
+   - 400 DOES_NOT_EXIST field branchId / customerId / productId / technicianId
+   - 400 BAD_REQUEST field receivedDate "receivedDate can't be in the future"
+     Arabic: تاريخ الاستلام مينفعش يكون في المستقبل
+   - 400 VALIDATION_FAILED on a body field (complaint empty ...)
+
+2) GET /maintenance-orders                      -> 200 paginated list
+   Query (all optional): page, pageSize (1-100, default 20), status, branchId,
+   customerId, productId, technicianId, underWarranty (true / false), dateFrom,
+   dateTo (receivedDate, inclusive), search (part of the code, the serial number
+   or the complaint, any case).
+   Order: receivedDate newest first, then created newest first.
+   data = { "items": [ <order, no parts> ], "meta": { page, pageSize, total, totalPages } }
+   message "Maintenance orders returned successfully".
+
+3) GET /maintenance-orders/:id                  -> 200 the order (all objects)
+   Example (MO-2026-000001 after W8-11):
+   {
+     "message": "Maintenance order returned successfully",
+     "data": {
+       "id": "cmxig3ogf00c8z5ij3c6c4e1i",
+       "code": "MO-2026-000001",
+       "status": "DELIVERED",
+       "result": "REPLACED",
+       "branchId": "cmxig3jar0003z5ijl0i8dhhs",
+       "customerId": "cmxig3n2w008kz5ijihuqa6zo",
+       "productId": "cmxig3oal00blz5ij71ma0lrz",
+       "serialNumber": null,
+       "salesInvoiceId": "cmxig3ocn00bvz5ij9nm2fmqp",
+       "underWarranty": true,
+       "warrantyUntil": "2027-12-07T00:00:00.000Z",
+       "receivedDate": "2026-12-07T00:00:00.000Z",
+       "expectedDate": null,
+       "deliveredDate": "2026-12-07T00:00:00.000Z",
+       "complaint": "مبتشحنش",
+       "diagnosis": "البطارية بايظة",
+       "technicianId": null,
+       "chargeInvoiceId": null,
+       "notes": null,
+       "journalEntryId": "cmxig3oly00cgz5ij71zyzshb",
+       "deliveredBy": "<user id>",
+       "cancelledDate": null, "cancelledBy": null,
+       "createdBy": "<user id>", "createdDate": "2026-12-07T08:00:43.887Z",
+       "modifiedBy": "<user id>", "modifiedDate": "2026-12-07T08:00:44.081Z",
+       "deletedAt": null,
+       "branch": { "id": "cmxig3jar0003z5ijl0i8dhhs", "code": "branch-666421", "name": "فرع المعادي" },
+       "customer": { "id": "cmxig3n2w008kz5ijihuqa6zo", "code": "CUS-989686", "name": "سوبر ماركت النور" },
+       "product": { "id": "cmxig3oal00blz5ij71ma0lrz", "code": "PRD-822860", "name": "فرشة كهربائية" },
+       "technician": null,
+       "_count": { "parts": 1 },
+       "salesInvoice": { "id": "cmxig3ocn00bvz5ij9nm2fmqp", "code": "SI-2026-000006",
+         "invoiceDate": "2026-12-07T00:00:00.000Z", "status": "POSTED", "netTotal": "1482" },
+       "chargeInvoice": null,
+       "journalEntry": { "id": "cmxig3oly00cgz5ij71zyzshb", "code": "JE-2026-000034" },
+       "parts": [ {
+         "id": "cmxig3ojm00cbz5ij5t7td0p9", "maintenanceOrderId": "cmxig3ogf00c8z5ij3c6c4e1i",
+         "productId": "cmxig3oal00blz5ij71ma0lrz", "itemUnitId": "cmxig3jc90009z5ijn9es4xtq",
+         "quantity": "1", "baseQuantity": "1", "warehouseId": "cmxig3jbb0005z5ijeph3spbj",
+         "unitCost": "400", "totalCost": "400",
+         "product": { "id": "cmxig3oal00blz5ij71ma0lrz", "code": "PRD-822860", "name": "فرشة كهربائية" },
+         "itemUnit": { "id": "cmxig3jc90009z5ijn9es4xtq", "code": "unit-826873", "name": "قطعة" },
+         "warehouse": { "id": "cmxig3jbb0005z5ijeph3spbj", "name": "مخزن المعادي" }
+       } ],
+       "createdByUser": { "id": "<user id>", "username": "admin" },
+       "modifiedByUser": { "id": "<user id>", "username": "admin" },
+       "deliveredByUser": { "id": "<user id>", "username": "admin" },
+       "cancelledByUser": null,
+       "daysOpen": 0
+     }
+   }
+   404 (missing, deleted, or of another branch):
+   { "statusCode": 404, "message": "Maintenance order with id <id> not found", "error": "Not Found", "code": "NOT_FOUND", "field": null }
+
+4) PATCH /maintenance-orders/:id                -> 200 (before DELIVERED / CANCELLED)
+   What you don't send stays.
+   - any open status: diagnosis, technicianId, expectedDate, serialNumber,
+     complaint, notes, result, chargeInvoiceId. null clears them (not complaint).
+   - in RECEIVED only: customerId, productId, salesInvoiceId (null = none),
+     receivedDate. The warranty is worked out again. Sending the SAME value
+     later is fine; a different one -> 409 INVALID_STATUS
+     "This maintenance order is IN_REPAIR: customerId can only be changed while it is RECEIVED"
+   - branchId never changes (400).
+   chargeInvoiceId (link the invoice made on the sales screen; null unlinks):
+   - 400 DOES_NOT_EXIST, or BAD_REQUEST "chargeInvoiceId must be a POSTED invoice (this one is DRAFT)"
+   - 409 ALREADY_EXISTS "This invoice is already linked to another maintenance order"
+     Arabic: الفاتورة دي مربوطة بأمر صيانة تاني
+   - 400 BAD_REQUEST "chargeInvoiceId must be an invoice of the order's customer"
+     Arabic: الفاتورة لازم تكون لنفس العميل
+   Other errors:
+   - 409 "This maintenance order is DELIVERED: only a RECEIVED, IN_REPAIR or READY maintenance order can be edited"
+   - 400 BAD_REQUEST field lines "Out of warranty: sell the parts on the charge invoice":
+     the change puts the order out of warranty while it has parts (clear them
+     first: PUT parts { "lines": [] })
+   - 400 VALIDATION_FAILED field result: result null on a READY order
+
+5) PUT /maintenance-orders/:id/parts            -> 200, REPLACES all the parts
+   { "lines": [ { "productId": "...", "itemUnitId": "...", "quantity": 1, "warehouseId": "..." } ] }
+   ([] = no parts). Before DELIVERED / CANCELLED (409). A replacement
+   (اتغيّر بجديد) = a part of the same product as the device; the broken one
+   doesn't enter the stock.
+   - 400 BAD_REQUEST field lines "Out of warranty: sell the parts on the charge invoice"
+     Arabic: الجهاز برا الضمان: القطع تتباع في فاتورة الأجرة
+   - 400 field lines.N.warehouseId: "warehouseId must belong to branchId" (a warehouse of
+     another branch), or the damaged-goods warehouse
+     "This is the damaged-goods warehouse: it can't be used here"
+   - 400 field lines.N.productId "Service items (SERVICE) have no stock"
+   - 400 field lines.N.itemUnitId "unit is not defined for this product"
+
+6) POST /maintenance-orders/:id/status          -> 201 the order in its new status
+   { "status": "IN_REPAIR", "diagnosis": "البطارية بايظة" }
+   { "status": "READY", "result": "REPLACED" }      result / diagnosis optional, saved with it
+   - 409 INVALID_STATUS (the table above)
+   - 400 VALIDATION_FAILED field result ["result is required for a READY maintenance order"]
+     Arabic: اختار النتيجة الأول
+
+7) POST /maintenance-orders/:id/deliver         -> 201 DELIVERED
+   Body (optional): { "deliveredDate": "2026-12-07" }, default today.
+   - 409 INVALID_STATUS "... only a READY maintenance order can be delivered" (also when pressed twice)
+   - 400 BAD_REQUEST field deliveredDate "deliveredDate must be on or after receivedDate"
+   - 400 INSUFFICIENT_STOCK field lines.N.quantity "Insufficient stock: available 0, requested 1":
+     the order stays READY
+     Arabic: القطعة مش موجودة في المخزن
+
+8) POST /maintenance-orders/:id/cancel          -> 201 CANCELLED
+   Body (optional): { "reason": "..." } (max 250; kept in the audit log).
+   - 409 INVALID_STATUS "This maintenance order is already CANCELLED"
+   A charge invoice stays linked (and posted): unlink it BEFORE the cancel to
+   use it on another order; cancel it on its own screen.
+
+9) DELETE /maintenance-orders/:id               -> 200 { data: null }, RECEIVED only
+   - 409 "This maintenance order is IN_REPAIR: only a RECEIVED maintenance order can be deleted"
+
+Where else it shows
+-------------------
+  - DELETE /customer/:id of a customer with an open order (not DELIVERED, not
+    CANCELLED) -> 400 BAD_REQUEST field id
+    "Customer is used by 1 open maintenance order(s) and cannot be deleted"
+  - the stock movements / the item card: types MAINTENANCE "صيانة" (-) and
+    MAINTENANCE_CANCEL "إلغاء صيانة" (+), sourceType MO.
+  - GET /journal-entries?sourceType=MO. The entry itself can't be cancelled
+    there: cancel the order.
+  - the income statement: 5104 is inside تكلفة المبيعات (costOfSales).
+  - the audit log: entityType MaintenanceOrder (أمر صيانة): CREATE, UPDATE (a PATCH,
+    the parts), STATUS (every change of status, the delivery included),
+    CANCEL (with the reason), DELETE.
+
+The big test: W8-5 ... W8-18 (requests.http "WEEK 8 - THE BIG TEST").

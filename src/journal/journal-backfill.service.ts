@@ -9,6 +9,7 @@ import {
 } from '../../generated/prisma/enums.js';
 import { cairoDate } from '../utils/document/document-lines';
 import {
+  deliveredDocStatus,
   EntryDocumentType,
   JournalService,
   sourceKeyOf,
@@ -45,7 +46,7 @@ interface Known {
 interface DocRow {
   id: string;
   code: string;
-  date: Date; // invoiceDate / returnDate / transferDate / countDate / voucherDate / expenseDate / dayDate / scrapDate (a cash transfer: transferDate)
+  date: Date; // invoiceDate / returnDate / transferDate / countDate / voucherDate / expenseDate / dayDate / scrapDate / deliveredDate (a cash transfer: transferDate)
   status: DocumentStatus;
   createdBy: string;
   createdDate: Date;
@@ -87,10 +88,11 @@ const cancelSelect = { cancelledBy: true, cancelledDate: true };
  *      movement's day in Cairo. old value = balanceAfter x avgCostAfter of the
  *      previous movement of the same product + warehouse (none -> 0), new
  *      value = the same for the movement itself
- *   3. every active POSTED / CANCELLED PI PR SI SR ST SC RV PV VX VD CT SW ->
+ *   3. every active POSTED / CANCELLED PI PR SI SR ST SC RV PV VX VD CT SW MO ->
  *      recordDocument (dated the document date; RV / PV = the vouchers of
  *      Task 7, VX / VD = the vehicle expenses / days of Week 7, CT = the cash
- *      transfers and SW = the scrap notes of Week 8, which always get
+ *      transfers, SW = the scrap notes and MO = the DELIVERED maintenance
+ *      orders of Week 8, which always get
  *      their entry at posting: the backfill only writes one if it went
  *      missing, and leaves the document's journalEntryId alone)
  *   4. every CANCELLED one of them -> reverseDocument, after the original
@@ -346,7 +348,7 @@ export class JournalBackfillService {
   /** Every active POSTED / CANCELLED document, + a reversal for CANCELLED ones. */
   private async documentSources(): Promise<Source[]> {
     const select = { ...docSelect, ...cancelSelect };
-    const [pi, pr, si, sr, st, sc, vouchers, vx, vd, ct, sw] =
+    const [pi, pr, si, sr, st, sc, vouchers, vx, vd, ct, sw, mo] =
       await Promise.all([
         this.prisma.purchaseInvoice.findMany({
           where: docWhere,
@@ -392,6 +394,20 @@ export class JournalBackfillService {
           where: docWhere,
           select: { ...select, scrapDate: true },
         }),
+        // MO: the ones that were delivered (no other one has an entry)
+        this.prisma.maintenanceOrder.findMany({
+          where: { deletedAt: null, deliveredBy: { not: null } },
+          select: {
+            id: true,
+            code: true,
+            status: true,
+            createdBy: true,
+            createdDate: true,
+            deliveredBy: true,
+            deliveredDate: true,
+            ...cancelSelect,
+          },
+        }),
       ]);
     const docs: TypedDoc[] = [
       ...pi.map((d): TypedDoc => ['PI', { ...d, date: d.invoiceDate }]),
@@ -408,6 +424,16 @@ export class JournalBackfillService {
       ...vd.map((d): TypedDoc => ['VD', { ...d, date: d.dayDate }]),
       ...ct.map((d): TypedDoc => ['CT', { ...d, date: d.transferDate }]),
       ...sw.map((d): TypedDoc => ['SW', { ...d, date: d.scrapDate }]),
+      ...mo.map((d): TypedDoc => [
+        'MO',
+        {
+          ...d,
+          status: deliveredDocStatus(d.status),
+          date: d.deliveredDate!, // set with deliveredBy
+          postedBy: d.deliveredBy,
+          postedDate: null, // only the day of the delivery is kept
+        },
+      ]),
     ];
     return docs.flatMap(([type, doc]) => this.docSources(type, doc));
   }

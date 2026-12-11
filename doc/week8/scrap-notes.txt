@@ -30,8 +30,8 @@ A) THE DAMAGED WAREHOUSE (مخزن التالف)
     /inventory body -> 400 VALIDATION_FAILED "property isDamaged should not exist".
     It can be renamed like any warehouse.
   - NOT allowed in it: sales invoices, sales quotations, purchase invoices,
-    purchase quotations (create, edit, and converting a quotation), and the
-    opening stock (POST /product-inventory/inventory/:id and the Excel import,
+    purchase quotations (create, edit, and converting a quotation), the spare
+    parts of a maintenance order, and the opening stock (POST /product-inventory/inventory/:id and the Excel import,
     dryRun included):
       { "statusCode": 400, "message": "This is the damaged-goods warehouse: it can't be used here",
         "error": "Bad Request", "code": "BAD_REQUEST", "field": "warehouseId" }
@@ -232,3 +232,5 @@ Where else it shows
     there: cancel the note.
   - the income statement: 5103 is inside تكلفة المبيعات (costOfSales).
   - the audit log: entityType ScrapNote (إذن هالك).
+
+The big test: W8-16 ... W8-18 (requests.http "WEEK 8 - THE BIG TEST").

@@ -16,7 +16,9 @@ import {
   expectError,
   expectStatus,
   id,
+  itemCard,
   Json,
+  lastMovement,
   list,
   text,
 } from '../app';
@@ -44,6 +46,43 @@ const balanceOf = async (accountId: string) => {
   expectStatus(res, 200);
   return res.body.data.balance;
 };
+
+/** POST as admin (w8token). */
+const post = (path: string, body?: object) =>
+  api().post(path, body, ctx.w8token);
+const get = async (path: string) => {
+  const res = await api().get(path, ctx.w8token);
+  expectStatus(res, 200);
+  return res.body.data;
+};
+
+/** [quantity, average cost] of a product in a warehouse (read-only). */
+const stockOf = async (productId: string, warehouseId: string) => {
+  const card = await itemCard(api(), productId, warehouseId, ctx.w8token);
+  return [card.quantity, card.avgCost];
+};
+
+/** The only entry of a document: its code and its lines (read-only). */
+const entryOf = async (sourceCode: string) => {
+  const entries = await entriesOf(api(), sourceCode, ctx.w8token);
+  expect(entries).toHaveLength(1);
+  return {
+    entry: entries[0],
+    code: entries[0].code,
+    lines: entryLines(entries[0]),
+  };
+};
+
+/** One line of a sales invoice / a part / a scrap note, in pieces. */
+const pieces = (productId: string, quantity: number, rest: object = {}) => ({
+  productId,
+  itemUnitId: ctx.w2piece,
+  quantity,
+  ...rest,
+});
+
+/** The message of the damaged-goods warehouse guard. */
+const DAMAGED = "This is the damaged-goods warehouse: it can't be used here";
 
 export function week8(): void {
   it('W8-0 Login as admin -> 201, data.access_token (@w8token), user.role.isSuperAdmin true, 92 permissions', async () => {
@@ -412,5 +451,579 @@ export function week8(): void {
     const books = await api().get('/accounts/integrity', ctx.w8token);
     expectStatus(books, 200);
     expect(books.body.data.ok).toBe(true);
+  });
+
+  it('W8-5 A new product فرشة كهربائية: piece, STOCK, retail 650, warrantyMonths 12 -> 201, warrantyMonths 12, image null (@w8electric); 121 months -> 400 field warrantyMonths', async () => {
+    const body = {
+      name: 'فرشة كهربائية',
+      categoryId: ctx.w2category,
+      primaryItemUnitId: ctx.w2piece,
+      itemType: 'STOCK',
+      retailPrice: 650,
+      wholesalePrice: 650,
+      bulkWholesalePrice: 650,
+      warrantyMonths: 12,
+    };
+    expectError(
+      await post('/products', { ...body, warrantyMonths: 121 }),
+      400,
+      'VALIDATION_FAILED',
+      'warrantyMonths',
+    );
+    const res = await post('/products', body);
+    expectStatus(res, 201);
+    expect([res.body.data.warrantyMonths, res.body.data.image]).toEqual([
+      12,
+      null,
+    ]);
+    ctx.w8electric = id(res.body.data.id);
+  });
+
+  it('W8-6 Its opening stock in Maadi: 5 at 400 -> 201; JE-2026-000032: 1104 Dr 2000 / 3102 Cr 2000', async () => {
+    const res = await post(`/product-inventory/inventory/${ctx.w2warehouse}`, {
+      productId: ctx.w8electric,
+      quantity: 5,
+      costPrice: 400,
+    });
+    expectStatus(res, 201);
+    expect(await stockOf(ctx.w8electric, ctx.w2warehouse)).toEqual([
+      '5',
+      '400',
+    ]);
+    // an OPENING_STOCK entry has no document code: the last entry
+    const all = await get('/journal-entries?sourceType=OPENING_STOCK');
+    const last = list(all.items).find((e) => text(e.code) === 'JE-2026-000032');
+    const entry = await get(`/journal-entries/${id(last!.id)}`);
+    expect(entryLines(entry)).toEqual(['1104 Dr 2000', '3102 Cr 2000']);
+  });
+
+  it('W8-7a The sale: النور, CREDIT, Maadi, 2 electric brushes x 650, tax 14% -> 201, SI-2026-000006 DRAFT, 1300 / 182 / 1482 (@w8si6)', async () => {
+    const res = await post('/sales-invoices', {
+      invoiceDate: '2026-12-07',
+      paymentType: 'CREDIT',
+      customerId: ctx.w7customer,
+      branchId: ctx.w2branch,
+      warehouseId: ctx.w2warehouse,
+      taxPercent: 14,
+      lines: [pieces(ctx.w8electric, 2, { unitPrice: 650 })],
+    });
+    expectStatus(res, 201);
+    const d = res.body.data;
+    expect([d.code, d.status, d.subTotal, d.taxValue, d.netTotal]).toEqual([
+      'SI-2026-000006',
+      'DRAFT',
+      '1300',
+      '182',
+      '1482',
+    ]);
+    ctx.w8si6 = id(d.id);
+    ctx.w8si6line = id(d.lines[0].id);
+
+    // not POSTED yet: no warranty from it
+    expectError(
+      await post('/maintenance-orders', {
+        branchId: ctx.w2branch,
+        customerId: ctx.w7customer,
+        productId: ctx.w8electric,
+        salesInvoiceId: ctx.w8si6,
+        receivedDate: '2026-12-07',
+        complaint: 'مبتشحنش',
+      }),
+      400,
+      'BAD_REQUEST',
+      'salesInvoiceId',
+      'salesInvoiceId must be a POSTED invoice (this one is DRAFT)',
+    );
+  });
+
+  it('W8-7b Post it -> POSTED; JE-2026-000033: 1103 Dr 1482, 4101 Cr 1300, 2102 Cr 182, 5101 Dr 800, 1104 Cr 800 (2282 each side); Maadi 3', async () => {
+    const res = await post(`/sales-invoices/${ctx.w8si6}/post`);
+    expectStatus(res, 201);
+    expect(res.body.data.status).toBe('POSTED');
+    const { entry, code, lines } = await entryOf('SI-2026-000006');
+    expect([code, entry.totalDebit, entry.totalCredit]).toEqual([
+      'JE-2026-000033',
+      '2282',
+      '2282',
+    ]);
+    expect(lines).toEqual([
+      '1103 Dr 1482',
+      '4101 Cr 1300',
+      '2102 Cr 182',
+      '5101 Dr 800',
+      '1104 Cr 800',
+    ]);
+    expect(await stockOf(ctx.w8electric, ctx.w2warehouse)).toEqual([
+      '3',
+      '400',
+    ]);
+  });
+
+  it('W8-8 النور brings one back: POST /maintenance-orders { Maadi, فرشة كهربائية, SI-2026-000006, 2026-12-07, "مبتشحنش" } -> 201, MO-2026-000001 RECEIVED, underWarranty true, warrantyUntil 2027-12-07 (@w8mo1). Before it, refused: an invoice of الشفاء, a product that is not on the invoice, tomorrow, the warranty sent by the client, sara in Maadi (403)', async () => {
+    const body = {
+      branchId: ctx.w2branch,
+      customerId: ctx.w7customer,
+      productId: ctx.w8electric,
+      salesInvoiceId: ctx.w8si6,
+      receivedDate: '2026-12-07',
+      complaint: 'مبتشحنش',
+    };
+    const send = (over: object, token = ctx.w8token) =>
+      api().post('/maintenance-orders', { ...body, ...over }, token);
+
+    expectError(
+      await send({ salesInvoiceId: ctx.w3invoiceId }),
+      400,
+      'BAD_REQUEST',
+      'salesInvoiceId',
+      "salesInvoiceId must be an invoice of the order's customer",
+    );
+    expectError(
+      await send({ productId: ctx.w2brush }),
+      400,
+      'BAD_REQUEST',
+      'salesInvoiceId',
+      "The invoice doesn't contain this product",
+    );
+    expectError(
+      await send({ receivedDate: '2026-12-08' }),
+      400,
+      'BAD_REQUEST',
+      'receivedDate',
+      "receivedDate can't be in the future",
+    );
+    expectError(
+      await send({ underWarranty: true }),
+      400,
+      'VALIDATION_FAILED',
+      'underWarranty',
+    );
+    expectError(await send({}, ctx.w6sara), 403, 'FORBIDDEN', 'branchId');
+
+    const res = await send({});
+    expectStatus(res, 201);
+    const d = res.body.data;
+    expect([
+      d.code, // the refused ones took no number
+      d.status,
+      d.underWarranty,
+      d.warrantyUntil,
+      d.salesInvoice.code,
+      d.daysOpen,
+    ]).toEqual([
+      'MO-2026-000001',
+      'RECEIVED',
+      true,
+      '2027-12-07T00:00:00.000Z',
+      'SI-2026-000006',
+      0,
+    ]);
+    ctx.w8mo1 = id(d.id);
+
+    // sara (بياع, Nasr City) doesn't see an order of Maadi
+    const sara = await api().get(
+      `/maintenance-orders/${ctx.w8mo1}`,
+      ctx.w6sara,
+    );
+    expectError(sara, 404, 'NOT_FOUND');
+  });
+
+  it('W8-9 POST :id/status { IN_REPAIR, diagnosis "البطارية بايظة" } -> IN_REPAIR; deliver now -> 409 INVALID_STATUS; delete -> 409; another customer now -> 409', async () => {
+    const path = `/maintenance-orders/${ctx.w8mo1}`;
+    const res = await post(`${path}/status`, {
+      status: 'IN_REPAIR',
+      diagnosis: 'البطارية بايظة',
+    });
+    expectStatus(res, 201);
+    expect([res.body.data.status, res.body.data.diagnosis]).toEqual([
+      'IN_REPAIR',
+      'البطارية بايظة',
+    ]);
+    expectError(
+      await post(`${path}/deliver`),
+      409,
+      'INVALID_STATUS',
+      'status',
+      'This maintenance order is IN_REPAIR: only a READY maintenance order can be delivered',
+    );
+    const del = await api().delete(path, ctx.w8token);
+    expectError(del, 409, 'INVALID_STATUS', 'status');
+    const patch = await api().patch(
+      path,
+      { customerId: ctx.w3customer },
+      ctx.w8token,
+    );
+    expectError(patch, 409, 'INVALID_STATUS', 'status');
+  });
+
+  it("W8-10 PUT :id/parts (1 electric brush from Maadi); status READY without a result -> 400 field result; { READY, REPLACED } -> READY; no stock moved yet (Maadi 3). Refused parts: from Nasr City, a unit the product doesn't have, quantity 0", async () => {
+    const path = `/maintenance-orders/${ctx.w8mo1}`;
+    const put = (line: object) =>
+      api().put(`${path}/parts`, { lines: [line] }, ctx.w8token);
+    const part = pieces(ctx.w8electric, 1, { warehouseId: ctx.w2warehouse });
+
+    expectError(
+      await put({ ...part, warehouseId: ctx.w3nasr }),
+      400,
+      'BAD_REQUEST',
+      'lines.0.warehouseId',
+    );
+    expectError(
+      await put({ ...part, itemUnitId: ctx.w2carton }),
+      400,
+      'BAD_REQUEST',
+      'lines.0.itemUnitId',
+    );
+    expectError(
+      await put({ ...part, quantity: 0 }),
+      400,
+      'VALIDATION_FAILED',
+      'lines.0.quantity',
+    );
+    const res = await put(part);
+    expectStatus(res, 200);
+    const parts = list(res.body.data.parts);
+    expect(
+      parts.map((p) => [p.product.name, p.baseQuantity, p.unitCost]),
+    ).toEqual([['فرشة كهربائية', '1', null]]);
+
+    expectError(
+      await post(`${path}/status`, { status: 'READY' }),
+      400,
+      'VALIDATION_FAILED',
+      'result',
+    );
+    const ready = await post(`${path}/status`, {
+      status: 'READY',
+      result: 'REPLACED',
+    });
+    expectStatus(ready, 201);
+    expect([ready.body.data.status, ready.body.data.result]).toEqual([
+      'READY',
+      'REPLACED',
+    ]);
+    expect((await stockOf(ctx.w8electric, ctx.w2warehouse))[0]).toBe('3');
+  });
+
+  it('W8-11 Deliver (two calls at once -> one 201, one 409) -> DELIVERED, deliveredDate 2026-12-07; ONE entry JE-2026-000034: 5104 Dr 400 / 1104 Cr 400, no customer on 5104; Maadi 2; then PUT parts -> 409', async () => {
+    const path = `/maintenance-orders/${ctx.w8mo1}`;
+    expectError(
+      await post(`${path}/deliver`, { deliveredDate: '2026-12-06' }),
+      400,
+      'BAD_REQUEST',
+      'deliveredDate',
+      'deliveredDate must be on or after receivedDate',
+    );
+    const both = await Promise.all([
+      post(`${path}/deliver`),
+      post(`${path}/deliver`),
+    ]);
+    expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+    const lost = both.find((r) => r.status === 409)!;
+    expectError(lost, 409, 'INVALID_STATUS', 'status');
+
+    const d = both.find((r) => r.status === 201)!.body.data;
+    expect([d.status, d.deliveredDate, d.journalEntry.code]).toEqual([
+      'DELIVERED',
+      '2026-12-07T00:00:00.000Z',
+      'JE-2026-000034',
+    ]);
+    expect([d.parts[0].unitCost, d.parts[0].totalCost]).toEqual(['400', '400']);
+
+    const { entry, code, lines } = await entryOf('MO-2026-000001');
+    expect([code, entry.sourceType, entry.description]).toEqual([
+      'JE-2026-000034',
+      'MO',
+      'صيانة في الضمان MO-2026-000001 - سوبر ماركت النور - فرشة كهربائية',
+    ]);
+    expect(lines).toEqual(['5104 Dr 400', '1104 Cr 400']);
+    expect(
+      list(entry.lines).map((l) => [l.customerId, l.warehouseId, l.branchId]),
+    ).toEqual([
+      [null, null, ctx.w2branch],
+      [null, ctx.w2warehouse, ctx.w2branch],
+    ]);
+    expect((await stockOf(ctx.w8electric, ctx.w2warehouse))[0]).toBe('2');
+    const move = lastMovement(
+      await itemCard(api(), ctx.w8electric, ctx.w2warehouse, ctx.w8token),
+    );
+    expect([move.type, move.quantity, move.sourceCode]).toEqual([
+      'MAINTENANCE',
+      '-1',
+      'MO-2026-000001',
+    ]);
+    // delivered: nothing changes any more
+    const again = await api().put(`${path}/parts`, { lines: [] }, ctx.w8token);
+    expectError(again, 409, 'INVALID_STATUS', 'status');
+  });
+
+  it('W8-12 A service: POST /products أجرة صيانة, SERVICE, 150 -> 201 (@w8fee)', async () => {
+    const res = await post('/products', {
+      name: 'أجرة صيانة',
+      categoryId: ctx.w2category,
+      primaryItemUnitId: ctx.w2piece,
+      itemType: 'SERVICE',
+      retailPrice: 150,
+      wholesalePrice: 150,
+      bulkWholesalePrice: 150,
+    });
+    expectStatus(res, 201);
+    ctx.w8fee = id(res.body.data.id);
+  });
+
+  it('W8-13 الشفاء, an electric brush without an invoice, "الزرار واقع" -> 201, MO-2026-000002, underWarranty false, warrantyUntil null (@w8mo2); PUT parts -> 400 field lines', async () => {
+    const res = await post('/maintenance-orders', {
+      branchId: ctx.w2branch,
+      customerId: ctx.w3customer,
+      productId: ctx.w8electric,
+      receivedDate: '2026-12-07',
+      complaint: 'الزرار واقع',
+    });
+    expectStatus(res, 201);
+    const d = res.body.data;
+    expect([d.code, d.underWarranty, d.warrantyUntil]).toEqual([
+      'MO-2026-000002',
+      false,
+      null,
+    ]);
+    ctx.w8mo2 = id(d.id);
+    const parts = await api().put(
+      `/maintenance-orders/${ctx.w8mo2}/parts`,
+      { lines: [pieces(ctx.w8electric, 1, { warehouseId: ctx.w2warehouse })] },
+      ctx.w8token,
+    );
+    expectError(
+      parts,
+      400,
+      'BAD_REQUEST',
+      'lines',
+      'Out of warranty: sell the parts on the charge invoice',
+    );
+  });
+
+  it('W8-14 The charge invoice: الشفاء, CASH, Maadi, أجرة صيانة 1 x 150, tax 14%, posted -> SI-2026-000007, 171 (@w8si7); JE-2026-000035: 1101 Dr 171, 4101 Cr 150, 2102 Cr 21, no 5101 (+ 1103 Dr 171 / Cr 171, like every cash invoice); cash 4742.56', async () => {
+    const res = await post('/sales-invoices', {
+      invoiceDate: '2026-12-07',
+      paymentType: 'CASH',
+      customerId: ctx.w3customer,
+      branchId: ctx.w2branch,
+      warehouseId: ctx.w2warehouse,
+      taxPercent: 14,
+      lines: [pieces(ctx.w8fee, 1, { unitPrice: 150 })],
+    });
+    expectStatus(res, 201);
+    expect([res.body.data.code, res.body.data.netTotal]).toEqual([
+      'SI-2026-000007',
+      '171',
+    ]);
+    ctx.w8si7 = id(res.body.data.id);
+    expectStatus(await post(`/sales-invoices/${ctx.w8si7}/post`), 201);
+    const { entry, code, lines } = await entryOf('SI-2026-000007');
+    expect([code, entry.totalDebit, entry.totalCredit]).toEqual([
+      'JE-2026-000035',
+      '342',
+      '342',
+    ]);
+    expect(lines).toEqual([
+      '1103 Dr 171',
+      '4101 Cr 150',
+      '2102 Cr 21',
+      '1101 Dr 171',
+      '1103 Cr 171',
+    ]);
+    expect(await balanceOf('acc-1101')).toBe('4742.56');
+  });
+
+  it('W8-15 PATCH MO-2 { chargeInvoiceId: SI-7 }, IN_REPAIR, { READY, REPAIRED }, deliver -> DELIVERED, journalEntryId null, no entry; SI-7 on MO-1 -> 409 ALREADY_EXISTS field chargeInvoiceId; an invoice of النور on MO-2 -> 400', async () => {
+    const path = `/maintenance-orders/${ctx.w8mo2}`;
+    const link = (order: string, chargeInvoiceId: string) =>
+      api().patch(
+        `/maintenance-orders/${order}`,
+        { chargeInvoiceId },
+        ctx.w8token,
+      );
+    expectError(
+      await link(ctx.w8mo2, ctx.w8si6),
+      400,
+      'BAD_REQUEST',
+      'chargeInvoiceId',
+      "chargeInvoiceId must be an invoice of the order's customer",
+    );
+    const res = await link(ctx.w8mo2, ctx.w8si7);
+    expectStatus(res, 200);
+    expect(res.body.data.chargeInvoice.code).toBe('SI-2026-000007');
+    expectError(
+      await link(ctx.w8mo1, ctx.w8si7),
+      409,
+      'ALREADY_EXISTS',
+      'chargeInvoiceId',
+      'This invoice is already linked to another maintenance order',
+    );
+
+    for (const body of [
+      { status: 'IN_REPAIR' },
+      { status: 'READY', result: 'REPAIRED' },
+    ]) {
+      expectStatus(await post(`${path}/status`, body), 201);
+    }
+    const done = await post(`${path}/deliver`);
+    expectStatus(done, 201);
+    expect([done.body.data.status, done.body.data.journalEntryId]).toEqual([
+      'DELIVERED',
+      null,
+    ]);
+    expect(await entriesOf(api(), 'MO-2026-000002', ctx.w8token)).toEqual([]);
+
+    const all = await get('/maintenance-orders?underWarranty=true');
+    expect(list(all.items).map((o) => o.code)).toEqual(['MO-2026-000001']);
+    const found = await get(
+      `/maintenance-orders?status=DELIVERED&search=${encodeURIComponent('الزرار')}`,
+    );
+    expect(list(found.items).map((o) => o.code)).toEqual(['MO-2026-000002']);
+  });
+
+  it("W8-16a النور returns the second one DAMAGED: POST /sales-returns 1 of SI-2026-000006, condition DAMAGED, refund 0 -> 201, SR-2026-000002 (@w8sr2), in «تالف - فرع المعادي», made by itself (isDamaged true); the invoice's warehouse sent with DAMAGED -> 400 field warehouseId", async () => {
+    const body = {
+      returnDate: '2026-12-07',
+      salesInvoiceId: ctx.w8si6,
+      condition: 'DAMAGED',
+      refundAmount: 0,
+      lines: [{ salesInvoiceLineId: ctx.w8si6line, quantity: 1 }],
+    };
+    const damaged = async () =>
+      list(await get('/inventory')).filter((w) => text(w.isDamaged) === 'true');
+    expect(await damaged()).toEqual([]);
+    expectError(
+      await post('/sales-returns', { ...body, warehouseId: ctx.w2warehouse }),
+      400,
+      'BAD_REQUEST',
+      'warehouseId',
+    );
+    expect(await damaged()).toEqual([]); // rolled back
+
+    const res = await post('/sales-returns', body);
+    expectStatus(res, 201);
+    const d = res.body.data;
+    expect([d.code, d.condition, d.warehouse.name]).toEqual([
+      'SR-2026-000002',
+      'DAMAGED',
+      'تالف - فرع المعادي',
+    ]);
+    ctx.w8sr2 = id(d.id);
+    ctx.w8damaged = id(d.warehouseId);
+    expect(
+      (await damaged()).map((w) => [w.id, w.name, w.address, w.branchId]),
+    ).toEqual([
+      [ctx.w8damaged, 'تالف - فرع المعادي', 'مخزن التالف', ctx.w2branch],
+    ]);
+  });
+
+  it('W8-16b Post it -> POSTED; JE-2026-000036: 4102 Dr 650, 2102 Dr 91, 1103 Cr 741, 1104 (damaged) Dr 400, 5101 Cr 400 (1141 each side); the damaged warehouse has 1 at 400', async () => {
+    const res = await post(`/sales-returns/${ctx.w8sr2}/post`);
+    expectStatus(res, 201);
+    const { entry, code, lines } = await entryOf('SR-2026-000002');
+    expect([code, entry.totalDebit, entry.totalCredit]).toEqual([
+      'JE-2026-000036',
+      '1141',
+      '1141',
+    ]);
+    expect(lines).toEqual([
+      '4102 Dr 650',
+      '2102 Dr 91',
+      '1103 Cr 741',
+      '1104 Dr 400',
+      '5101 Cr 400',
+    ]);
+    expect(list(entry.lines)[3].warehouseId).toBe(ctx.w8damaged);
+    expect(await stockOf(ctx.w8electric, ctx.w8damaged)).toEqual(['1', '400']);
+    expect((await stockOf(ctx.w8electric, ctx.w2warehouse))[0]).toBe('2');
+  });
+
+  it('W8-6 (the negative part, possible only now) The opening stock on «تالف - فرع المعادي» -> 400 field warehouseId', async () => {
+    const res = await post(`/product-inventory/inventory/${ctx.w8damaged}`, {
+      productId: ctx.w2brush,
+      quantity: 5,
+      costPrice: 400,
+    });
+    expectError(res, 400, 'BAD_REQUEST', 'warehouseId', DAMAGED);
+  });
+
+  it('W8-17 Scrap note: «تالف - فرع المعادي», 1 electric brush, DEFECT, posted -> SW-2026-000001 (@w8sw1), JE-2026-000037: 5103 Dr 400 / 1104 Cr 400; the damaged warehouse 0; a sales invoice from it -> 400 field warehouseId', async () => {
+    const sale = await post('/sales-invoices', {
+      invoiceDate: '2026-12-07',
+      paymentType: 'CASH',
+      customerId: ctx.w3customer,
+      branchId: ctx.w2branch,
+      warehouseId: ctx.w8damaged,
+      lines: [pieces(ctx.w8electric, 1, { unitPrice: 650 })],
+    });
+    expectError(sale, 400, 'BAD_REQUEST', 'warehouseId', DAMAGED);
+
+    const line = pieces(ctx.w8electric, 1, { reason: 'DEFECT' });
+    const body = { scrapDate: '2026-12-07', warehouseId: ctx.w8damaged };
+    expectError(
+      await post('/scrap-notes', { ...body, lines: [line, line] }),
+      400,
+      'BAD_REQUEST',
+      'lines.1.productId',
+    );
+    expectError(
+      await post('/scrap-notes', {
+        ...body,
+        lines: [{ ...line, productId: ctx.w8fee }],
+      }),
+      400,
+      'BAD_REQUEST',
+      'lines.0.productId',
+    );
+    const res = await post('/scrap-notes', { ...body, lines: [line] });
+    expectStatus(res, 201);
+    ctx.w8sw1 = id(res.body.data.id);
+    const done = await post(`/scrap-notes/${ctx.w8sw1}/post`);
+    expectStatus(done, 201);
+    const d = done.body.data;
+    expect([d.code, d.status, d.lines[0].totalCost]).toEqual([
+      'SW-2026-000001',
+      'POSTED',
+      '400',
+    ]);
+    const { entry, code, lines } = await entryOf('SW-2026-000001');
+    expect(code).toBe('JE-2026-000037');
+    expect(lines).toEqual(['5103 Dr 400', '1104 Cr 400']);
+    expect(list(entry.lines)[1].warehouseId).toBe(ctx.w8damaged);
+    expect((await stockOf(ctx.w8electric, ctx.w8damaged))[0]).toBe('0');
+  });
+
+  it('W8-18 Scrap note: Maadi, 2 فرشة, BROKEN, posted -> SW-2026-000002 (@w8sw2), JE-2026-000038: 5103 Dr 21.36 / 1104 Cr 21.36; Maadi brush 46; the end of the story: scrap 421.36, warranty 400.00, النور 1050.40, trial balance 19871.80, the books ok', async () => {
+    const res = await post('/scrap-notes', {
+      scrapDate: '2026-12-07',
+      warehouseId: ctx.w2warehouse,
+      lines: [pieces(ctx.w2brush, 2, { reason: 'BROKEN' })],
+    });
+    expectStatus(res, 201);
+    ctx.w8sw2 = id(res.body.data.id);
+    const done = await post(`/scrap-notes/${ctx.w8sw2}/post`);
+    expectStatus(done, 201);
+    expect(done.body.data.code).toBe('SW-2026-000002');
+    const { code, lines } = await entryOf('SW-2026-000002');
+    expect(code).toBe('JE-2026-000038');
+    expect(lines).toEqual(['5103 Dr 21.36', '1104 Cr 21.36']);
+    expect((await stockOf(ctx.w2brush, ctx.w2warehouse))[0]).toBe('46');
+
+    expect(await balanceOf('acc-5103')).toBe('421.36');
+    expect(await balanceOf('acc-5104')).toBe('400.00');
+    const customer = await get(`/customer/${ctx.w7customer}`);
+    expect(customer.balance).toBe('1050.40');
+    const { balanceDebit, balanceCredit } = (
+      await get('/accounts/trial-balance')
+    ).totals;
+    expect([balanceDebit, balanceCredit]).toEqual(['19871.80', '19871.80']);
+    const books = await get('/accounts/integrity');
+    expect(books.ok).toBe(true);
+    // MO-2026-000002 was delivered without parts: no entry, on purpose
+    const check = list(books.checks).find(
+      (c) => text(c.name) === 'DOCUMENTS_HAVE_ENTRIES',
+    )!;
+    expect([check.ok, check.details.problemCount]).toEqual([true, 0]);
   });
 }

@@ -9,6 +9,7 @@ import {
 import { ok } from '../utils/response/response';
 import { SystemAccount } from '../utils/accounting/system-accounts';
 import {
+  deliveredDocStatus,
   EntryDocumentType,
   hasAmounts,
   JournalService,
@@ -248,7 +249,7 @@ export class AccountReportsService {
 
   /**
    * 3 DOCUMENTS_HAVE_ENTRIES: every active PI / PR / SI / SR / ST / SC / RV
-   * / PV / VX / VD / CT / SW that is POSTED has its original entry (POSTED), every CANCELLED
+   * / PV / VX / VD / CT / SW (/ MO DELIVERED) that is POSTED has its original entry (POSTED), every CANCELLED
    * one its original (CANCELLED) + the reversal. A document with no entry is
    * fine when the entry it would get has no amount at all (every amount 0,
    * a count with no difference, a transfer of 0 value): recordDocument()
@@ -262,7 +263,7 @@ export class AccountReportsService {
       status: { in: [DocumentStatus.POSTED, DocumentStatus.CANCELLED] },
     };
     const select = { id: true, code: true, status: true };
-    const [pi, pr, si, sr, st, sc, vouchers, vx, vd, ct, sw] =
+    const [pi, pr, si, sr, st, sc, vouchers, vx, vd, ct, sw, mo] =
       await Promise.all([
         this.prisma.purchaseInvoice.findMany({ where, select }),
         this.prisma.purchaseReturn.findMany({ where, select }),
@@ -278,6 +279,11 @@ export class AccountReportsService {
         this.prisma.vehicleDay.findMany({ where, select }),
         this.prisma.cashTransfer.findMany({ where, select }),
         this.prisma.scrapNote.findMany({ where, select }),
+        // the maintenance orders that were delivered (no other one has an entry)
+        this.prisma.maintenanceOrder.findMany({
+          where: { deletedAt: null, deliveredBy: { not: null } },
+          select: { id: true, code: true, status: true },
+        }),
       ]);
     type Doc = { id: string; code: string; status: DocumentStatus };
     const docs: [EntryDocumentType, Doc][] = [
@@ -295,6 +301,10 @@ export class AccountReportsService {
       ...vd.map((d): [EntryDocumentType, Doc] => ['VD', d]),
       ...ct.map((d): [EntryDocumentType, Doc] => ['CT', d]),
       ...sw.map((d): [EntryDocumentType, Doc] => ['SW', d]),
+      ...mo.map((d): [EntryDocumentType, Doc] => [
+        'MO',
+        { ...d, status: deliveredDocStatus(d.status) },
+      ]),
     ];
     const entries = await this.prisma.journalEntry.findMany({
       where: {
@@ -313,6 +323,7 @@ export class AccountReportsService {
             'VD',
             'CT',
             'SW',
+            'MO',
           ],
         },
       },

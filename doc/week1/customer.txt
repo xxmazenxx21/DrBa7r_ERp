@@ -250,6 +250,18 @@ CUSTOMER APIs
    }
    Arabic: لا يمكن حذف العميل: عليه سندات قبض / صرف
 
+   Error Response (400 - a device of the customer is still with us, Week 8 Task 3):
+   A customer with an open maintenance order (not DELIVERED, not CANCELLED)
+   can't be deleted:
+   {
+     "statusCode": 400,
+     "message": "Customer is used by 2 open maintenance order(s) and cannot be deleted",
+     "error": "Bad Request",
+     "code": "BAD_REQUEST",
+     "field": "id"
+   }
+   Arabic: لا يمكن حذف العميل: عليه أوامر صيانة مفتوحة
+
    Error Response (400 - the balance is not 0, Week 4 Task 8):
    {
      "statusCode": 400,
