@@ -132,6 +132,23 @@ export class InventoryService {
           ),
         );
       }
+      // Week 8 fix (owner decision): a warehouse with stock can't go; the
+      // damaged-goods warehouse too. Move the goods out first (a transfer,
+      // a scrap note) or count them to 0.
+      const stocked = await tx.productInventory.findFirst({
+        where: { inventoryId: id, deletedAt: null, quantity: { not: 0 } },
+        select: { id: true },
+      });
+      if (stocked) {
+        throw new BadRequestException(
+          errorBody(
+            400,
+            'The warehouse still has stock: transfer it or count it to 0 first',
+            ErrorCode.BAD_REQUEST,
+            'id',
+          ),
+        );
+      }
       await tx.inventory.update({
         where: { id },
         data: { deletedAt: new Date() },

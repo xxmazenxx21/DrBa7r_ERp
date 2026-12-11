@@ -91,8 +91,17 @@ function setup(data: Data = {}) {
     employee: found,
     product: {
       ...found,
-      findMany: ({ where }: { where: { id: { in: string[] } } }) =>
-        Promise.resolve(where.id.in.map(product)),
+      // 'svc' is a SERVICE product (أجرة صيانة): only STOCK ones match
+      findMany: ({
+        where,
+      }: {
+        where: { id: { in: string[] }; itemType?: string };
+      }) =>
+        Promise.resolve(
+          where.id.in
+            .filter((id) => where.itemType !== 'STOCK' || id !== 'svc')
+            .map(product),
+        ),
     },
     supplier: {
       ...found,
@@ -206,6 +215,23 @@ describe('GET /reports/scrap-rate', () => {
       maintenanceCount: 3,
       warrantyCount: 1,
       totalCost: '450.00',
+    });
+  });
+
+  it('a SERVICE product (أجرة صيانة) never gets a row and its sold quantity is not in the totals', async () => {
+    const { service } = setup({
+      sold: [
+        ['p1', 2],
+        ['svc', 1], // the charge invoice's «أجرة صيانة» line
+      ],
+      scrapped: [scrap('p1', 'DEFECT', 1, '400')],
+    });
+    const { data } = await service.scrapRate(PERIOD, admin);
+    expect(data.rows.map((r) => r.productId)).toEqual(['p1']);
+    expect(data.totals).toMatchObject({
+      soldQty: '2',
+      scrapQty: '1',
+      scrapRate: '50.00',
     });
   });
 

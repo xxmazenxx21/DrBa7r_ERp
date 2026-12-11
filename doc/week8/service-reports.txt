@@ -44,9 +44,11 @@ Which product breaks the most, and whose goods they were.
                      no supplier, so they stay the product's whole numbers (and
                      scrapRate = his scrap / everything sold of the product).
 
-One row per product with a number in any column (a SERVICE product that was
-sold is there too, a deleted product too). Order: the largest scrapQty first,
-then by code.
+One row per STOCK product with a number in any column (a deleted product too).
+A SERVICE product (e.g. «أجرة صيانة» of a charge invoice) can't be scrapped: it
+never gets a row and its sold quantity never enters totals.soldQty /
+totals.scrapRate (owner decision, Week 8 fix after Task 4). Order: the largest
+scrapQty first, then by code.
   productId, code, name, unitName   unitName = the primary unit (قطعة)
   soldQty            الكمية المباعة       the POSTED sales invoices by invoiceDate. The
                                         returns are NOT taken off.

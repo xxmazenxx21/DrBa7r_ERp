@@ -176,6 +176,18 @@ INVENTORY APIs
      "field": "id"
    }
 
+   Error Response (400 - the warehouse still has stock, Week 8 fix: an active
+   ProductInventory row with quantity != 0; checked after the vehicle rule;
+   the damaged-goods warehouse too. Move the goods out with a stock transfer /
+   a scrap note, or count them to 0, then delete):
+   {
+     "statusCode": 400,
+     "message": "The warehouse still has stock: transfer it or count it to 0 first",
+     "error": "Bad Request",
+     "code": "BAD_REQUEST",
+     "field": "id"
+   }
+
    Note (Week 7 Task 1): every vehicle has its own warehouse, made by
    POST /vehicles: name "عربية <plate>", address "عربية متنقلة", in the
    vehicle's branch. It is a normal warehouse in every list (GET /inventory,

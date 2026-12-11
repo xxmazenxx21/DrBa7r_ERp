@@ -22,7 +22,8 @@ One section per task. Each entry says:
 Every Week 8 task updates this file in the same commit. The files of Weeks 4 -
 7 stay as they are.
 
-Last update: Week 8 Task 4 (service reports).
+Last update: Week 8 fix after Task 4 (scrap rate without services, no deleting a
+warehouse with stock).
 
 
 =====================================================================
@@ -351,3 +352,40 @@ endpoint or answer changed: no PART 0 entry.)
                     W8-23, Task 4 done.
     Why           : the project rules.
     Frontend      : no.
+
+
+=====================================================================
+Week 8 fix (after the owner's review of Task 4): scrap rate without services,
+no deleting a warehouse with stock
+=====================================================================
+(No old expected number changed: the e2e is the same 202 steps + 1 skipped.)
+
+F.1 File / module : src/inventory/inventory.service.ts (remove) +
+                    src/inventory/inventory.service.spec.ts (new unit test)
+    Week          : Week 1
+    Change        : BEFORE: DELETE /inventory/:id soft-deleted any warehouse
+                    (except a vehicle's, Week 7). AFTER: also refused while the
+                    warehouse has stock (an active ProductInventory row with
+                    quantity != 0): 400 BAD_REQUEST field id "The warehouse
+                    still has stock: transfer it or count it to 0 first" (a NEW
+                    message; no old message changed). Checked inside the same
+                    transaction, after the vehicle check; the damaged-goods
+                    warehouse too.
+    Why           : owner decision: a deleted warehouse with goods in it hid
+                    the stock (and its value) from every screen.
+    Frontend      : yes: see PART 0 entry 0.12.
+
+F.2 File / module : doc/week1/inventory.txt
+    Week          : Week 1
+    Change        : the DELETE section: + the new 400.
+    Why           : F.1.
+    Frontend      : see PART 0 entry 0.12.
+
+F.3 File / module : src/reports/service-reports.service.ts (+ its spec)
+    Week          : Week 8 (Task 4)
+    Change        : GET /reports/scrap-rate: STOCK products only; a SERVICE
+                    product («أجرة صيانة») never gets a row and its sold
+                    quantity never enters totals.soldQty / totals.scrapRate.
+                    W8-19's numbers didn't move.
+    Why           : owner decision: a service can't be scrapped.
+    Frontend      : PART 4 (A) note only (a Week 8 screen).

@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../../generated/prisma/client.js';
 import {
   DocumentStatus,
+  ItemType,
   MaintenanceResult,
   MaintenanceStatus,
   ReturnCondition,
@@ -116,6 +117,9 @@ export class ServiceReportsService {
    * ?supplierId (owner decision): only the products with scrap lines of that
    * supplier; scrapQty, totalCost, byReason and bySupplier count his lines
    * only, the other columns (which have no supplier) stay the product's.
+   * STOCK products only (owner decision after Task 4): a SERVICE product
+   * (e.g. «أجرة صيانة») can't be scrapped, so it never gets a row and its
+   * sold quantity never enters totals.soldQty / totals.scrapRate.
    */
   async scrapRate(query: ScrapRateQueryDto, user: AuthUser) {
     const period = reportPeriod(query);
@@ -213,7 +217,7 @@ export class ServiceReportsService {
     // deleted ones too: a report looks at the past
     const [products, supplierRows] = await Promise.all([
       this.prisma.product.findMany({
-        where: { id: { in: ids } },
+        where: { id: { in: ids }, itemType: ItemType.STOCK },
         select: {
           id: true,
           code: true,

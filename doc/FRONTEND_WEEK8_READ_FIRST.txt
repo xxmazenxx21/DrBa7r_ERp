@@ -3,7 +3,9 @@ FRONTEND - READ THIS FIRST (Week 8 backend changes: after-sales service)
 
 >>> Check the "Last update" line below after every pull.
 
-Last update: Week 8 Task 4 (service reports): two new report screens, نسبة الهالك
+Last update: Week 8 fix after Task 4: a warehouse with stock can't be deleted
+(PART 0 entry 0.12); the scrap rate has STOCK products only (PART 4 A).
+Before it: Task 4 (service reports): two new report screens, نسبة الهالك
 and تقرير الصيانة (PART 4: 2 new endpoints); a note in PART 3 (7): an invoice of
 another branch. No old screen changed.
 Before it: Task 3 (maintenance orders): a new screen (PART 3: 9 new
@@ -189,6 +191,20 @@ body, what you must do and a suggested Arabic message.
     - GET /audit-logs: entityType MaintenanceOrder "أمر صيانة"; a CANCEL line may
       have changes { "reason": "..." } (a plain value).
     You must: add the labels.
+
+0.12 Warehouses screen - a warehouse with stock can't be deleted (Week 8 fix)
+    Request: DELETE /inventory/:id
+    BEFORE: any warehouse was deleted (except a vehicle's, Week 7), even with
+            goods in it.
+    AFTER:  refused while it still has stock (any product with a quantity
+            other than 0 in it), the damaged-goods warehouse too:
+              400 { "statusCode": 400, "message": "The warehouse still has stock: transfer it or count it to 0 first",
+                    "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+            A vehicle's warehouse still answers its own 400 first.
+    You must: show the 400 of the delete button (no new screen). Empty the
+            warehouse first with a stock transfer, a scrap note or a stock
+            count to 0.
+    Suggested Arabic: "المخزن لسه فيه بضاعة: حوّلها أو اعمل جرد بصفر الأول".
 
 
 =====================================================================
@@ -459,6 +475,8 @@ A) نسبة الهالك  GET /reports/scrap-rate
      maintenanceCount · في الضمان warrantyCount · تكلفة الهالك totalCost (cost.view)
    The last line = totals (the same keys).
    scrapRate is NULL when nothing was sold in the period: show "—", not 0%.
+   Only STOCK products: a SERVICE product (e.g. «أجرة صيانة» of a charge
+   invoice) never has a row and its sold quantity is not in the totals.
      { "productId": "...", "code": "PRD-965690", "name": "فرشة كهربائية", "unitName": "قطعة",
        "soldQty": "2", "damagedReturnQty": "1", "scrapQty": "1", "scrapRate": "50.00",
        "maintenanceCount": 2, "warrantyCount": 1, "totalCost": "400.00" }
