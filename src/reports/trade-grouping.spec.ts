@@ -146,6 +146,15 @@ describe('groupTrade', () => {
     expect(s2(totals.invoicesCost.minus(totals.returnsCost))).toBe('769.09');
   });
 
+  it('invoicesQuantity = sold, the returns NOT taken off (the soldQty of the scrap rate, Week 8)', () => {
+    const { rows, totals } = groupTrade(docs(), 'product');
+    expect(rows.map((r) => [r.key, r.invoicesQuantity.toString()])).toEqual([
+      ['paste', '24'],
+      ['brush', '60'], // 36 + 24; 12 came back
+    ]);
+    expect(totals.invoicesQuantity.toString()).toBe('84');
+  });
+
   it('groupBy user / month: the return goes to who made it and to its own date; day / month ordered by date', () => {
     const byUser = groupTrade(docs(), 'user').rows;
     expect(byUser.map((r) => [r.name, s2(netOf(r))])).toEqual([

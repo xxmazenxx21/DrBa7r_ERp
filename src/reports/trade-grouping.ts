@@ -96,6 +96,7 @@ export interface TradeSums {
   invoices: Set<string>; // distinct document ids
   returns: Set<string>;
   quantity: Decimal; // in - out: sold - returned / bought - returned
+  invoicesQuantity: Decimal; // the invoices only (the scrap rate's soldQty, Week 8)
   invoicesAmount: Decimal;
   returnsAmount: Decimal;
   invoicesTax: Decimal;
@@ -115,6 +116,7 @@ export const emptySums = (): TradeSums => ({
   invoices: new Set(),
   returns: new Set(),
   quantity: ZERO,
+  invoicesQuantity: ZERO,
   invoicesAmount: ZERO,
   returnsAmount: ZERO,
   invoicesTax: ZERO,
@@ -155,6 +157,7 @@ function addLine(sums: TradeSums, doc: TradeDoc, line: SpreadLine): void {
   } else {
     sums.invoices.add(doc.id);
     sums.quantity = sums.quantity.plus(line.baseQuantity);
+    sums.invoicesQuantity = sums.invoicesQuantity.plus(line.baseQuantity);
     sums.invoicesAmount = sums.invoicesAmount.plus(line.amount);
     sums.invoicesTax = sums.invoicesTax.plus(line.tax);
     sums.invoicesCost = sums.invoicesCost.plus(line.lineCost);

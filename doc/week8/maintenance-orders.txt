@@ -14,6 +14,10 @@ Access (Week 5 permissions, see doc/week5/permissions.txt):
     with another branchId -> 403 FORBIDDEN field branchId "You can only work on
     your own branch"; a sales invoice of another branch -> the same 403 on
     salesInvoiceId / chargeInvoiceId.
+    On purpose (owner decision): a user of one branch can't link an invoice of
+    another branch, neither for the warranty nor as the charge invoice. A
+    warranty order on another branch's invoice is opened by a user who has
+    branches.all (المدير).
   - hidden cost: without cost.view the keys unitCost and totalCost of the parts
     are absent.
 

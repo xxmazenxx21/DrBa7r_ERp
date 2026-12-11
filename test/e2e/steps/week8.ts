@@ -1026,4 +1026,171 @@ export function week8(): void {
     )!;
     expect([check.ok, check.details.problemCount]).toEqual([true, 0]);
   });
+
+  it('W8-19 The scrap rate 2026-12-01 .. 2026-12-07 of the electric brush -> 200: sold 2, damaged return 1, scrap 1, scrapRate 50.00, maintenance 2 (1 under warranty), totalCost 400.00, byReason DEFECT 1; without productId the brush is the first row: scrap 2, totalCost 21.36; a missing date -> 400', async () => {
+    const period = 'dateFrom=2026-12-01&dateTo=2026-12-07';
+    const numbers = {
+      soldQty: '2',
+      damagedReturnQty: '1',
+      scrapQty: '1',
+      scrapRate: '50.00',
+      maintenanceCount: 2,
+      warrantyCount: 1,
+      totalCost: '400.00',
+    };
+    const one = await get(
+      `/reports/scrap-rate?${period}&productId=${ctx.w8electric}`,
+    );
+    expect(one).toEqual({
+      rows: [
+        {
+          productId: ctx.w8electric,
+          code: expect.any(String) as unknown,
+          name: 'فرشة كهربائية',
+          unitName: expect.any(String) as unknown,
+          ...numbers,
+        },
+      ],
+      totals: numbers,
+      byReason: [{ reason: 'DEFECT', quantity: '1', totalCost: '400.00' }],
+      bySupplier: [], // no scrap line has a supplier
+    });
+
+    const all = await get(`/reports/scrap-rate?${period}`);
+    const rows = list(all.rows);
+    expect(rows.slice(0, 2).map((r) => r.productId)).toEqual([
+      ctx.w2brush, // scrap 2
+      ctx.w8electric, // scrap 1
+    ]);
+    expect([rows[0].scrapQty, rows[0].totalCost]).toEqual(['2', '21.36']);
+    expect([all.totals.scrapQty, all.totals.totalCost]).toEqual([
+      '3',
+      '421.36', // = the balance of 5103
+    ]);
+    expect(all.byReason).toEqual([
+      { reason: 'BROKEN', quantity: '2', totalCost: '21.36' },
+      { reason: 'DEFECT', quantity: '1', totalCost: '400.00' },
+    ]);
+
+    const noDate = await api().get(
+      '/reports/scrap-rate?dateTo=2026-12-07',
+      ctx.w8token,
+    );
+    expectError(noDate, 400, 'VALIDATION_FAILED', 'dateFrom');
+  });
+
+  it('W8-20 The maintenance report 2026-12-01 .. 2026-12-07 -> 200: received 2, delivered 2, cancelled 0, under warranty 1, open [], REPLACED 1 + REPAIRED 1, avgDaysToDeliver 0.00, warranty { 1, 400.00 }, chargedNet 150.00', async () => {
+    const d = await get(
+      '/reports/maintenance?dateFrom=2026-12-01&dateTo=2026-12-07',
+    );
+    expect(d).toEqual({
+      received: 2,
+      delivered: 2,
+      cancelled: 0,
+      underWarranty: 1,
+      byStatus: {
+        RECEIVED: 0,
+        IN_REPAIR: 0,
+        READY: 0,
+        DELIVERED: 2,
+        CANCELLED: 0,
+      },
+      byResult: {
+        REPAIRED: 1,
+        REPLACED: 1,
+        SCRAPPED: 0,
+        RETURNED_TO_SUPPLIER: 0,
+        NO_FAULT: 0,
+      },
+      open: [],
+      avgDaysToDeliver: '0.00',
+      warranty: { orders: 1, totalCost: '400.00' }, // = the balance of 5104
+      chargedNet: '150.00',
+    });
+  });
+
+  it('W8-21 sara (بياع, Nasr City): GET /maintenance-orders -> 200 []; MO-2026-000001 of Maadi -> 404; POST /cash-transfers -> 403; GET /reports/scrap-rate -> 403', async () => {
+    const all = await api().get('/maintenance-orders', ctx.w6sara);
+    expectStatus(all, 200);
+    expect(list(all.body.data.items)).toEqual([]);
+    const one = await api().get(`/maintenance-orders/${ctx.w8mo1}`, ctx.w6sara);
+    expectError(one, 404, 'NOT_FOUND');
+    const transfer = await api().post(
+      '/cash-transfers',
+      {
+        transferDate: '2026-12-07',
+        branchId: ctx.w3nasrBranch,
+        fromAccountId: 'acc-1101',
+        toAccountId: ctx.w8bank,
+        amount: 100,
+      },
+      ctx.w6sara,
+    );
+    expectError(transfer, 403, 'FORBIDDEN');
+    const report = await api().get(
+      '/reports/scrap-rate?dateFrom=2026-12-01&dateTo=2026-12-07',
+      ctx.w6sara,
+    );
+    expectError(report, 403, 'FORBIDDEN');
+  });
+
+  it('W8-22 The trial balance to 2026-12-07 -> 200, 19871.80 = 19871.80, every account of the story', async () => {
+    const d = await get('/accounts/trial-balance?dateTo=2026-12-07');
+    expect(
+      Object.fromEntries(
+        list(d.accounts).map((a) => [
+          text(a.code),
+          [a.balanceDebit, a.balanceCredit],
+        ]),
+      ),
+    ).toEqual({
+      '1101': ['4742.56', '0.00'], // الخزنة الرئيسية
+      '110201': ['4495.00', '0.00'], // بنك مصر
+      '1103': ['1609.92', '0.00'], // العملاء (النور 1050.40 + الشفاء 559.52)
+      '1104': ['3227.74', '0.00'], // المخزون
+      '1105': ['189.00', '0.00'], // ضريبة المشتريات
+      '110601': ['0.00', '0.00'], // عهدة العربية (settled in Week 7)
+      '1107': ['0.00', '0.00'], // سلف وعهد الموظفين (paid back in Week 7)
+      '2101': ['0.00', '450.00'], // الموردين
+      '2102': ['0.00', '450.80'], // ضريبة المبيعات
+      '3101': ['0.00', '10000.00'], // رأس المال
+      '3102': ['0.00', '4930.00'], // أرصدة افتتاحية
+      '4101': ['0.00', '4041.00'], // المبيعات
+      '4102': ['821.00', '0.00'], // مردودات المبيعات
+      '5101': ['2188.18', '0.00'], // تكلفة البضاعة المباعة
+      '5102': ['32.04', '0.00'], // فروق وتسويات المخزون
+      '5103': ['421.36', '0.00'], // الهالك والتالف
+      '5104': ['400.00', '0.00'], // مصروفات الضمان
+      '5201': ['250.00', '0.00'], // مصروفات عامة
+      '5202': ['1040.00', '0.00'], // وقود العربيات
+      '5203': ['450.00', '0.00'], // صيانة العربيات
+      '5207': ['5.00', '0.00'], // مصروفات بنكية
+    });
+    expect([d.totals.balanceDebit, d.totals.balanceCredit, d.balanced]).toEqual(
+      ['19871.80', '19871.80', true],
+    );
+    expect(await balanceOf('acc-1101')).toBe('4742.56');
+    expect(await balanceOf(ctx.w8bank)).toBe('4495.00');
+  });
+
+  it('W8-23 The books -> 200, ok true, the inventory difference of Maadi 0.02 (the books 2971.38, worked out 2971.3628; Nasr City -0.0032, so 0.01 in total); the final stock: Maadi electric brush 2 and brush 46, «تالف - فرع المعادي» 0', async () => {
+    const d = await get('/accounts/integrity');
+    expect(d.ok).toBe(true);
+    const inventory = list(d.checks).find(
+      (c) => text(c.name) === 'INVENTORY_VALUE',
+    )!;
+    const maadi = list(inventory.details.warehouses).find(
+      (w) => text(w.warehouseId) === ctx.w2warehouse,
+    )!;
+    expect([maadi.ledger, maadi.stockValue, maadi.difference]).toEqual([
+      '2971.38',
+      '2971.36',
+      '0.02',
+    ]);
+    expect(inventory.details.total.difference).toBe('0.01'); // as W7-30
+
+    expect((await stockOf(ctx.w8electric, ctx.w2warehouse))[0]).toBe('2');
+    expect((await stockOf(ctx.w2brush, ctx.w2warehouse))[0]).toBe('46');
+    expect((await stockOf(ctx.w8electric, ctx.w8damaged))[0]).toBe('0');
+  });
 }

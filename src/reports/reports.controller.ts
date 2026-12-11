@@ -2,6 +2,7 @@ import { Controller, Get, Query } from '@nestjs/common';
 import { ReportsService } from './reports.service';
 import { AccountingReportsService } from './accounting-reports.service';
 import { FleetReportsService } from './fleet-reports.service';
+import { ServiceReportsService } from './service-reports.service';
 import { DailyReportQueryDto } from './dto/daily-report-query.dto';
 import { SalesReportQueryDto } from './dto/sales-report-query.dto';
 import { PurchasesReportQueryDto } from './dto/purchases-report-query.dto';
@@ -21,6 +22,10 @@ import {
   FleetCostsQueryDto,
   FleetDriversQueryDto,
 } from './dto/fleet-report-query.dto';
+import {
+  MaintenanceReportQueryDto,
+  ScrapRateQueryDto,
+} from './dto/service-report-query.dto';
 import { Permissions } from '../decorators/permissions.decorator';
 import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
@@ -36,6 +41,7 @@ export class ReportsController {
     private readonly reportsService: ReportsService,
     private readonly accountingReports: AccountingReportsService,
     private readonly fleetReports: FleetReportsService,
+    private readonly serviceReports: ServiceReportsService,
   ) {}
 
   // التقرير اليومي (Task 3)
@@ -145,5 +151,22 @@ export class ReportsController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.fleetReports.drivers(query, user);
+  }
+
+  // نسبة الهالك (Week 8 Task 4)
+  @Get('scrap-rate')
+  @Permissions(P.REPORTS_SERVICE)
+  scrapRate(@Query() query: ScrapRateQueryDto, @CurrentUser() user: AuthUser) {
+    return this.serviceReports.scrapRate(query, user);
+  }
+
+  // تقرير الصيانة (Week 8 Task 4)
+  @Get('maintenance')
+  @Permissions(P.REPORTS_SERVICE)
+  maintenance(
+    @Query() query: MaintenanceReportQueryDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.serviceReports.maintenance(query, user);
   }
 }

@@ -3,7 +3,10 @@ FRONTEND - READ THIS FIRST (Week 8 backend changes: after-sales service)
 
 >>> Check the "Last update" line below after every pull.
 
-Last update: Week 8 Task 3 (maintenance orders): a new screen (PART 3: 9 new
+Last update: Week 8 Task 4 (service reports): two new report screens, نسبة الهالك
+and تقرير الصيانة (PART 4: 2 new endpoints); a note in PART 3 (7): an invoice of
+another branch. No old screen changed.
+Before it: Task 3 (maintenance orders): a new screen (PART 3: 9 new
 endpoints); a customer with open orders can't be deleted (0.10); new labels
 (0.11).
 Before it: Task 2 (damaged goods): sales returns have a condition
@@ -14,11 +17,12 @@ Before it: Task 1 (the product image + the cash transfers: PART 1, 0.1 - 0.5).
 
 Changes to screens you already built (Weeks 1 - 7): PART 0 - check it first.
 The product image + the cash transfers: PART 1. The damaged goods + the scrap
-notes: PART 2. The maintenance orders: PART 3. (The reports = Task 4: not yet.)
+notes: PART 2. The maintenance orders: PART 3. The service reports: PART 4.
 The whole Week 8 plan (the story, the 18 decisions, the 7 rules, the 3 new
 accounts, the 13 new permissions): doc/week8/00-overview.txt.
 The APIs in detail: doc/week8/product-image.txt, doc/week8/cash-transfers.txt,
-doc/week8/scrap-notes.txt, doc/week8/maintenance-orders.txt.
+doc/week8/scrap-notes.txt, doc/week8/maintenance-orders.txt,
+doc/week8/service-reports.txt.
 Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks).
 Week 7 stays in doc/FRONTEND_WEEK7_READ_FIRST.txt.
 
@@ -44,8 +48,8 @@ body, what you must do and a suggested Arabic message.
             user.permissions?". Don't hard-code a count. Show the menu item
             "تحويل النقدية" for cash-transfers.view (PART 1), "إذن هالك" for
             scrap-notes.view (PART 2) and "أوامر الصيانة" for maintenance.view
-            (PART 3). The screen of reports.service comes with Task 4: no menu
-            item for it yet.
+            (PART 3), and the two reports "نسبة الهالك" and "تقرير الصيانة" for
+            reports.service (PART 4).
 
 0.2 Roles screen - 92 permissions in 11 groups, a new group "الصيانة" (Task 1)
     Request: GET /permissions
@@ -421,3 +425,68 @@ Labels
          العملية دي مش متاحة في حالة الأمر دلوقتي (reload the page)
      403 salesInvoiceId / chargeInvoiceId: an invoice of another branch
          الفاتورة دي من فرع تاني
+   The last one is on purpose (owner decision): a user of one branch can't link
+   an invoice of another branch. A device bought from another branch, under
+   warranty, is received by a user who has branches.all (المدير). Suggested:
+   "الفاتورة دي من فرع تاني: المدير بس اللي يقدر يفتح الأمر ده".
+
+
+=====================================================================
+PART 4 - SERVICE REPORTS (تقارير الهالك والصيانة) (Task 4)
+=====================================================================
+Details, every field and how it is computed: doc/week8/service-reports.txt.
+Two new screens under التقارير, both for reports.service (مدير and محاسب).
+
+  GET /reports/scrap-rate    ?dateFrom&dateTo&branchId&categoryId&productId&supplierId
+  GET /reports/maintenance   ?dateFrom&dateTo&branchId&technicianId
+
+Both: dates YYYY-MM-DD; the branch dropdown only for a user with branches.all
+(another branch -> 403 field branchId). No pagination. Quantities, money and
+rates are strings.
+
+HIDDEN COST: without cost.view the key totalCost is ABSENT. Hide the whole column
+(if (!('totalCost' in data.totals)) ...), don't show 0 or "undefined".
+
+A) نسبة الهالك  GET /reports/scrap-rate
+---------------------------------------
+1. FILTERS: من / إلى (dateFrom, dateTo: REQUIRED here, default = the current month),
+   الفرع, الفئة categoryId, الصنف productId, المورد supplierId.
+   المورد = المورد المسؤول of the scrap lines: only the products he has scrap of;
+   الهالك and its cost are his, the sold quantity stays the whole product's.
+2. THE TABLE (rows, already sorted: the most scrapped first):
+     الكود code · الصنف name · الوحدة unitName · المباع soldQty · مرتجع تالف
+     damagedReturnQty · الهالك scrapQty · نسبة الهالك scrapRate % · أوامر صيانة
+     maintenanceCount · في الضمان warrantyCount · تكلفة الهالك totalCost (cost.view)
+   The last line = totals (the same keys).
+   scrapRate is NULL when nothing was sold in the period: show "—", not 0%.
+     { "productId": "...", "code": "PRD-965690", "name": "فرشة كهربائية", "unitName": "قطعة",
+       "soldQty": "2", "damagedReturnQty": "1", "scrapQty": "1", "scrapRate": "50.00",
+       "maintenanceCount": 2, "warrantyCount": 1, "totalCost": "400.00" }
+3. TWO SMALL TABLES:
+     حسب السبب    byReason [ { reason, quantity, totalCost } ] (the labels of PART 2;
+                 only the reasons that happened)
+     حسب المورد   bySupplier [ { supplierId, name, quantity, totalCost } ] (only the
+                 lines that have a supplier; may be empty)
+
+B) تقرير الصيانة  GET /reports/maintenance
+----------------------------------------
+1. FILTERS: من / إلى (optional here), الفرع, الفني technicianId (GET /employees).
+2. CARDS: استلمنا received · سلّمنا delivered · اتلغى cancelled · في الضمان underWarranty ·
+   متوسط أيام التسليم avgDaysToDeliver (NULL when nothing was delivered: "—") ·
+   تكلفة الضمان warranty.totalCost (cost.view) for warranty.orders orders · إيراد
+   الصيانة chargedNet (always there: it is revenue).
+3. TWO SMALL TABLES / CHARTS: byStatus and byResult, objects with EVERY key, 0 too
+   (the labels of PART 3):
+     "byStatus": { "RECEIVED": 0, "IN_REPAIR": 0, "READY": 0, "DELIVERED": 2, "CANCELLED": 0 }
+4. THE OPEN ORDERS (open): what is with us NOW. The dates of the filter do NOT
+   change this list (write "دلوقتي" in its title); the branch and the technician do.
+     الأمر code (a link to /maintenance-orders/:id) · العميل customer.name · الجهاز
+     product.name · الحالة status · استلام receivedDate · ميعاد التسليم expectedDate (or
+     null) · عندنا من daysOpen يوم; a red badge "متأخر" when late is true.
+
+Errors to show (both):
+  400 VALIDATION_FAILED dateFrom / dateTo    اختار التاريخ
+  400 BAD_REQUEST dateTo "dateTo must be on or after dateFrom"
+      تاريخ النهاية لازم يكون بعد تاريخ البداية
+  403 branchId "You can only work on your own branch"
+      مش مسموح لك تشوف فرع تاني

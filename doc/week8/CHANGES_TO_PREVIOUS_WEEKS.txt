@@ -22,7 +22,7 @@ One section per task. Each entry says:
 Every Week 8 task updates this file in the same commit. The files of Weeks 4 -
 7 stay as they are.
 
-Last update: Week 8 Task 3 (maintenance orders).
+Last update: Week 8 Task 4 (service reports).
 
 
 =====================================================================
@@ -304,5 +304,50 @@ not touched.
     Week          : all
     Change        : the module maintenance-orders (ARCHITECTURE 3.5.40), the MO
                     entry, Task 3 done.
+    Why           : the project rules.
+    Frontend      : no.
+
+
+=====================================================================
+Task 4 - service reports: scrap rate, maintenance
+=====================================================================
+(No old expected number changed: W2 ... W8-18 give the same results. No old
+endpoint or answer changed: no PART 0 entry.)
+
+4.1 File / module : src/reports/trade-grouping.ts + trade-grouping.spec.ts
+    Week          : Week 6 (Task 4)
+    Change        : TradeSums + invoicesQuantity (the sold quantity, the returns
+                    NOT taken off). Internal: it is in no answer of the sales /
+                    purchases reports or the Dashboard. + 1 unit test.
+    Why           : the scrap rate's soldQty comes from the sales report's own
+                    salesTrade(), not from a second definition of a sale.
+    Frontend      : no.
+
+4.2 File / module : src/reports/reports.service.ts, reports.controller.ts,
+                    reports.module.ts
+    Week          : Week 6
+    Change        : toBaseDoc() is exported (the maintenance report's chargedNet
+                    uses it); the controller + 2 routes, the module +
+                    ServiceReportsService.
+    Why           : the two new reports.
+    Frontend      : new screens only: PART 4.
+
+4.3 File / module : doc/week5/permissions.txt
+    Week          : Week 5
+    Change        : the generated list: 239 -> 241 endpoints (@Permissions 215).
+    Why           : the new endpoints.
+    Frontend      : no.
+
+4.4 File / module : requests.http
+    Week          : Weeks 2, 6
+    Change        : + W8-19 ... W8-23 (after W8-18). No old request changed.
+    Why           : the end of the story.
+    Frontend      : no.
+
+4.5 File / module : README.md, CLAUDE.md, doc/ARCHITECTURE.md,
+                    doc/PROJECT_HISTORY.md
+    Week          : all
+    Change        : the service reports (ARCHITECTURE 3.5.30), the e2e up to
+                    W8-23, Task 4 done.
     Why           : the project rules.
     Frontend      : no.

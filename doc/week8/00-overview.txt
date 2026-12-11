@@ -16,6 +16,7 @@ The Week 8 files:
   doc/week8/scrap-notes.txt                 the damaged warehouse, the return's condition and
                                             the scrap notes SW (Task 2)
   doc/week8/maintenance-orders.txt          the maintenance orders MO + the warranty (Task 3)
+  doc/week8/service-reports.txt             the scrap rate + the maintenance report (Task 4)
   doc/week5/permissions.txt                 who may call EVERY endpoint (generated from the
                                             code; it stays in doc/week5 and lists all weeks)
 
@@ -56,7 +57,7 @@ brush Maadi 2 · damaged 0 · scrap 421.36 · warranty 400.00 · trial balance
 19,871.80 = 19,871.80.
 
 
-Where we are: Tasks 1 - 3 done
+Where we are: Tasks 1 - 4 done
 ------------------------------
 Task 1 (setup + product image + cash transfers) adds the WHOLE schema of the
 week in ONE migration (week8_service; Tasks 2 - 4 have no migration), the 3
@@ -93,6 +94,14 @@ endpoints (230 + 9 = 239):
   - e2e W8-5 ... W8-18. After them: JE-2026-000038, cash 4,742.56, النور 1,050.40,
     5103 421.36, 5104 400.00, Maadi brush 46, electric brush 2, trial balance
     19,871.80 = 19,871.80.
+Task 4 (service reports, doc/week8/service-reports.txt): no migration, reads
+only, 2 endpoints (239 + 2 = 241):
+  - /reports/scrap-rate: per product, sold / damaged returns / scrapped, the rate,
+    by reason, by supplier.
+  - /reports/maintenance: received / delivered / cancelled, what is open now, the
+    warranty's cost, the charged revenue.
+  - e2e W8-19 ... W8-23: the electric brush 50.00 %, the maintenance 2 / 2 /
+    400.00 / 150.00, the trial balance 19,871.80, the books ok.
 
 
 The 18 decisions of Week 8 (taken; don't change them without asking the owner)
@@ -206,7 +215,9 @@ The new endpoints (213 + 28 = 241 at the end of the week)
     POST   /maintenance-orders/:id/status     maintenance.create
     POST   /maintenance-orders/:id/deliver    maintenance.deliver
     POST   /maintenance-orders/:id/cancel     maintenance.cancel
-  Task 4 (2): reports
+  Task 4 (2, doc/week8/service-reports.txt):
+    GET    /reports/scrap-rate                reports.service
+    GET    /reports/maintenance               reports.service
 
 
 The 3 new accounts (migration week8_service, fixed ids)

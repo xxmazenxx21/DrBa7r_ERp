@@ -64,14 +64,17 @@ const emptySums = (): DocSums => ({
   totalWithTax: ZERO,
 });
 
-/** One trade document in the base currency (the same m2(x x rate) as its entry). */
+/**
+ * One trade document in the base currency (the same m2(x x rate) as its
+ * entry). Shared with the maintenance report (Week 8 Task 4: chargedNet).
+ */
 interface BaseDoc {
   amount: Decimal;
   taxValue: Decimal;
   totalWithTax: Decimal;
 }
 
-function toBaseDoc(
+export function toBaseDoc(
   doc: {
     subTotal: Decimal;
     discountValue: Decimal;
@@ -468,8 +471,8 @@ export class ReportsService {
   /**
    * The computation of the sales report, ALREADY CHECKED (period, branch
    * from reportBranch(), ids): the rows and totals of groupTrade(). Shared
-   * with the Dashboard (Task 7) and the fleet costs (Week 7 Task 4, the
-   * warehouse filter), so the sales rules live in one place.
+   * with the Dashboard (Task 7), the fleet costs (Week 7 Task 4, the
+   * warehouse filter) and the scrap rate (Week 8 Task 4, soldQty), so the sales rules live in one place.
    */
   async salesTrade(
     filter: SalesFilter,

@@ -1,0 +1,149 @@
+SERVICE REPORTS (تقارير الهالك والصيانة) - Week 8 Task 4
+======================================================
+
+Access (Week 5 permissions, see doc/week5/permissions.txt):
+  GET /reports/scrap-rate, GET /reports/maintenance : reports.service
+                                                      (مدير and محاسب)
+
+These reports only READ (no audit line, nothing saved). All answers are
+{ message, data }; errors { statusCode, message, error, code, field }. Unknown
+query fields -> 400 "property X should not exist". No pagination. Money, the
+rate and the averages are strings with 2 decimals; quantities are strings in
+the product's PRIMARY unit ("2"); counts and days are numbers; null = can't be
+computed.
+
+Hidden cost: without cost.view every "totalCost" key is ABSENT (not null):
+scrap rate: rows, totals, byReason, bySupplier; maintenance: warranty.
+chargedNet is revenue, not a cost: it stays.
+
+Branch scope: ?branchId optional (missing / deleted -> 404 NOT_FOUND "Branch
+with id X not found"; none = every branch). A user without branches.all sees
+only his own branch: another ?branchId -> 403 FORBIDDEN field branchId "You can
+only work on your own branch". The branch is the DOCUMENT's: the invoice's, the
+return's, the scrap note's, the maintenance order's.
+
+The other ids of the filters (categoryId, productId, supplierId, technicianId)
+look at the past, like the other reports: a deleted one is accepted, an id that
+never existed -> 404 NOT_FOUND "Product with id X not found" (Category /
+Supplier / Employee).
+
+---------------------------------------------------------
+1) GET /reports/scrap-rate                                نسبة الهالك
+   ?dateFrom&dateTo&branchId&categoryId&productId&supplierId
+---------------------------------------------------------
+Which product breaks the most, and whose goods they were.
+  dateFrom, dateTo   REQUIRED, YYYY-MM-DD, inclusive. Missing or not a date ->
+                     400 VALIDATION_FAILED field dateFrom / dateTo. dateFrom after
+                     dateTo -> 400 BAD_REQUEST field dateTo "dateTo must be on or
+                     after dateFrom".
+  categoryId         the products of one category
+  productId          one product
+  supplierId         المورد المسؤول of a scrap line: ONLY the products that have
+                     scrap lines of this supplier. scrapQty, totalCost, byReason
+                     and bySupplier count his lines only; the other columns have
+                     no supplier, so they stay the product's whole numbers (and
+                     scrapRate = his scrap / everything sold of the product).
+
+One row per product with a number in any column (a SERVICE product that was
+sold is there too, a deleted product too). Order: the largest scrapQty first,
+then by code.
+  productId, code, name, unitName   unitName = the primary unit (قطعة)
+  soldQty            الكمية المباعة       the POSTED sales invoices by invoiceDate. The
+                                        returns are NOT taken off.
+  damagedReturnQty   مرتجع تالف          the POSTED sales returns with condition DAMAGED,
+                                        by returnDate
+  scrapQty           الهالك             the lines of the POSTED scrap notes by scrapDate,
+                                        from any warehouse
+  scrapRate          نسبة الهالك %       scrapQty / soldQty x 100; null when soldQty is 0
+  maintenanceCount   أوامر الصيانة       the orders of this device by receivedDate,
+                                        without the CANCELLED ones
+  warrantyCount      منها في الضمان      those of them under warranty
+  totalCost          تكلفة الهالك        the stored cost of those scrap lines (hidden cost)
+totals = the same keys (soldQty ... totalCost) for all the rows; its scrapRate is
+computed from the totals, not an average.
+byReason   [ { reason, quantity, totalCost } ]: only the reasons that happened, the
+           largest quantity first. BROKEN كسر · EXPIRED صلاحية · DEFECT عيب صناعة ·
+           LOST فقد · OTHER أخرى.
+bySupplier [ { supplierId, name, quantity, totalCost } ]: only the scrap lines that
+           have a supplier; the largest quantity first.
+(byReason and totals add different products together: pieces and cartons are
+both "quantity". The totals mean something for one product or similar ones.)
+
+With every branch and no other filter, totals.totalCost = the period's movement
+of 5103 الهالك والتالف, unless somebody wrote a manual entry there.
+
+W8-19: GET /reports/scrap-rate?dateFrom=2026-12-01&dateTo=2026-12-07&productId=<فرشة كهربائية>
+{
+  "message": "Scrap rate report returned successfully",
+  "data": {
+    "rows": [ {
+      "productId": "...", "code": "PRD-965690", "name": "فرشة كهربائية", "unitName": "قطعة",
+      "soldQty": "2", "damagedReturnQty": "1", "scrapQty": "1", "scrapRate": "50.00",
+      "maintenanceCount": 2, "warrantyCount": 1, "totalCost": "400.00"
+    } ],
+    "totals": { "soldQty": "2", "damagedReturnQty": "1", "scrapQty": "1", "scrapRate": "50.00",
+                "maintenanceCount": 2, "warrantyCount": 1, "totalCost": "400.00" },
+    "byReason": [ { "reason": "DEFECT", "quantity": "1", "totalCost": "400.00" } ],
+    "bySupplier": []
+  }
+}
+Without productId: the brush is first (scrapQty "2", scrapRate "4.17", totalCost
+"21.36"); totals scrapQty "3", totalCost "421.36" (= 5103).
+
+---------------------------------------------------------
+2) GET /reports/maintenance                               تقرير الصيانة
+   ?dateFrom&dateTo&branchId&technicianId
+---------------------------------------------------------
+How the maintenance is going and what it costs us.
+  dateFrom, dateTo   both OPTIONAL here (none = everything), YYYY-MM-DD, inclusive;
+                     the same 400s.
+  technicianId       the orders of one technician (an employee), in every number.
+
+  received           استلمنا            the orders by receivedDate, the CANCELLED ones too
+  delivered          سلّمنا             the orders by deliveredDate that are DELIVERED (a
+                                       delivery cancelled later took its money back,
+                                       so it doesn't count here)
+  cancelled          اتلغى              the orders cancelled in the period (the Cairo
+                                       day of the cancellation)
+  underWarranty      في الضمان          of the received ones, without the CANCELLED
+  byStatus           كل حالة            of the received ones: RECEIVED, IN_REPAIR, READY,
+                                       DELIVERED, CANCELLED (their status NOW)
+  byResult           كل نتيجة           of the received ones: REPAIRED, REPLACED,
+                                       SCRAPPED, RETURNED_TO_SUPPLIER, NO_FAULT (an order
+                                       without a result yet is in none)
+                                       Every key is there, 0 too.
+  open               المفتوحة           the orders with us NOW (RECEIVED, IN_REPAIR,
+                                       READY), WHATEVER their dates: the period doesn't
+                                       touch it. The oldest first. Each:
+       id, code, customer { id, code, name }, product { id, code, name }, status,
+       receivedDate "2026-12-02", expectedDate "2026-12-05" | null,
+       daysOpen   today - receivedDate, in days
+       late       true when expectedDate is before today (today itself = not late)
+  avgDaysToDeliver   متوسط أيام التسليم   deliveredDate - receivedDate, the average of the
+                                       delivered ones; null when none
+  warranty { orders, totalCost }       of the delivered ones: how many were under
+                                       warranty, and the stored cost of their parts
+                                       (totalCost: hidden cost)
+  chargedNet         إيراد الصيانة       of the delivered ones: their charge invoices that
+                                       are POSTED, before tax, in the base currency (a
+                                       sales return of one is NOT taken off)
+
+W8-20: GET /reports/maintenance?dateFrom=2026-12-01&dateTo=2026-12-07
+{
+  "message": "Maintenance report returned successfully",
+  "data": {
+    "received": 2, "delivered": 2, "cancelled": 0, "underWarranty": 1,
+    "byStatus": { "RECEIVED": 0, "IN_REPAIR": 0, "READY": 0, "DELIVERED": 2, "CANCELLED": 0 },
+    "byResult": { "REPAIRED": 1, "REPLACED": 1, "SCRAPPED": 0, "RETURNED_TO_SUPPLIER": 0, "NO_FAULT": 0 },
+    "open": [],
+    "avgDaysToDeliver": "0.00",
+    "warranty": { "orders": 1, "totalCost": "400.00" },
+    "chargedNet": "150.00"
+  }
+}
+One open order:
+  { "id": "...", "code": "MO-2026-000003",
+    "customer": { "id": "...", "code": "CUS-707061", "name": "صيدلية الشفاء" },
+    "product": { "id": "...", "code": "PRD-965690", "name": "فرشة كهربائية" },
+    "status": "RECEIVED", "receivedDate": "2026-12-02", "expectedDate": "2026-12-05",
+    "daysOpen": 5, "late": true }

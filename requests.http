@@ -2568,6 +2568,51 @@ Authorization: Bearer {{w8token}}
 POST {{baseUrl}}/scrap-notes/{{w8sw2.response.body.$.data.id}}/post
 Authorization: Bearer {{w8token}}
 
+### W8-19 The scrap rate (نسبة الهالك) of the electric brush -> 200: soldQty "2", damagedReturnQty "1", scrapQty "1", scrapRate "50.00", maintenanceCount 2, warrantyCount 1, totalCost "400.00"; byReason DEFECT "1"
+GET {{baseUrl}}/reports/scrap-rate?dateFrom=2026-12-01&dateTo=2026-12-07&productId={{w8electric.response.body.$.data.id}}
+Authorization: Bearer {{w8token}}
+
+### W8-19 Every product -> 200, the first row فرشة: scrapQty "2", totalCost "21.36"; totals scrapQty "3", totalCost "421.36" (= 5103)
+GET {{baseUrl}}/reports/scrap-rate?dateFrom=2026-12-01&dateTo=2026-12-07
+Authorization: Bearer {{w8token}}
+
+### W8-20 The maintenance report (تقرير الصيانة) -> 200: received 2, delivered 2, cancelled 0, underWarranty 1, open [], byResult REPLACED 1 + REPAIRED 1, avgDaysToDeliver "0.00", warranty { orders 1, totalCost "400.00" (= 5104) }, chargedNet "150.00"
+GET {{baseUrl}}/reports/maintenance?dateFrom=2026-12-01&dateTo=2026-12-07
+Authorization: Bearer {{w8token}}
+
+### W8-21 سارة (بياعة، مدينة نصر): the orders -> 200, items [] (both are of Maadi)
+GET {{baseUrl}}/maintenance-orders
+Authorization: Bearer {{w6sara}}
+
+### W8-21 سارة: MO-2026-000001 -> 404 NOT_FOUND
+GET {{baseUrl}}/maintenance-orders/{{w8mo1.response.body.$.data.id}}
+Authorization: Bearer {{w6sara}}
+
+### W8-21 سارة: a cash transfer -> 403 FORBIDDEN
+POST {{baseUrl}}/cash-transfers
+Content-Type: application/json
+Authorization: Bearer {{w6sara}}
+
+{
+  "transferDate": "2026-12-07",
+  "branchId": "{{w3nasrBranch.response.body.$.data.id}}",
+  "fromAccountId": "acc-1101",
+  "toAccountId": "{{w8bank.response.body.$.data.id}}",
+  "amount": 100
+}
+
+### W8-21 سارة: the scrap rate -> 403 FORBIDDEN (no reports.service)
+GET {{baseUrl}}/reports/scrap-rate?dateFrom=2026-12-01&dateTo=2026-12-07
+Authorization: Bearer {{w6sara}}
+
+### W8-22 The trial balance -> 200, 19871.80 = 19871.80: 1101 4742.56 Dr, 110201 4495.00 Dr, 1103 1609.92 Dr, 1104 3227.74 Dr, 1105 189.00 Dr, 2101 450.00 Cr, 2102 450.80 Cr, 3101 10000.00 Cr, 3102 4930.00 Cr, 4101 4041.00 Cr, 4102 821.00 Dr, 5101 2188.18 Dr, 5102 32.04 Dr, 5103 421.36 Dr, 5104 400.00 Dr, 5201 250.00 Dr, 5202 1040.00 Dr, 5203 450.00 Dr, 5207 5.00 Dr; 110601 and 1107 0.00
+GET {{baseUrl}}/accounts/trial-balance?dateTo=2026-12-07
+Authorization: Bearer {{w8token}}
+
+### W8-23 The books -> 200, ok true; INVENTORY_VALUE: Maadi difference "0.02" (ledger 2971.38, stock value 2971.36), total "0.01". The final stock: Maadi electric brush 2, brush 46; «تالف - فرع المعادي» 0
+GET {{baseUrl}}/accounts/integrity
+Authorization: Bearer {{w8token}}
+
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after all the big tests; same data)
 ### =====================================================================
