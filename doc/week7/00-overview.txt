@@ -296,9 +296,10 @@ The 7 new accounts (migration week7_fleet, fixed ids)
   * code = the parent's code + the next 2-digit number after the highest
     child code (deleted children count). On a chart where the owner already
     added 1106 under 11, acc-1106 gets 1107 and acc-1107 gets 1108: use the
-    ids, never the codes. acc-1106 is a group from the start: every vehicle's
-    custody is a leaf under it (110601, 110602 ...; isCash true, no
-    systemKey).
+    ids, never the codes. Codes can differ on a database where a code was
+    already taken: always use the ids (acc-5202 ...). acc-1106 is a group
+    from the start: every vehicle's custody is a leaf under it (110601,
+    110602 ...; isCash true, no systemKey).
   The default chart: 32 accounts (25 before), 20 with a systemKey (13
   before). Code: SystemAccount.VEHICLE_CUSTODY ... in
   src/utils/accounting/system-accounts.ts (never an acc-… id by hand).

@@ -1,6 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { DocumentStatus, JournalSource } from '../../generated/prisma/enums.js';
-import { buildStatement, money } from '../journal/balances';
+import { buildStatement, money, type Statement } from '../journal/balances';
 import { returnRate, toBase } from '../journal/document-entries';
 
 type Db = Prisma.TransactionClient;
@@ -23,6 +23,59 @@ export interface SummaryDay {
 
 const named = { select: { id: true, code: true, name: true } };
 
+/** What the custody part needs to know about an entry of the statement. */
+export interface CustodyEntryLink {
+  id: string;
+  status: DocumentStatus;
+  reversalOfId: string | null;
+}
+
+/**
+ * The custody part of a day's summary from the custody statement of that day
+ * (Week 7 fix after the frontend test): a CANCELLED entry and its reversal
+ * (linked by reversalOfId) are hidden ONLY when BOTH are among the day's lines
+ * and their custody lines cancel out (net 0); a reversal of an earlier day's
+ * entry, or an entry whose reversal is on a later date, stays: it is a real
+ * movement of that day. in / out = the sums of the shown lines, so
+ * opening + in - out = the statement's closing balance always holds.
+ * Only the summary does this: buildStatement() / countedLine() and every
+ * statement (customer, supplier, account, employee) keep both entries.
+ */
+export function custodyView(statement: Statement, entries: CustodyEntryLink[]) {
+  const net = new Map<string, Decimal>();
+  for (const l of statement.lines) {
+    const before = net.get(l.entryId) ?? ZERO;
+    net.set(l.entryId, before.plus(l.debit).minus(l.credit));
+  }
+  const byId = new Map(entries.map((e) => [e.id, e]));
+  const hidden = new Set<string>();
+  for (const e of entries) {
+    if (!e.reversalOfId || !net.has(e.id) || !net.has(e.reversalOfId)) {
+      continue;
+    }
+    const original = byId.get(e.reversalOfId);
+    if (original?.status !== DocumentStatus.CANCELLED) continue;
+    if (!net.get(e.id)!.plus(net.get(e.reversalOfId)!).isZero()) continue;
+    hidden.add(e.id);
+    hidden.add(e.reversalOfId);
+  }
+  const shown = statement.lines.filter((l) => !hidden.has(l.entryId));
+  const totalIn = sum(shown.map((l) => new Prisma.Decimal(l.debit)));
+  const totalOut = sum(shown.map((l) => new Prisma.Decimal(l.credit)));
+  return {
+    opening: statement.openingBalance,
+    lines: shown.map((l) => ({
+      sourceType: l.sourceType,
+      sourceCode: l.sourceCode,
+      description: l.description,
+      in: l.debit,
+      out: l.credit,
+    })),
+    in: money(totalIn),
+    out: money(totalOut),
+  };
+}
+
 /**
  * The summary of a vehicle day (الملخص, Week 7 Task 3): everything that
  * happened to the vehicle on that date, read live from the documents and the
@@ -33,7 +86,9 @@ const named = { select: { id: true, code: true, name: true } };
  *   deliveries       the day's delivery list
  *   custody          the counted lines of its custody account (without the
  *                    day's own settlement entry): opening + lines + in / out /
- *                    expected. balances.ts buildStatement(), not a second sum.
+ *                    expected. balances.ts buildStatement(), not a second sum;
+ *                    a cancelled entry + its reversal both on the day are
+ *                    hidden (custodyView); expected = the full closing.
  *   vanStock         what is on it NOW (not at the day's end)
  *   km               odometerEnd - odometerStart (null when one is missing)
  *   driverCharge     what this day puts on the driver
@@ -161,6 +216,10 @@ export async function vehicleDaySummary(db: Db, day: SummaryDay) {
     'DEBIT',
     { dateFrom: ymd(day.dayDate), dateTo: ymd(day.dayDate) },
   );
+  const custodyEntries = await db.journalEntry.findMany({
+    where: { id: { in: [...new Set(custody.lines.map((l) => l.entryId))] } },
+    select: { id: true, status: true, reversalOfId: true },
+  });
 
   const stock = await db.productInventory.findMany({
     where: {
@@ -211,16 +270,7 @@ export async function vehicleDaySummary(db: Db, day: SummaryDay) {
       delivered,
     })),
     custody: {
-      opening: custody.openingBalance,
-      lines: custody.lines.map((l) => ({
-        sourceType: l.sourceType,
-        sourceCode: l.sourceCode,
-        description: l.description,
-        in: l.debit,
-        out: l.credit,
-      })),
-      in: custody.totalDebit,
-      out: custody.totalCredit,
+      ...custodyView(custody, custodyEntries),
       // a closed day keeps the number it was settled with
       expected: day.expectedAmount
         ? money(day.expectedAmount)

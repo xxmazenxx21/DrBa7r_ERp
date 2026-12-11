@@ -1,0 +1,153 @@
+SMALL EDITS AFTER WEEK 7 (before Week 8)
+========================================
+
+Last update: 2026-12-11, commit "week7 fix: vehicle-day custody hides
+same-day cancelled pairs + employees list balance".
+
+Small edits after the Week 7 frontend test, before Week 8.
+Found by Ahmed (frontend) in his full Week 7 test. No migration, no new
+endpoint, no permission, no error code or message changed. Every number of
+the big tests (W2 ... W7) is the same: npm run test:e2e 169 green + 1 skipped,
+no expected number changed.
+
+This file holds ALL the documentation of these edits. The other docs are not
+rewritten (doc/week7/vehicle-days.txt and week7flow 11.2 already describe the
+behavior that is now true), except the note of edit 3 inside week7flow.txt
+and 00-overview.txt.
+
+
+---------------------------------------------------------------------
+EDIT 1 - The day's custody lists only the live documents
+---------------------------------------------------------------------
+Endpoint        : GET /vehicle-days/:id          (vehicle-days.view)
+                  (the same "summary" is in every answer that returns a day:
+                  POST /vehicle-days, PATCH /:id, PUT /:id/deliveries,
+                  POST /:id/post, POST /:id/cancel)
+Answer fields   : data.summary.custody.lines, .in, .out
+Not changed     : data.summary.custody.opening, .expected; the stored
+                  expectedAmount / cashShortage of a closed day; the
+                  settlement entry; every statement.
+
+What was wrong
+  summary.custody listed every counted line of the custody account on the
+  day, so a document cancelled on the same day showed TWICE: its original
+  entry (now CANCELLED) and its reversing entry (عكس قيد ...), with the same
+  amount on the other side. in and out both grew by the cancelled amounts.
+  doc/week7/vehicle-days.txt and week7flow 11.2 say only the live (posted)
+  documents are listed. "expected" was already right (the two entries cancel
+  out in the balance).
+
+What changed
+  In the custody part of the summary, a CANCELLED entry and its reversal
+  (linked by reversalOfId) are hidden ONLY when BOTH are dated on the day
+  (and their custody lines cancel out, which a cancel always does).
+  Shown as before (each is a real movement of that day):
+    - a reversal of an entry of an EARLIER day,
+    - an entry whose reversal is on a LATER date.
+  in / out = the sums of the lines shown, so
+    opening + in - out = the custody balance at the end of the day
+  is still true, and for an open day it is still "expected".
+  Only the summary does this: the customer, supplier, employee and account
+  statements (كشف الحساب) keep showing both entries on purpose.
+
+Example (a day with a live receipt voucher, a live vehicle expense, and a
+voucher + a vehicle expense cancelled on the same custody, same date):
+  RV 1,700.00 into the custody (posted)             in   1,700.00
+  VX   455.55 paid from the custody (posted)        out    455.55
+  RV 7,500.00 into the custody, then cancelled
+  VX   211.10 from the custody, then cancelled
+                       BEFORE                       AFTER
+  custody.opening      "0.00"                       "0.00"
+  custody.lines        6 lines: RV 1,700 in,        2 lines: RV 1,700 in,
+                       VX 455.55 out, RV 7,500 in,  VX 455.55 out
+                       RV 7,500 out, VX 211.10 out,
+                       VX 211.10 in
+  custody.in           "9411.10"                    "1700.00"
+  custody.out          "8166.65"                    "455.55"
+  custody.expected     "1244.45"                    "1244.45" (unchanged)
+  (0.00 + 1,700.00 - 455.55 = 1,244.45.)
+  Tried for real on a copy of the e2e database after W7-30 (a new day
+  2026-12-08 of the van, the 4 documents above): the old code answered
+  in 9411.10 / out 8166.65, the new code in 1700.00 / out 455.55, expected
+  1244.45 both times.
+
+What the frontend should do
+  Nothing: show custody.lines / in / out as they come. Don't filter the
+  lines yourself, and don't compute expected from them (keep showing
+  custody.expected). The shape of the answer did not change.
+
+
+---------------------------------------------------------------------
+EDIT 2 - GET /employees answers each employee's balance
+---------------------------------------------------------------------
+Endpoint        : GET /employees   and   GET /employees?branchId=...
+                  (employees.view OR users.manage, as before)
+Answer fields   : data[i].balance (new, string with 2 decimals)
+
+What was missing
+  Only GET /employees/:id had "balance" (Week 7 Task 4): to show the
+  employees with what each owes, the screen had to open them one by one.
+
+What changed
+  Every employee of the list has "balance": his balance on 1107 (سلف وعهد
+  الموظفين), the SAME number as GET /employees/:id:
+    + = he owes the company, - = the company owes him, "0.00" = nothing.
+  All the balances come from ONE grouped query (not one per employee). The
+  list is still a plain array (Week 1 list), same order (newest first), every
+  old field unchanged. GET /employees/branch/:branchId is NOT changed (no
+  balance there).
+
+Before -> after (one employee; the numbers of the story: سعيد after W7-20b
+owed 20.68, after the settlement W7-29 he owes 0.00):
+  BEFORE  { "id": "...", "code": "EMP-...", "fullName": "سعيد محمود", ... }
+  AFTER   { "id": "...", "code": "EMP-...", "fullName": "سعيد محمود", ...,
+            "balance": "20.68" }       (after W7-29: "balance": "0.00")
+
+What the frontend should do
+  Optional: show a "الرصيد" column in the employees list (no extra request
+  per employee any more). Suggested labels: "عليه" for a positive balance,
+  "له" for a negative one.
+
+
+---------------------------------------------------------------------
+EDIT 3 - Account codes can differ: use the ids
+---------------------------------------------------------------------
+Endpoint        : none (docs only)
+Files           : doc/week7/week7flow.txt section 3.3 (the 7 new accounts),
+                  doc/week7/00-overview.txt (the table of the 7 accounts)
+
+What was missing
+  The tables list the codes of a default chart (1106, 1107, 5202 ... 5206).
+  The migration gives each new account the first free code under its
+  parent, so on a database where a code was already taken the codes are
+  different (e.g. 1107 for acc-1106).
+
+What changed
+  Both tables now say: "Codes can differ on a database where a code was
+  already taken: always use the ids (acc-5202 ...)."
+
+What the frontend should do
+  Find these accounts by their id (acc-1106, acc-1107, acc-5202, acc-5203,
+  acc-5204, acc-5205, acc-5206), never by code or name. Show the code the
+  API returns.
+
+
+---------------------------------------------------------------------
+Files changed
+---------------------------------------------------------------------
+  src/vehicle-days/vehicle-day-summary.ts       custodyView() + its use
+  src/vehicle-days/vehicle-day-summary.spec.ts  new: 6 unit tests
+  src/employees/employees.service.ts            findAll() + balance
+  src/employees/employees.service.spec.ts       new: 3 unit tests
+  doc/week7/week7flow.txt                       3.3: the ids note
+  doc/week7/00-overview.txt                     the accounts table: the ids note
+  doc/FRONTEND_WEEK7_READ_FIRST.txt             one line at the top
+  doc/week7/SMALL_EDITS_AFTER_WEEK7.txt         this file
+
+Tests: npm test (unit) 138 in 16 suites (+ 9: same-day cancelled pairs
+hidden = Ahmed's 1,700.00 / 455.55; an earlier day's entry reversed today
+shown; an entry reversed on a later date shown; a pair that doesn't net to 0
+shown; an entry with several custody lines; nothing cancelled; and
+opening + in - out = closing in every case; the employees list balance from
+one query = GET /employees/:id, 0.00 without lines, no query for an empty
+list); npm run test:e2e 169 + 1 skipped, unchanged.

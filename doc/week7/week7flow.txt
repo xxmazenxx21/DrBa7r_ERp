@@ -197,6 +197,8 @@ more than 99 vehicles.
   acc-5204  5204  رخص وتأمين العربيات    LICENSE_INSURANCE
   acc-5205  5205  مصروفات عربيات أخرى    TOLLS, FINES, OTHER
   acc-5206  5206  فروق العهد            the custody surplus
+  Codes can differ on a database where a code was already taken: always use
+  the ids (acc-5202 ...). (The codes above are the ones of a default chart.)
 
 3.4 The 11 new permissions (the group «الأسطول»)
 ---------------------------------------------------------------------

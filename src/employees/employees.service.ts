@@ -17,11 +17,13 @@ import {
   assertZeroBalance,
   buildStatement,
   employeeBalance,
+  employeeBalances,
   money,
 } from '../journal/balances';
 import { SystemAccount } from '../utils/accounting/system-accounts';
 import { StatementQueryDto } from '../utils/dto/statement-query.dto';
 import { AuditAction } from '../../generated/prisma/enums.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import type { AuthUser } from '../guards/auth.guard';
 
 @Injectable()
@@ -85,14 +87,31 @@ export class EmployeesService {
     return ok('Employees returned successfully', employees);
   }
 
-  /** All active employees, newest first, optionally only one branch's. */
+  /**
+   * All active employees, newest first, optionally only one branch's. Each
+   * with `balance` (Week 7 fix after the frontend test): the same number as
+   * GET /employees/:id, all of them from ONE grouped query (employeeBalances).
+   */
   async findAll(branchId?: string) {
     if (branchId) await this.assertBranch(branchId);
     const employees = await this.prisma.employee.findMany({
       where: { deletedAt: null, ...(branchId && { branchId }) },
       orderBy: { createdAt: 'desc' },
     });
-    return ok('All employees returned successfully', employees);
+    const balances =
+      employees.length > 0
+        ? await employeeBalances(
+            this.prisma,
+            employees.map((e) => e.id),
+          )
+        : new Map<string, Prisma.Decimal>();
+    return ok(
+      'All employees returned successfully',
+      employees.map((e) => ({
+        ...e,
+        balance: money(balances.get(e.id) ?? new Prisma.Decimal(0)),
+      })),
+    );
   }
 
   private async getActive(id: string) {

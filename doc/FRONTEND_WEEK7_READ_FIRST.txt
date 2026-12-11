@@ -1,3 +1,4 @@
+See doc/week7/SMALL_EDITS_AFTER_WEEK7.txt
 FRONTEND - READ THIS FIRST (Week 7 backend changes: the fleet, الأسطول)
 =====================================================================
 
