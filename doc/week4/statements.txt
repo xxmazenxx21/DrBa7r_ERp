@@ -187,7 +187,7 @@ changed to 4 cartons (779.76) and posted (SI-2026-000003).
                                details { unbalanced, entries: [{ id, code, totalDebit, totalCredit, linesDebit, linesCredit }] }
      2 LEDGER_BALANCED         sum of debits = sum of credits over every counted line
                                details { totalDebit, totalCredit, difference }
-     3 DOCUMENTS_HAVE_ENTRIES  every active PI / PR / SI / SR / ST / SC / RV / PV (/ VX / VD, Week 7; CT, Week 8) that is POSTED has
+     3 DOCUMENTS_HAVE_ENTRIES  every active PI / PR / SI / SR / ST / SC / RV / PV (/ VX / VD, Week 7; CT / SW, Week 8) that is POSTED has
                                its entry (POSTED), every CANCELLED one its entry (CANCELLED) + the
                                reversal. A document whose entry would have NO amount (all amounts 0,
                                a stock count with no difference, a transfer worth 0) has no entry on

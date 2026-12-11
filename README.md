@@ -210,7 +210,7 @@ The service runs `scripts/start.js`: it loads the env file and does what the Doc
 >    [`doc/FRONTEND_WEEK8_READ_FIRST.txt`](doc/FRONTEND_WEEK8_READ_FIRST.txt): what is new / changed in Week 8 (updated with every Week 8 task; PART 0 = changes to screens you already built)
 >    [`doc/week8/00-overview.txt`](doc/week8/00-overview.txt): the Week 8 plan: the story, the 18 decisions, the 7 rules, modules by task, the 3 new accounts, the 13 new permissions (92 in all) and the default roles
 >    ([`doc/week8/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week8/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 8 makes to Week 1–7 modules and docs, task by task)
->    Module docs: [`doc/week8/product-image.txt`](doc/week8/product-image.txt) (the product image + the warranty months), [`doc/week8/cash-transfers.txt`](doc/week8/cash-transfers.txt) (the cash transfers between cash boxes and banks)
+>    Module docs: [`doc/week8/product-image.txt`](doc/week8/product-image.txt) (the product image + the warranty months), [`doc/week8/cash-transfers.txt`](doc/week8/cash-transfers.txt) (the cash transfers between cash boxes and banks), [`doc/week8/scrap-notes.txt`](doc/week8/scrap-notes.txt) (the damaged-goods warehouse, damaged returns, the scrap notes)
 > 00. Week 7 (the fleet: vehicles, their expenses and days, the fleet reports):
 >    [`doc/FRONTEND_WEEK7_READ_FIRST.txt`](doc/FRONTEND_WEEK7_READ_FIRST.txt): what is new / changed in Week 7 (PART 0 = changes to screens you already built)
 >    [`doc/week7/00-overview.txt`](doc/week7/00-overview.txt): the Week 7 plan: the 20 decisions, the 7 rules, modules by task, the 7 new accounts, the 11 new permissions (79 in all at the time) and the default roles

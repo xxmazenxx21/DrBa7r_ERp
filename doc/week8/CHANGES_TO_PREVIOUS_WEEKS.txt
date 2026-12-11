@@ -22,7 +22,7 @@ One section per task. Each entry says:
 Every Week 8 task updates this file in the same commit. The files of Weeks 4 -
 7 stay as they are.
 
-Last update: Week 8 Task 1 (setup + the product image + the cash transfers).
+Last update: Week 8 Task 2 (damaged goods + scrap notes).
 
 
 =====================================================================
@@ -164,3 +164,84 @@ see 1.11.)
                      "Week 8 progress".
      Why           : the project rules.
      Frontend      : no.
+
+
+=====================================================================
+Task 2 - damaged goods: damaged warehouse, return condition, scrap notes
+=====================================================================
+(No old expected number changed: W2 ... W8-4 give the same results.)
+
+2.1 File / module : src/sales-invoices, src/sales-quotations,
+                    src/purchase-invoices, src/purchase-quotations (services)
+    Week          : Weeks 2, 3
+    Change        : + assertNotDamaged() next to the "warehouse of the branch"
+                    check of create / edit / convert: the damaged-goods
+                    warehouse -> 400 BAD_REQUEST field warehouseId.
+    Why           : decision 6. No old warehouse is damaged, so no old request
+                    is refused.
+    Frontend      : see PART 0 entry 0.6.
+
+2.2 File / module : src/product-inventory (openWith), src/import (the
+                    opening-stock warehouse check)
+    Week          : Week 1, Week 5 (Task 9)
+    Change        : the same guard inside openWith (the screen and the Excel
+                    import both go through it); the import also checks it with
+                    the warehouse, so a dryRun says it too.
+    Why           : decision 6.
+    Frontend      : see PART 0 entry 0.6.
+
+2.3 File / module : src/sales-returns (service, DTOs)
+    Week          : Week 3 (Task 4)
+    Change        : condition SOUND (default) | DAMAGED in POST / PATCH + the
+                    ?condition filter. SOUND: the same code as before. DAMAGED:
+                    warehouseId = damagedWarehouseId() of the invoice's branch,
+                    set inside the transaction of the create / edit. Post,
+                    cancel and the entry are not touched.
+    Why           : decisions 6, 7, rule 4.
+    Frontend      : see PART 0 entry 0.8.
+
+2.4 File / module : src/reports/reports.service.ts (reorderRows)
+    Week          : Week 6 (Tasks 5, 7)
+    Change        : GET /reports/reorder and the Dashboard's lowStock skip the
+                    damaged warehouses. stock-value keeps them (it must match
+                    1104).
+    Why           : nobody reorders damaged goods.
+    Frontend      : see PART 0 entry 0.7.
+
+2.5 File / module : src/journal/journal.service.ts, journal-backfill.service.ts,
+                    src/accounts/account-reports.service.ts
+    Week          : Weeks 4, 7, 8
+    Change        : recordDocument / reverseDocument / buildDocumentEntry take
+                    'SW' (builder in the new src/journal/service-entries.ts);
+                    the cancel of a SW uses its SCRAP_CANCEL movements; the
+                    backfill and DOCUMENTS_HAVE_ENTRIES read the scrap notes.
+    Why           : the scrap notes' entries.
+    Frontend      : sourceType SW: see PART 0 entry 0.9.
+
+2.6 File / module : src/app.module.ts, scripts/list-permissions.js,
+                    doc/week5/permissions.txt
+    Week          : Weeks 1, 5
+    Change        : + ScrapNotesModule; the generated list: 223 -> 230 endpoints
+                    (@Permissions 204).
+    Why           : the new endpoints.
+    Frontend      : no.
+
+2.7 File / module : doc/week1/inventory.txt, product-inventory.txt;
+                    doc/week2/stock.txt, purchase-invoices.txt,
+                    purchase-quotations.txt; doc/week3/sales-invoices.txt,
+                    sales-quotations.txt, sales-returns.txt;
+                    doc/week4/journal-entries.txt, statements.txt;
+                    doc/week5/audit.txt, import.txt; doc/week6/reports.txt,
+                    dashboard.txt
+    Week          : Weeks 1 - 6
+    Change        : short notes: the damaged warehouse and its refusal, the
+                    return's condition, SW, the SCRAP movements, the reorder rule.
+    Why           : the docs describe the real behavior.
+    Frontend      : see PART 0.
+
+2.8 File / module : README.md, CLAUDE.md, doc/ARCHITECTURE.md, doc/PROJECT_HISTORY.md
+    Week          : all
+    Change        : the module scrap-notes (ARCHITECTURE 3.5.39), the damaged
+                    warehouse, the SW entry, Task 2 done.
+    Why           : the project rules.
+    Frontend      : no.

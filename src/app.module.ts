@@ -40,6 +40,7 @@ import { VehiclesModule } from './vehicles/vehicles.module';
 import { VehicleExpensesModule } from './vehicle-expenses/vehicle-expenses.module';
 import { VehicleDaysModule } from './vehicle-days/vehicle-days.module';
 import { CashTransfersModule } from './cash-transfers/cash-transfers.module';
+import { ScrapNotesModule } from './scrap-notes/scrap-notes.module';
 import { JwtModule, type JwtSignOptions } from '@nestjs/jwt';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthGuard } from './guards/auth.guard';
@@ -120,6 +121,7 @@ function jwtExpiresIn(configService: ConfigService) {
     VehicleExpensesModule,
     VehicleDaysModule,
     CashTransfersModule,
+    ScrapNotesModule,
   ],
   controllers: [AppController],
   providers: [

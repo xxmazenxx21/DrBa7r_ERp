@@ -124,7 +124,8 @@ subtracted, before tax unless "WithTax" (the rules of the sales report).
                no branch, so it is not in that branch's numbers.)
   lowStock     the reorder report (doc/week6/reports.txt section 5) of the branch /
                the company: the CURRENT stock, NOT on date. count = all the rows,
-               items = the first 10 (largest shortage first).
+               items = the first 10 (largest shortage first). Damaged-goods
+               warehouses are skipped (Week 8 Task 2).
 
 The other answers of the story
 ------------------------------

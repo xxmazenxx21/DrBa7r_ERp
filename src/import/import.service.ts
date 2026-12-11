@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../../generated/prisma/client.js';
 import { AuditAction, ItemType } from '../../generated/prisma/enums.js';
 import { AuditService } from '../audit/audit.service';
+import { assertNotDamaged } from '../inventory/damaged-warehouse';
 import type { AuthUser } from '../guards/auth.guard';
 import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
@@ -361,7 +362,7 @@ export class ImportService {
     return rows;
   }
 
-  /** opening-stock: the warehouse of the form (active, in the user's branch scope). */
+  /** opening-stock: the warehouse of the form (active, in the user's branch scope, not the damaged one). */
   private async checkWarehouse(
     db: Db,
     warehouseId: string | undefined,
@@ -383,6 +384,8 @@ export class ImportService {
       warehouseId,
     );
     await assertWarehouseInScope(db, user, warehouseId, 'warehouseId');
+    // openWith() refuses it too, row by row; here the preview (dryRun) says so.
+    await assertNotDamaged(db, warehouseId);
     return warehouse;
   }
 

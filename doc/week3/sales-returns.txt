@@ -44,6 +44,12 @@ round:
     (salesInvoiceLineId). There are no returns without an invoice.
   - POST (ترحيل): the goods COME BACK into the invoice's warehouse (stock UP).
   - CANCEL (إلغاء): the goods go out again (stock DOWN).
+  - Week 8 Task 2: "condition" = SOUND سليم (the default, everything below) or
+    DAMAGED تالف: the goods come back into the branch's damaged-goods warehouse
+    («تالف - <الفرع>», doc/week8/scrap-notes.txt) instead of the invoice's. The cost,
+    the totals and the entry are worked out the same way; the 1104 line is the
+    damaged warehouse's, and the refund is paid from the branch's cash box (for a
+    sale made from a vehicle too). One condition for the whole return.
 
   Status (الحالة):
       DRAFT (مسودة) --post--> POSTED (مُرحّل) --cancel--> CANCELLED (ملغي)
@@ -121,7 +127,9 @@ Header fields (Arabic label = what the screen shows)
   salesInvoiceId   فاتورة البيع الأصلية      user              REQUIRED, an active POSTED sales invoice
   customerId       العميل                   server            = the invoice's (if sent: must match)
   branchId         الفرع                    server            = the invoice's (if sent: must match)
+  condition        حالة البضاعة             user, optional    SOUND (default) / DAMAGED (Week 8 Task 2)
   warehouseId      المخزن                   server            = the invoice's: the goods come back here
+                                                               (DAMAGED: the branch's damaged warehouse)
   subTotal         الإجمالي                 server
   discountPercent  نسبة الخصم %             server            the invoice's (shown only)
   discountValue    قيمة الخصم               server            this return's share of the invoice discount
@@ -160,6 +168,7 @@ Return object (create / update / get one / post / cancel) - real POSTED example
   "code": "SR-2026-000001",
   "returnDate": "2026-11-28T00:00:00.000Z",
   "status": "POSTED",
+  "condition": "SOUND",
   "reason": "تالف",
   "salesInvoiceId": "cmwyym44y00aje8ijv791n5mo",
   "customerId": "cmwyym43800aee8ijed3uo9is",
@@ -249,7 +258,8 @@ SALES RETURN APIs
      { "statusCode": 400, "message": "returnDate must be on or after invoiceDate", "error": "Bad Request", "code": "BAD_REQUEST", "field": "returnDate" }
    - 400 customerId / branchId / warehouseId sent and different from the invoice's
      { "statusCode": 400, "message": "customerId must be the invoice's customer", "error": "Bad Request", "code": "BAD_REQUEST", "field": "customerId" }
-     ("branchId must be the invoice's branch", "warehouseId must be the invoice's warehouse")
+     ("branchId must be the invoice's branch", "warehouseId must be the invoice's warehouse";
+     with condition DAMAGED: "warehouseId must be the branch's damaged-goods warehouse")
    - 400 no lines
      { "statusCode": 400, "message": ["lines must contain at least 1 elements"], "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "lines" }
    - 400 a line without salesInvoiceLineId (N = line index, starting at 0)
@@ -270,8 +280,8 @@ SALES RETURN APIs
    Description: PAGINATED, newest returnDate first. Each item = header +
                 customer / branch / warehouse + "salesInvoice": { id, code } +
                 "_count": { "lines": N }. NO lines (open one return to see them).
-   Query (all optional): customerId, salesInvoiceId, status (DRAFT / POSTED /
-   CANCELLED), dateFrom, dateTo (returnDate, inclusive), page, pageSize.
+   Query (all optional): customerId, salesInvoiceId, condition (SOUND / DAMAGED,
+   Week 8 Task 2), status (DRAFT / POSTED / CANCELLED), dateFrom, dateTo (returnDate, inclusive), page, pageSize.
    Response (200):
    { "message": "Sales returns returned successfully", "data": { "items": [ ... ], "meta": { "page": 1, "pageSize": 20, "total": 1, "totalPages": 1 } } }
 
@@ -288,7 +298,9 @@ SALES RETURN APIs
                 with what is saved and the WHOLE return is checked and
                 computed again (like a create). "lines", when sent, REPLACES
                 ALL the lines. null clears reason / notes; null on other
-                fields -> 400. Changing salesInvoiceId without sending new
+                fields -> 400. Changing condition moves the draft between the
+                invoice's warehouse and the damaged one (Week 8 Task 2).
+                Changing salesInvoiceId without sending new
                 lines -> 400 (the old lines are not lines of the new invoice).
    Request Example: { "lines": [ { "salesInvoiceLineId": "cmwyym44z00ake8ijuqcjl0c1", "quantity": 2 } ] }
    Response (200): { "message": "Sales return updated successfully", "data": { ...return object } }

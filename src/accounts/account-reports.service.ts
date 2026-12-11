@@ -248,7 +248,7 @@ export class AccountReportsService {
 
   /**
    * 3 DOCUMENTS_HAVE_ENTRIES: every active PI / PR / SI / SR / ST / SC / RV
-   * / PV / VX / VD / CT that is POSTED has its original entry (POSTED), every CANCELLED
+   * / PV / VX / VD / CT / SW that is POSTED has its original entry (POSTED), every CANCELLED
    * one its original (CANCELLED) + the reversal. A document with no entry is
    * fine when the entry it would get has no amount at all (every amount 0,
    * a count with no difference, a transfer of 0 value): recordDocument()
@@ -262,21 +262,23 @@ export class AccountReportsService {
       status: { in: [DocumentStatus.POSTED, DocumentStatus.CANCELLED] },
     };
     const select = { id: true, code: true, status: true };
-    const [pi, pr, si, sr, st, sc, vouchers, vx, vd, ct] = await Promise.all([
-      this.prisma.purchaseInvoice.findMany({ where, select }),
-      this.prisma.purchaseReturn.findMany({ where, select }),
-      this.prisma.salesInvoice.findMany({ where, select }),
-      this.prisma.salesReturn.findMany({ where, select }),
-      this.prisma.stockTransfer.findMany({ where, select }),
-      this.prisma.stockCount.findMany({ where, select }),
-      this.prisma.voucher.findMany({
-        where,
-        select: { ...select, voucherType: true },
-      }),
-      this.prisma.vehicleExpense.findMany({ where, select }),
-      this.prisma.vehicleDay.findMany({ where, select }),
-      this.prisma.cashTransfer.findMany({ where, select }),
-    ]);
+    const [pi, pr, si, sr, st, sc, vouchers, vx, vd, ct, sw] =
+      await Promise.all([
+        this.prisma.purchaseInvoice.findMany({ where, select }),
+        this.prisma.purchaseReturn.findMany({ where, select }),
+        this.prisma.salesInvoice.findMany({ where, select }),
+        this.prisma.salesReturn.findMany({ where, select }),
+        this.prisma.stockTransfer.findMany({ where, select }),
+        this.prisma.stockCount.findMany({ where, select }),
+        this.prisma.voucher.findMany({
+          where,
+          select: { ...select, voucherType: true },
+        }),
+        this.prisma.vehicleExpense.findMany({ where, select }),
+        this.prisma.vehicleDay.findMany({ where, select }),
+        this.prisma.cashTransfer.findMany({ where, select }),
+        this.prisma.scrapNote.findMany({ where, select }),
+      ]);
     type Doc = { id: string; code: string; status: DocumentStatus };
     const docs: [EntryDocumentType, Doc][] = [
       ...pi.map((d): [EntryDocumentType, Doc] => ['PI', d]),
@@ -292,6 +294,7 @@ export class AccountReportsService {
       ...vx.map((d): [EntryDocumentType, Doc] => ['VX', d]),
       ...vd.map((d): [EntryDocumentType, Doc] => ['VD', d]),
       ...ct.map((d): [EntryDocumentType, Doc] => ['CT', d]),
+      ...sw.map((d): [EntryDocumentType, Doc] => ['SW', d]),
     ];
     const entries = await this.prisma.journalEntry.findMany({
       where: {
@@ -309,6 +312,7 @@ export class AccountReportsService {
             'VX',
             'VD',
             'CT',
+            'SW',
           ],
         },
       },

@@ -11,6 +11,7 @@ import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists } from '../utils/exists/assert-exists';
 import { StockService } from '../stock/stock.service';
 import { JournalService } from '../journal/journal.service';
+import { assertNotDamaged } from '../inventory/damaged-warehouse';
 import type { AuthUser } from '../guards/auth.guard';
 import { branchWhere, warehouseWhere } from '../utils/permissions/branch-scope';
 import { AuditService } from '../audit/audit.service';
@@ -97,9 +98,9 @@ export class ProductInventoryService {
 
   /**
    * The whole logic of POST /product-inventory/inventory/:inventoryId (the
-   * warehouse in the user's branch scope, the product, SERVICE refused, one
-   * active row per product + warehouse, the OPENING adjustment and its
-   * 1104 / 3102 entry) in the CALLER's transaction, without the audit line
+   * warehouse in the user's branch scope and not the damaged-goods one, the
+   * product, SERVICE refused, one active row per product + warehouse, the
+   * OPENING adjustment and its 1104 / 3102 entry) in the CALLER's transaction, without the audit line
    * (create() adds CREATE; the Excel import, Week 5 Task 9, one IMPORT line).
    */
   async openWith(
@@ -119,6 +120,8 @@ export class ProductInventoryService {
     });
 
     if (!inventory) throw new NotFoundException('Inventory not found');
+    // Week 8 Task 2: no opening stock in the damaged-goods warehouse.
+    await assertNotDamaged(tx, inventoryId);
 
     const { productId, quantity, costPrice } = dto;
     // Missing or soft-deleted product -> 400 DOES_NOT_EXIST, field productId.

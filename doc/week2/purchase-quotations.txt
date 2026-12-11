@@ -192,6 +192,8 @@ PURCHASE QUOTATION APIs
      { "statusCode": 400, "message": "supplierId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "supplierId" }
    - 400 warehouse of another branch
      { "statusCode": 400, "message": "warehouseId must belong to branchId", "error": "Bad Request", "code": "BAD_REQUEST", "field": "warehouseId" }
+   - 400 the damaged-goods warehouse (Week 8 Task 2; also when converting to an invoice)
+     { "statusCode": 400, "message": "This is the damaged-goods warehouse: it can't be used here", "error": "Bad Request", "code": "BAD_REQUEST", "field": "warehouseId" }
    - 400 validUntil before quotationDate
      { "statusCode": 400, "message": "validUntil must be on or after quotationDate", "error": "Bad Request", "code": "BAD_REQUEST", "field": "validUntil" }
    - 400 sending code / status / totals (subTotal, netTotal...) -> "property X should not exist"

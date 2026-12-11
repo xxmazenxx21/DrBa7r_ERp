@@ -6,7 +6,10 @@ import {
   IsString,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../utils/pagination/pagination';
-import { DocumentStatus } from '../../../generated/prisma/enums.js';
+import {
+  DocumentStatus,
+  ReturnCondition,
+} from '../../../generated/prisma/enums.js';
 
 /** GET /sales-returns filters (+ page, pageSize). */
 export class SalesReturnQueryDto extends PaginationQueryDto {
@@ -23,6 +26,11 @@ export class SalesReturnQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsEnum(DocumentStatus)
   status?: DocumentStatus;
+
+  // SOUND / DAMAGED (Week 8 Task 2)
+  @IsOptional()
+  @IsEnum(ReturnCondition)
+  condition?: ReturnCondition;
 
   // returnDate from / to, inclusive
   @IsOptional()

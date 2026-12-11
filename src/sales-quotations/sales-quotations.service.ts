@@ -26,6 +26,7 @@ import { SalesQuotationQueryDto } from './dto/sales-quotation-query.dto';
 import { SalesQuotationLineDto } from './dto/sales-quotation-line.dto';
 import { ConvertToInvoiceDto } from './dto/convert-to-invoice.dto';
 import { SalesInvoicesService } from '../sales-invoices/sales-invoices.service';
+import { assertNotDamaged } from '../inventory/damaged-warehouse';
 import type { AuthUser } from '../guards/auth.guard';
 import {
   assertBranchInScope,
@@ -167,6 +168,7 @@ export class SalesQuotationsService {
     await assertExists(this.prisma.branch, 'branchId', dto.branchId);
     if (dto.warehouseId) {
       await assertWarehouseInBranch(this.prisma, dto.warehouseId, dto.branchId);
+      await assertNotDamaged(this.prisma, dto.warehouseId);
     }
     const quotationDate = toDate(dto.quotationDate);
     const validUntil = dto.validUntil ? toDate(dto.validUntil) : null;
@@ -284,6 +286,7 @@ export class SalesQuotationsService {
       (dto.warehouseId !== undefined || dto.branchId !== undefined)
     ) {
       await assertWarehouseInBranch(this.prisma, warehouseId, branchId);
+      await assertNotDamaged(this.prisma, warehouseId);
     }
     const quotationDate = dto.quotationDate
       ? toDate(dto.quotationDate)

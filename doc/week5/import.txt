@@ -127,6 +127,8 @@ Errors of the request / the file (preview and import; nothing is checked further
      the same column twice -> 400 { "message": "The column \"الاسم\" appears twice", ... }
    - opening-stock without warehouseId -> 400 { "message": "warehouseId is required for opening-stock", "code": "VALIDATION_FAILED", "field": "warehouseId" }
      a missing / deleted warehouse -> 400 DOES_NOT_EXIST field warehouseId "warehouseId does not exist"
+     the damaged-goods warehouse (Week 8 Task 2; dryRun too) -> 400 BAD_REQUEST field warehouseId
+     "This is the damaged-goods warehouse: it can't be used here"
    - ?dryRun=yes -> 400 VALIDATION_FAILED field dryRun "dryRun must be a boolean value" (only true / false)
    All of them: { statusCode, message, error, code, field }.
 

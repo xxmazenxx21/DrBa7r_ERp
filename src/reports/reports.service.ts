@@ -840,7 +840,8 @@ export class ReportsService {
    * GET /reports/reorder?branchId&warehouseId (حد الطلب): per warehouse, the
    * active STOCK items with reorderLimit > 0 that have an active
    * ProductInventory row there with quantity <= reorderLimit; shortage =
-   * reorderLimit - quantity; largest shortage first. ONE query (a column
+   * reorderLimit - quantity; largest shortage first. The damaged-goods
+   * warehouses are skipped (Week 8 Task 2). ONE query (a column
    * can't be compared with another in a Prisma where: the "<=" is checked
    * here on the loaded rows).
    */
@@ -861,6 +862,8 @@ export class ReportsService {
     const stock = await this.prisma.productInventory.findMany({
       where: {
         ...where,
+        // Week 8 Task 2: nobody reorders into the damaged-goods warehouse
+        AND: [{ inventory: { isDamaged: false } }],
         product: {
           deletedAt: null,
           itemType: ItemType.STOCK,

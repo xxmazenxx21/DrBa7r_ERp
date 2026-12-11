@@ -118,8 +118,8 @@ It DROPS and re-creates the `_test` database every run; the clock is fixed at 20
 **Week 8 (the 7 rules):**
 1. The image's bytes live in `ProductImage` only: never in a product answer, the audit log or the logs.
 2. The money of CT, SW, MO goes only through `JournalService`, the stock only through `StockService`, both in the same tx.
-3. `damagedWarehouseId(tx, branchId)` is the only place that finds / makes the damaged warehouse; "not a damaged warehouse" is ONE function everyone uses (Task 2).
-4. The sales return's warehouse decides everything (entry + cash box); how its entry is built doesn't change (Task 2).
+3. `damagedWarehouseId()` (`src/inventory/damaged-warehouse.ts`) is the only place that finds / makes the damaged warehouse; `assertNotDamaged()` (same file) is the ONE "not a damaged warehouse" guard (invoices, quotations, opening stock).
+4. The sales return's warehouse (SOUND = the invoice's, DAMAGED = the damaged one) decides everything (entry + cash box); how its entry is built doesn't change.
 5. The warranty is worked out by the server, never sent by the client (Task 3).
 6. Branch scope on CT, SW, MO and the reports.
 7. `npm run test:e2e` green after every task; the only old numbers that change: the counts (permissions 79 → 92, default chart 32 → 35).
@@ -146,7 +146,7 @@ It DROPS and re-creates the `_test` database every run; the clock is fixed at 20
 
 ## Modules (one line each; details: `doc/ARCHITECTURE.md` §3.5.N)
 
-Permission groups (`src/utils/permissions/permissions.ts`): البيانات الأساسية · المخزن · المشتريات · المبيعات · حركة المخزن · الحسابات · التقارير · الأسطول · الصيانة · الإدارة · خاصة (92 keys, 11 groups). Dropdown GETs (branch, inventory, categories, item-unit, currency, settings) are `@AnyUser()`. Who may call what: `doc/week5/permissions.txt` (223 endpoints).
+Permission groups (`src/utils/permissions/permissions.ts`): البيانات الأساسية · المخزن · المشتريات · المبيعات · حركة المخزن · الحسابات · التقارير · الأسطول · الصيانة · الإدارة · خاصة (92 keys, 11 groups). Dropdown GETs (branch, inventory, categories, item-unit, currency, settings) are `@AnyUser()`. Who may call what: `doc/week5/permissions.txt` (230 endpoints).
 
 | § | Module | Route prefix | Permissions (group) |
 |---|---|---|---|
@@ -187,6 +187,7 @@ Permission groups (`src/utils/permissions/permissions.ts`): البيانات ا�
 | 3.5.36 | `vehicle-expenses` | `/vehicle-expenses` | `vehicle-expenses.*` (الأسطول) |
 | 3.5.37 | `vehicle-days` | `/vehicle-days` | `vehicle-days.*` (الأسطول) |
 | 3.5.38 | `cash-transfers` | `/cash-transfers` | `cash-transfers.*` (الحسابات) |
+| 3.5.39 | `scrap-notes` | `/scrap-notes` | `scrap-notes.*` (المخزن) |
 
 Special keys (خاصة): `cost.view` (sees the cost keys), `branches.all` (no branch scope). The system administrator (`role-superadmin`, `isSuperAdmin`) passes everything.
 
@@ -207,7 +208,7 @@ Special keys (خاصة): `cost.view` (sees the cost keys), `branches.all` (no br
 - The task list is `doc/week8/Week_8_Tasks.pdf` (5 tasks: after-sales service). **ONE task per request**: read section 0, section 1 and that task only. If something is unclear or conflicts with the code, STOP and ask. Tasks 2 and 3 are the most dangerous (the owner reviews each before the next). **Week 6 Tasks 10 and 11 stay postponed: the owner decides when; don't touch the installer.**
 - The idea: nothing is a separate system. A damaged-goods warehouse = a normal `Inventory` (`isDamaged`), a bank = a cash account under acc-1102, an out-of-warranty repair = a normal sales invoice. New documents: CT (cash transfer), SW (scrap note), MO (maintenance order). The 18 decisions, the story and the accounts: `doc/week8/00-overview.txt`.
 - Tasks: 1 setup (the whole schema in ONE migration `week8_service`, 3 accounts, 13 permissions) + product image + `cash-transfers` (W8-0 … W8-4); 2 damaged goods: damaged warehouse, `SalesReturn.condition`, `scrap-notes` (no steps of its own); 3 `maintenance-orders` (W8-5 … W8-18); 4 scrap rate + maintenance reports (W8-19 … W8-23); 5 docs + `week8flow.txt` + the big test. Tasks 2 - 4 have NO migration. 28 new endpoints (213 → 241). Story end: بنك مصر 4,495.00 · cash 4,742.56 · النور 1,050.40 · scrap 421.36 · warranty 400.00 · trial balance 19,871.80.
-- **Done** (on `dev`): Task 1 (223 endpoints; e2e 180 + 1 skipped; after W8-4: JE-2026-000031, بنك مصر 4,495.00, cash 4,571.56, trial balance 16,309.80). **Next: the owner's review, then Task 2.** Log: `doc/PROJECT_HISTORY.md` "Week 8 progress".
+- **Done** (on `dev`): Task 1 (223 endpoints; e2e 180 + 1 skipped; after W8-4: JE-2026-000031, بنك مصر 4,495.00, cash 4,571.56, trial balance 16,309.80); Task 2 (230 endpoints; e2e unchanged). **Next: Task 3.** Log: `doc/PROJECT_HISTORY.md` "Week 8 progress".
 - Accounts by id, never by code: acc-5103 الهالك والتالف (SCRAP_EXPENSE), acc-5104 مصروفات الضمان (WARRANTY_EXPENSE), acc-5207 مصروفات بنكية (BANK_CHARGES).
 
 ## Week 7 progress

@@ -37,6 +37,7 @@ import {
 } from './stock-entries';
 import { buildVoucherEntry } from './voucher-entries';
 import { buildCashTransferEntry } from './cash-entries';
+import { buildScrapNoteEntry } from './service-entries';
 import {
   buildVehicleDayEntry,
   buildVehicleExpenseEntry,
@@ -122,6 +123,7 @@ const KEYED_SOURCES: ReadonlySet<JournalSource> = new Set<JournalSource>([
   JournalSource.VX,
   JournalSource.VD,
   JournalSource.CT,
+  JournalSource.SW,
   JournalSource.OPENING_STOCK,
   JournalSource.STOCK_ADJUSTMENT,
 ]);
@@ -136,10 +138,13 @@ type TradeDocumentType = 'PI' | 'PR' | 'SI' | 'SR';
  * documents (Task 4) + stock transfer ST and stock count SC (Task 5) +
  * receipt voucher RV and payment voucher PV (Task 7) + vehicle expense VX
  * (Week 7 Task 2) + vehicle day VD (Week 7 Task 3) + cash transfer CT
- * (Week 8 Task 1).
+ * (Week 8 Task 1) + scrap note SW (Week 8 Task 2).
  */
 export type EntryDocumentType =
-  TradeDocumentType | 'ST' | 'SC' | 'RV' | 'PV' | 'VX' | 'VD' | 'CT';
+  TradeDocumentType | 'ST' | 'SC' | 'RV' | 'PV' | 'VX' | 'VD' | 'CT' | 'SW';
+
+/** The documents whose cancel moves stock (reverseDocument() reads those movements). */
+type StockDocumentType = TradeDocumentType | 'ST' | 'SW';
 
 /** The voucherType that each voucher document type must have. */
 const VOUCHER_TYPE = { RV: VoucherType.RECEIPT, PV: VoucherType.PAYMENT };
@@ -160,7 +165,7 @@ const DOCUMENT_MOVEMENT: Record<TradeDocumentType, StockMovementType> = {
  * can differ from what came in; the difference goes to INVENTORY_VARIANCE.
  */
 const CANCEL_MOVEMENTS: Record<
-  TradeDocumentType | 'ST',
+  StockDocumentType,
   readonly StockMovementType[]
 > = {
   PI: [StockMovementType.PURCHASE_CANCEL],
@@ -171,6 +176,7 @@ const CANCEL_MOVEMENTS: Record<
     StockMovementType.TRANSFER_OUT_CANCEL,
     StockMovementType.TRANSFER_IN_CANCEL,
   ],
+  SW: [StockMovementType.SCRAP_CANCEL], // the cost they left with
 };
 
 /** A line of a reversing entry (no index: it is never a user's input). */
@@ -247,7 +253,8 @@ const fail = (message: string, code: ErrorCode, field: string) =>
  *   also 'ST' | 'SC' (stock transfer / count, stock-entries.ts, Task 5),
  *   'RV' | 'PV' (receipt / payment voucher, voucher-entries.ts, Task 7),
  *   'VX' / 'VD' (vehicle expense / day, fleet-entries.ts, Week 7 Tasks 2, 3)
- *   and 'CT' (cash transfer, cash-entries.ts, Week 8 Task 1).
+ *   'CT' (cash transfer, cash-entries.ts, Week 8 Task 1) and 'SW' (scrap
+ *   note, service-entries.ts, Week 8 Task 2).
  * - recordStockAdjustment(tx, result, 'OPENING' | 'ADJUSTMENT', userId): the
  *   entry of POST / PATCH / DELETE product-inventory (Task 5).
  * - recordPartyOpening / replacePartyOpening: the opening balance of a
@@ -629,17 +636,17 @@ export class JournalService {
 
   /**
    * The reversing lines of a document whose cancel moved stock (PI PR SI SR
-   * ST): the mirror of the original, but every INVENTORY line is replaced by
+   * ST SW): the mirror of the original, but every INVENTORY line is replaced by
    * the value of the document's CANCEL movements in that warehouse
    * (Σ totalCost: + = goods came back in = debit, - = goods went out =
    * credit; the line keeps the original line's place, branch and
    * description). Whatever is then needed to balance -> ONE
    * INVENTORY_VARIANCE line "فرق تكلفة إلغاء <code>" (debit or credit).
-   * A cancel at the SAME cost (PR, SI) gives difference 0 = the pure mirror.
+   * A cancel at the SAME cost (PR, SI, SW) gives difference 0 = the pure mirror.
    */
   private async cancelReversalLines(
     tx: Tx,
-    type: TradeDocumentType | 'ST',
+    type: StockDocumentType,
     id: string,
     original: EntryWithLines,
   ): Promise<ReversalLine[]> {
@@ -784,7 +791,9 @@ export class JournalService {
               ? await this.vehicleDayEntryInput(tx, id, userId)
               : type === 'CT'
                 ? await this.cashTransferEntryInput(tx, id, userId)
-                : await this.tradeEntryInput(tx, type, id, userId);
+                : type === 'SW'
+                  ? await this.scrapNoteEntryInput(tx, id, userId)
+                  : await this.tradeEntryInput(tx, type, id, userId);
   }
 
   /** Writes the entry, unless every amount is 0 (then nothing, null). */
@@ -1085,12 +1094,41 @@ export class JournalService {
     });
   }
 
+  /** SW (Week 8 Task 2): the scrap note, its warehouse, its SCRAP movements. */
+  private async scrapNoteEntryInput(
+    tx: Tx,
+    id: string,
+    userId: string,
+  ): Promise<RecordEntryInput> {
+    const doc = await tx.scrapNote.findUniqueOrThrow({
+      where: { id },
+      include: {
+        warehouse: { select: { id: true, name: true, branchId: true } },
+      },
+    });
+    this.assertHasEffect('SW', doc);
+    const movements = await tx.stockMovement.findMany({
+      where: { sourceType: 'SW', sourceId: id, type: StockMovementType.SCRAP },
+      select: { totalCost: true },
+      orderBy: { id: 'asc' },
+    });
+    return buildScrapNoteEntry({
+      id: doc.id,
+      code: doc.code,
+      date: doc.scrapDate,
+      branchId: doc.branchId,
+      warehouse: doc.warehouse,
+      movements,
+      userId,
+    });
+  }
+
   /**
    * Cancels the automatic entry of a document: the LAST step of its cancel(),
    * in the same transaction, AFTER its cancel movements (the backfill of
    * Task 6 calls it too, for CANCELLED documents). The entry becomes
    * CANCELLED and a reversing entry with the same date is POSTED.
-   * PI PR SI SR ST: the reversal's INVENTORY lines = the document's CANCEL
+   * PI PR SI SR ST SW: the reversal's INVENTORY lines = the document's CANCEL
    * movements, the difference -> one 5102 line (cancelReversalLines, rule 7).
    * RV PV VX VD CT (no stock): the pure mirror (reverseBySource). SC has no cancel.
    * A document with no entry (posted before Task 4 and not backfilled yet)

@@ -2,6 +2,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsDateString,
+  IsEnum,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -11,6 +12,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { ReturnCondition } from '../../../generated/prisma/enums.js';
 import { MaxDecimalPlaces } from '../../utils/validation/max-decimal-places';
 import { IsOptionalNotNull, Trim } from '../../utils/validation/optional';
 import { SalesReturnLineDto } from './sales-return-line.dto';
@@ -26,6 +28,12 @@ export class CreateSalesReturnDto {
   // تاريخ المرتجع "2026-11-28"
   @IsDateString()
   returnDate: string;
+
+  // حالة المرتجع: SOUND سليم (default) / DAMAGED تالف, for the whole return
+  // (Week 8 Task 2). DAMAGED -> the goods go to the damaged-goods warehouse.
+  @IsOptionalNotNull()
+  @IsEnum(ReturnCondition)
+  condition?: ReturnCondition;
 
   // سبب الإرجاع. null clears.
   @IsOptional()
@@ -51,7 +59,8 @@ export class CreateSalesReturnDto {
   @IsNotEmpty()
   branchId?: string;
 
-  // المخزن: optional; when sent it must be the invoice's warehouse
+  // المخزن: optional; when sent it must be the invoice's warehouse (a DAMAGED
+  // return: the branch's damaged-goods warehouse)
   @IsOptionalNotNull()
   @IsString()
   @IsNotEmpty()

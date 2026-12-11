@@ -564,6 +564,7 @@ Where it comes from (ONE query, then the comparison in code: Prisma can't
 compare two columns): every ACTIVE ProductInventory row (quantity 0 too) of
 an ACTIVE STOCK product whose reorderLimit > 0 AND whose quantity there is ≤
 reorderLimit. The limit is on the PRODUCT (the same for every warehouse).
+The damaged-goods warehouses are skipped (Week 8 Task 2).
 Order: shortage from the largest; equal shortages keep warehouse name /
 product code order. No cost key. The three imported items have reorderLimit
 0, so they are never listed. The Dashboard's lowStock is this same list

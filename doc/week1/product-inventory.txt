@@ -120,6 +120,8 @@ PRODUCT INVENTORY APIs
 
    Error Responses:
    - 404 { "statusCode": 404, "message": "Inventory not found", "error": "Not Found", "code": "NOT_FOUND", "field": null }
+   - 400 the damaged-goods warehouse (Week 8 Task 2)
+     { "statusCode": 400, "message": "This is the damaged-goods warehouse: it can't be used here", "error": "Bad Request", "code": "BAD_REQUEST", "field": "warehouseId" }
    - 400 { "statusCode": 400, "message": "productId does not exist", "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "productId" }
          (productId missing OR deleted. Was 404 "Product not found" before UPDATE 3)
    - 400 { "statusCode": 400, "message": "Product inventory already exists", "error": "Bad Request", "code": "ALREADY_EXISTS", "field": "productId" }

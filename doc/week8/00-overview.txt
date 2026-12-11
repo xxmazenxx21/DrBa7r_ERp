@@ -13,6 +13,8 @@ The Week 8 files:
   doc/week8/CHANGES_TO_PREVIOUS_WEEKS.txt   every change to Weeks 1 - 7
   doc/week8/product-image.txt               the product image + warrantyMonths (Task 1)
   doc/week8/cash-transfers.txt              the cash transfers CT (Task 1)
+  doc/week8/scrap-notes.txt                 the damaged warehouse, the return's condition and
+                                            the scrap notes SW (Task 2)
   doc/week5/permissions.txt                 who may call EVERY endpoint (generated from the
                                             code; it stays in doc/week5 and lists all weeks)
 
@@ -53,8 +55,8 @@ brush Maadi 2 · damaged 0 · scrap 421.36 · warranty 400.00 · trial balance
 19,871.80 = 19,871.80.
 
 
-Where we are: Task 1 done
--------------------------
+Where we are: Tasks 1 - 2 done
+------------------------------
 Task 1 (setup + product image + cash transfers) adds the WHOLE schema of the
 week in ONE migration (week8_service; Tasks 2 - 4 have no migration), the 3
 accounts, the 13 permissions, 10 endpoints (213 + 10 = 223):
@@ -69,6 +71,16 @@ accounts, the 13 permissions, 10 endpoints (213 + 10 = 223):
   - e2e W8-0 ... W8-4 (test/e2e/steps/week8.ts) and the same in requests.http
     "WEEK 8 - THE BIG TEST". After them: JE-2026-000031, Bank Misr 4,495.00,
     cash 4,571.56, trial balance 16,309.80 = 16,309.80.
+
+Task 2 (damaged goods, doc/week8/scrap-notes.txt): no migration, 7 endpoints
+(223 + 7 = 230):
+  - src/inventory/damaged-warehouse.ts: damagedWarehouseId() (finds / makes the
+    branch's damaged warehouse) and assertNotDamaged() (the ONE guard: invoices,
+    quotations, opening stock).
+  - sales returns: condition SOUND / DAMAGED (DAMAGED -> the damaged warehouse).
+  - scrap notes: /scrap-notes, entry 5103 debit / 1104 credit.
+  - the reorder report and the Dashboard's low stock skip the damaged warehouses.
+  Its big-test steps are W8-16 ... W8-18 (with Task 3).
 
 
 The 18 decisions of Week 8 (taken; don't change them without asking the owner)
@@ -164,7 +176,15 @@ The new endpoints (213 + 28 = 241 at the end of the week)
     DELETE /cash-transfers/:id                cash-transfers.create
     POST   /cash-transfers/:id/post           cash-transfers.post
     POST   /cash-transfers/:id/cancel         cash-transfers.cancel
-  Task 2 (7): scrap-notes · Task 3 (9): maintenance-orders · Task 4 (2): reports
+  Task 2 (7, doc/week8/scrap-notes.txt):
+    POST   /scrap-notes                       scrap-notes.create
+    GET    /scrap-notes                       scrap-notes.view
+    GET    /scrap-notes/:id                   scrap-notes.view
+    PATCH  /scrap-notes/:id                   scrap-notes.create
+    DELETE /scrap-notes/:id                   scrap-notes.create
+    POST   /scrap-notes/:id/post              scrap-notes.post
+    POST   /scrap-notes/:id/cancel            scrap-notes.cancel
+  Task 3 (9): maintenance-orders · Task 4 (2): reports
 
 
 The 3 new accounts (migration week8_service, fixed ids)

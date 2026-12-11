@@ -8,11 +8,13 @@ import { Prisma } from '../../generated/prisma/client.js';
 import {
   DocumentStatus,
   ItemType,
+  ReturnCondition,
   StockMovementType,
 } from '../../generated/prisma/enums.js';
 import { NumberingService } from '../numbering/numbering.service';
 import { StockService } from '../stock/stock.service';
 import { JournalService } from '../journal/journal.service';
+import { damagedWarehouseId } from '../inventory/damaged-warehouse';
 import type { AuthUser } from '../guards/auth.guard';
 import {
   assertBranchInScope,
@@ -57,6 +59,7 @@ interface ReturnLineInput {
 
 interface ReturnInput {
   returnDate: Date;
+  condition: ReturnCondition;
   reason: string | null;
   salesInvoiceId: string;
   customerId?: string;
@@ -130,6 +133,11 @@ const notPosted = (status: DocumentStatus) =>
  * invoice's warehouse, at the cost they left with (decision 2 + rule 5 of
  * Week 3). Reads the sales-invoice tables directly; does not import the
  * sales-invoices module and never writes invoices.
+ *
+ * condition (Week 8 Task 2): SOUND (the default) = exactly the above; DAMAGED
+ * = the goods go to the branch's damaged-goods warehouse instead. Only
+ * ret.warehouseId differs: post, cancel and the entry just follow it (the
+ * cost, the 1104 lines, the refund from the branch's cash box).
  */
 @Injectable()
 export class SalesReturnsService {
@@ -237,7 +245,9 @@ export class SalesReturnsService {
    * Checks a whole return and computes everything to save (create + update):
    *   - salesInvoiceId: an active POSTED invoice (else 400, field
    *     salesInvoiceId). Customer, branch and warehouse = the invoice's
-   *     (sent and different -> 400 on that field).
+   *     (sent and different -> 400 on that field). A DAMAGED return's
+   *     warehouse is set by the caller, inside its transaction
+   *     (returnWarehouse()): here header.warehouseId is still the invoice's.
    *   - every line points to a line of THAT invoice (salesInvoiceLineId);
    *     product, unit, factor come from it, and
    *       unitPrice     = invoice lineTotal / quantity (line discount included)
@@ -270,10 +280,16 @@ export class SalesReturnsService {
       'invoiceDate',
     );
 
+    const sound = input.condition === ReturnCondition.SOUND;
     for (const [field, sent, expected, what] of [
       ['customerId', input.customerId, invoice.customerId, 'customer'],
       ['branchId', input.branchId, invoice.branchId, 'branch'],
-      ['warehouseId', input.warehouseId, invoice.warehouseId, 'warehouse'],
+      [
+        'warehouseId',
+        sound ? input.warehouseId : undefined,
+        invoice.warehouseId,
+        'warehouse',
+      ],
     ] as const) {
       if (sent !== undefined && sent !== expected) {
         throw badRequest(
@@ -285,11 +301,13 @@ export class SalesReturnsService {
     }
     await assertExists(this.prisma.customer, 'customerId', invoice.customerId);
     await assertExists(this.prisma.branch, 'branchId', invoice.branchId);
-    await assertWarehouseInBranch(
-      this.prisma,
-      invoice.warehouseId,
-      invoice.branchId,
-    );
+    if (sound) {
+      await assertWarehouseInBranch(
+        this.prisma,
+        invoice.warehouseId,
+        invoice.branchId,
+      );
+    }
 
     const lineRows: Prisma.SalesReturnLineCreateWithoutSalesReturnInput[] =
       await Promise.all(
@@ -353,6 +371,7 @@ export class SalesReturnsService {
     return {
       header: {
         returnDate: input.returnDate,
+        condition: input.condition,
         reason: input.reason,
         salesInvoiceId: invoice.id,
         customerId: invoice.customerId,
@@ -368,6 +387,40 @@ export class SalesReturnsService {
     };
   }
 
+  /**
+   * The warehouse of a return: the invoice's (SOUND), or the branch's
+   * damaged-goods warehouse (DAMAGED, Week 8 Task 2; made now when the branch
+   * has none yet). `sent` = the warehouseId of the request: with DAMAGED it
+   * must be that warehouse, else 400 field warehouseId (and, the transaction
+   * being rolled back, no warehouse is made).
+   */
+  private async returnWarehouse(
+    tx: Tx,
+    header: {
+      condition: ReturnCondition;
+      branchId: string;
+      warehouseId: string;
+    },
+    sent: string | undefined,
+    user: AuthUser,
+  ): Promise<string> {
+    if (header.condition !== ReturnCondition.DAMAGED) return header.warehouseId;
+    const warehouseId = await damagedWarehouseId(
+      tx,
+      header.branchId,
+      user,
+      this.audit,
+    );
+    if (sent !== undefined && sent !== warehouseId) {
+      throw badRequest(
+        "warehouseId must be the branch's damaged-goods warehouse",
+        ErrorCode.BAD_REQUEST,
+        'warehouseId',
+      );
+    }
+    return warehouseId;
+  }
+
   // ------------------------------------------------------------ CRUD
 
   /** POST /sales-returns: a new DRAFT return (no stock effect yet). */
@@ -376,6 +429,7 @@ export class SalesReturnsService {
     const built = await this.build(
       {
         returnDate: toDate(dto.returnDate),
+        condition: dto.condition ?? ReturnCondition.SOUND,
         reason: dto.reason ?? null,
         salesInvoiceId: dto.salesInvoiceId,
         customerId: dto.customerId,
@@ -388,10 +442,17 @@ export class SalesReturnsService {
       user,
     );
     const { id } = await this.prisma.$transaction(async (tx) => {
+      const warehouseId = await this.returnWarehouse(
+        tx,
+        built.header,
+        dto.warehouseId,
+        user,
+      );
       const code = await this.numbering.next(tx, 'SR', built.header.returnDate);
       const created = await tx.salesReturn.create({
         data: {
           ...built.header,
+          warehouseId,
           code,
           createdBy: userId,
           lines: { create: built.lineRows },
@@ -418,6 +479,7 @@ export class SalesReturnsService {
       customerId: query.customerId,
       salesInvoiceId: query.salesInvoiceId,
       status: query.status,
+      condition: query.condition,
       returnDate: dateFilter(query.dateFrom, query.dateTo),
       ...branchWhere(user),
     };
@@ -460,10 +522,11 @@ export class SalesReturnsService {
         returnDate: dto.returnDate
           ? toDate(dto.returnDate)
           : current.returnDate,
+        condition: dto.condition ?? current.condition,
         reason: dto.reason !== undefined ? dto.reason : current.reason,
         salesInvoiceId: dto.salesInvoiceId ?? current.salesInvoiceId,
-        // customer / branch / warehouse always follow the invoice; a value
-        // sent is only checked against it
+        // customer / branch / warehouse always follow the invoice (a DAMAGED
+        // return: the damaged-goods warehouse); a value sent is only checked
         customerId: dto.customerId,
         branchId: dto.branchId,
         warehouseId: dto.warehouseId,
@@ -502,10 +565,17 @@ export class SalesReturnsService {
         where: { id },
         include: { _count: { select: { lines: true } } },
       });
+      const warehouseId = await this.returnWarehouse(
+        tx,
+        built.header,
+        dto.warehouseId,
+        user,
+      );
       const after = await tx.salesReturn.update({
         where: { id },
         data: {
           ...built.header,
+          warehouseId,
           lines: { deleteMany: {}, create: built.lineRows },
         },
       });

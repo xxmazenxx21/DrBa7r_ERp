@@ -3,17 +3,19 @@ FRONTEND - READ THIS FIRST (Week 8 backend changes: after-sales service)
 
 >>> Check the "Last update" line below after every pull.
 
-Last update: Week 8 Task 1 (setup + the product image + the cash transfers):
-10 new endpoints (PART 1). The roles screen gets 92 permissions in 11 groups
-(a new group "الصيانة"), the chart of accounts gets 3 accounts, every product
-answer has image + warrantyMonths: PART 0 entries 0.1 - 0.5.
+Last update: Week 8 Task 2 (damaged goods): sales returns have a condition
+(سليم / تالف), a branch can have a damaged-goods warehouse that invoices,
+quotations and the opening stock refuse (PART 0 entries 0.6 - 0.9), and a new
+screen, the scrap notes (PART 2: 7 new endpoints).
+Before it: Task 1 (the product image + the cash transfers: PART 1, 0.1 - 0.5).
 
 Changes to screens you already built (Weeks 1 - 7): PART 0 - check it first.
-The product image + the cash transfers: PART 1. (The damaged goods + scrap
-notes = Task 2, the maintenance orders = Task 3, the reports = Task 4: not yet.)
+The product image + the cash transfers: PART 1. The damaged goods + the scrap
+notes: PART 2. (The maintenance orders = Task 3, the reports = Task 4: not yet.)
 The whole Week 8 plan (the story, the 18 decisions, the 7 rules, the 3 new
 accounts, the 13 new permissions): doc/week8/00-overview.txt.
-The APIs in detail: doc/week8/product-image.txt, doc/week8/cash-transfers.txt.
+The APIs in detail: doc/week8/product-image.txt, doc/week8/cash-transfers.txt,
+doc/week8/scrap-notes.txt.
 Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks).
 Week 7 stays in doc/FRONTEND_WEEK7_READ_FIRST.txt.
 
@@ -37,9 +39,9 @@ body, what you must do and a suggested Arabic message.
             محاسب 59 (0.2).
     You must: nothing if you show / hide with "is the key in
             user.permissions?". Don't hard-code a count. Show the menu item
-            "تحويل النقدية" for cash-transfers.view (PART 1). The screens of
-            scrap-notes.*, maintenance.* and reports.service come with
-            Tasks 2 - 4: no menu item for them yet.
+            "تحويل النقدية" for cash-transfers.view (PART 1) and "إذن هالك" for
+            scrap-notes.view (PART 2). The screens of maintenance.* and
+            reports.service come with Tasks 3 - 4: no menu item for them yet.
 
 0.2 Roles screen - 92 permissions in 11 groups, a new group "الصيانة" (Task 1)
     Request: GET /permissions
@@ -98,18 +100,68 @@ body, what you must do and a suggested Arabic message.
     Suggested Arabic: "مدة الضمان لازم تكون من 0 لـ 120 شهر".
 
 0.5 Small new keys you will see (Task 1)
-    - GET /inventory ... (warehouses): "isDamaged": false. (Task 2 uses it.)
-    - sales returns: "condition": "SOUND". (Task 2 uses it. Don't send it yet:
-      400.)
+    - GET /inventory ... (warehouses): "isDamaged" (0.6).
+    - sales returns: "condition" (0.8).
     - a product inside another answer (a document's line ...) may have
       "warrantyMonths", never "image".
-    - GET /journal-entries: sourceType can be CT (تحويل نقدية); SW and MO are
-      accepted by the filter, no entry has them yet. GET /audit-logs: entityType
+    - GET /journal-entries: sourceType can be CT (تحويل نقدية); SW is 0.9, MO is
+      accepted by the filter, no entry has it yet. GET /audit-logs: entityType
       CashTransfer (تحويل نقدية); a product's line may have changes { "image":
       "added" | "removed", "mimeType", "sizeBytes" }: these are plain values,
       not { from, to }.
     You must: add the label "CT" = "تحويل نقدية" to the sourceType labels, and
             let the audit screen show a plain value in changes.
+
+0.6 Warehouse dropdowns - the damaged-goods warehouse (Task 2)
+    Requests: GET /inventory, GET /inventory/branch/:branchId
+    BEFORE: "isDamaged" was always false.
+    AFTER:  a branch may have ONE warehouse with "isDamaged": true, e.g.
+            "تالف - فرع المعادي". It appears by itself after the first damaged
+            return (0.8). It is NOT created from the warehouses screen.
+    These screens REFUSE it (create and edit): sales invoices, sales quotations,
+    purchase invoices, purchase quotations, converting a quotation, the opening
+    stock (POST /product-inventory/inventory/:id and POST /import/opening-stock):
+      400 { "statusCode": 400, "message": "This is the damaged-goods warehouse: it can't be used here",
+            "error": "Bad Request", "code": "BAD_REQUEST", "field": "warehouseId" }
+    These accept it: sales returns (0.8), purchase returns, stock transfers (from
+    it and into it), stock counts, scrap notes, the stock reports.
+    You must: in the first list of screens, leave it out of the warehouse
+            dropdown: warehouses.filter((w) => !w.isDamaged). In the warehouses
+            list show a badge "تالف".
+    Suggested Arabic: "ده مخزن التالف: مينفعش يتستخدم هنا".
+
+0.7 Reorder report + Dashboard "lowStock" - skip the damaged warehouses (Task 2)
+    Requests: GET /reports/reorder, GET /dashboard
+    BEFORE: every warehouse.
+    AFTER:  a damaged-goods warehouse is never in the rows (nobody reorders
+            damaged goods). GET /reports/stock-value still has it.
+    You must: nothing.
+
+0.8 Sales returns screen - the condition سليم / تالف (Task 2)
+    Requests: POST /sales-returns, PATCH /sales-returns/:id, GET (list, one)
+    BEFORE: the goods always came back to the invoice's warehouse; "condition" in
+            the body -> 400.
+    AFTER:  an optional "condition": "SOUND" (the default: exactly as before) or
+            "DAMAGED". DAMAGED -> the answer's warehouseId / warehouse = the
+            branch's damaged warehouse:
+              POST { "returnDate": "2026-12-07", "salesInvoiceId": "...", "condition": "DAMAGED",
+                     "refundAmount": 0, "lines": [ { "salesInvoiceLineId": "...", "quantity": 1 } ] }
+              -> 201 { ..., "condition": "DAMAGED", "warehouse": { "id": "...", "name": "تالف - فرع المعادي" } }
+            GET /sales-returns?condition=DAMAGED filters. With DAMAGED, another
+            warehouseId in the body -> 400 BAD_REQUEST field warehouseId
+            "warehouseId must be the branch's damaged-goods warehouse".
+    You must: add "حالة البضاعة" (سليم / تالف, default سليم) to the return form, for
+            the whole return (mixed goods -> two returns), don't send
+            warehouseId; show the condition in the list and the details. With
+            تالف show "البضاعة هتدخل مخزن التالف". The refund of a damaged return
+            always comes from the branch's cash box.
+
+0.9 New labels (Task 2)
+    - stock movements / item card: type SCRAP "هالك", SCRAP_CANCEL "إلغاء هالك".
+    - GET /journal-entries, the ledgers and the statements: sourceType SW
+      "إذن هالك" (its document screen: /scrap-notes/:id).
+    - GET /audit-logs: entityType ScrapNote "إذن هالك".
+    You must: add the labels.
 
 
 =====================================================================
@@ -190,3 +242,52 @@ Exactly the shape of the voucher screens (list + form + post + cancel).
          التحويل ده اترحّل: مينفعش يتعدّل
    The balance is not checked: a cash box may go below zero (as in the
    vouchers).
+
+
+=====================================================================
+PART 2 - DAMAGED GOODS (البضاعة التالفة) + SCRAP NOTES (إذن هالك) (Task 2)
+=====================================================================
+Details, every field and every error: doc/week8/scrap-notes.txt.
+
+The way of a damaged piece: the customer returns it (sales return, تالف) -> it
+sits in «تالف - <الفرع>» -> then ONE of: a scrap note (هالك), a purchase return to
+the supplier from that warehouse, or a stock transfer back (it was fine).
+The damaged warehouse and the return's condition: PART 0, 0.6 and 0.8.
+
+THE SCRAP NOTES (a new screen under المخزن)
+------------------------------------------
+Exactly the shape of the stock transfers screens (list + form with lines + post
++ cancel).
+  POST   /scrap-notes               scrap-notes.create
+  GET    /scrap-notes               scrap-notes.view     (paginated)
+  GET    /scrap-notes/:id           scrap-notes.view
+  PATCH  /scrap-notes/:id           scrap-notes.create   (DRAFT)
+  DELETE /scrap-notes/:id           scrap-notes.create   (DRAFT)
+  POST   /scrap-notes/:id/post      scrap-notes.post
+  POST   /scrap-notes/:id/cancel    scrap-notes.cancel
+
+1. THE FORM: التاريخ scrapDate, المخزن warehouseId (every warehouse, the damaged one
+   too; no branch field: the server takes the warehouse's), ملاحظات notes, and the
+   lines: الصنف productId (STOCK products only), الوحدة itemUnitId, الكمية quantity,
+   السبب reason, المورد المسؤول supplierId (optional), ملاحظات notes. A product once
+   per note.
+     { "scrapDate": "2026-12-07", "warehouseId": "...",
+       "lines": [ { "productId": "...", "itemUnitId": "...", "quantity": 2, "reason": "BROKEN" } ] }
+   reason: BROKEN كسر · EXPIRED صلاحية منتهية · DEFECT عيب صناعة · LOST فقد · OTHER أخرى
+   The supplier is for the reports only: his balance doesn't change.
+2. THE LIST: filters status, branchId, warehouseId, productId, reason, supplierId,
+   dateFrom, dateTo. Columns: code, scrapDate, warehouse.name (a badge "تالف" when
+   warehouse.isDamaged), _count.lines, status.
+3. POST (ترحيل): the goods leave at their average cost; the lines get unitCost /
+   totalCost (absent without cost.view) and the note its journalEntry.code (5103
+   debit / 1104 credit). CANCEL (إلغاء): everything back.
+   أمين مخزن writes the draft, محاسب posts it: show each button by its permission.
+4. Errors to show:
+     400 INSUFFICIENT_STOCK lines.N.quantity "Insufficient stock: available 1, requested 2"
+         الكمية في المخزن مش كفاية
+     400 BAD_REQUEST lines.N.productId "This product is already on another line of the scrap note"
+         الصنف ده متكرر في الإذن
+     400 BAD_REQUEST lines.N.productId (a SERVICE product)
+         الخدمة ملهاش مخزون
+     409 INVALID_STATUS "This scrap note is POSTED: only a DRAFT scrap note can be edited"
+         الإذن ده اترحّل: مينفعش يتعدّل

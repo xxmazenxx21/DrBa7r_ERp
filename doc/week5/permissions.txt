@@ -19,7 +19,7 @@ Last column = which DEFAULT role passes (a role edited later on the roles screen
 may differ): A = role-admin (مدير), C = role-accountant (محاسب),
 S = role-sales (بياع), K = role-storekeeper (أمين مخزن), V = role-viewer (عرض فقط).
 
-Endpoints: 223 (@Permissions 197, @PermissionsAny 8, @AnyUser 15, @Public 3)
+Endpoints: 230 (@Permissions 204, @PermissionsAny 8, @AnyUser 15, @Public 3)
 
 AppController   (src/app.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
@@ -366,3 +366,13 @@ CashTransfersController   (src/cash-transfers/cash-transfers.controller.ts)
   DELETE  /cash-transfers/:id                          cash-transfers.create                                                      A C . . .
   POST    /cash-transfers/:id/post                     cash-transfers.post                                                        A C . . .
   POST    /cash-transfers/:id/cancel                   cash-transfers.cancel                                                      A C . . .
+
+ScrapNotesController   (src/scrap-notes/scrap-notes.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /scrap-notes                                 scrap-notes.create                                                         A . . K .
+  GET     /scrap-notes                                 scrap-notes.view                                                           A C . K V
+  GET     /scrap-notes/:id                             scrap-notes.view                                                           A C . K V
+  PATCH   /scrap-notes/:id                             scrap-notes.create                                                         A . . K .
+  DELETE  /scrap-notes/:id                             scrap-notes.create                                                         A . . K .
+  POST    /scrap-notes/:id/post                        scrap-notes.post                                                           A C . . .
+  POST    /scrap-notes/:id/cancel                      scrap-notes.cancel                                                         A C . . .

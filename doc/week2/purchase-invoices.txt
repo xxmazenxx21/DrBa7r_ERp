@@ -100,7 +100,7 @@ Header fields (Arabic label = what the screen shows)
   paymentType            طريقة الدفع          user              CASH / CREDIT (required)
   supplierId             المورد              user              an active supplier
   branchId               الفرع               user              an active branch
-  warehouseId            المخزن              user              REQUIRED, must belong to branchId
+  warehouseId            المخزن              user              REQUIRED, must belong to branchId (not the damaged-goods one, Week 8 Task 2)
   currencyId             العملة              user, optional    not sent = the default currency
   exchangeRate           سعر الصرف           server / user     see Currency rules
   subTotal               الإجمالي            server
@@ -244,6 +244,8 @@ PURCHASE INVOICE APIs
    - 400 missing expiry date
      { "statusCode": 400, "message": ["lines.1.expiryDate is required for this product (hasExpiryDate)"], "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "lines.1.expiryDate" }
    - 400 warehouseId / paymentType missing -> VALIDATION_FAILED
+   - 400 the damaged-goods warehouse (Week 8 Task 2)
+     { "statusCode": 400, "message": "This is the damaged-goods warehouse: it can't be used here", "error": "Bad Request", "code": "BAD_REQUEST", "field": "warehouseId" }
    - 400 sending code / status / totals / paid-remaining / stockUnitCost -> "property X should not exist"
 
 2) List

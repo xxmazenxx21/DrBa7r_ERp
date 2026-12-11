@@ -16,6 +16,7 @@ import { NumberingService } from '../numbering/numbering.service';
 import { ProductUnitsService } from '../product-units/product-units.service';
 import { StockService } from '../stock/stock.service';
 import { JournalService } from '../journal/journal.service';
+import { assertNotDamaged } from '../inventory/damaged-warehouse';
 import type { AuthUser } from '../guards/auth.guard';
 import {
   assertBranchInScope,
@@ -283,6 +284,7 @@ export class SalesInvoicesService {
       input.warehouseId,
       input.branchId,
     );
+    await assertNotDamaged(this.prisma, input.warehouseId);
     assertNotBefore(input.dueDate, input.invoiceDate, 'dueDate', 'invoiceDate');
     const currency = await resolveCurrency(
       this.prisma,
@@ -495,6 +497,7 @@ export class SalesInvoicesService {
     }
     if (dto.warehouseId !== undefined || dto.branchId !== undefined) {
       await assertWarehouseInBranch(this.prisma, warehouseId, branchId);
+      await assertNotDamaged(this.prisma, warehouseId);
     }
     const invoiceDate = dto.invoiceDate
       ? toDate(dto.invoiceDate)

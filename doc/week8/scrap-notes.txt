@@ -1,0 +1,234 @@
+DAMAGED GOODS + SCRAP NOTES (البضاعة التالفة + إذن الهالك, SW) - Week 8 Task 2
+============================================================================
+
+All answers are { message, data }; errors { statusCode, message, error, code, field }.
+Unknown body / query fields -> 400 "property X should not exist".
+
+The idea
+--------
+  a customer brings back a broken piece      something broke in our own warehouse
+            |                                              |
+  sales return, condition DAMAGED                          |
+            |                                              |
+  «تالف - فرع المعادي» (a normal warehouse,                |
+   made by itself the first time)                          |
+            |                                              |
+            +-------------> SCRAP NOTE (إذن هالك) <--------+
+                            the goods leave for good,
+                            their cost goes to 5103 الهالك والتالف
+  Or, instead of a scrap note: a purchase return to the supplier straight from
+  the damaged warehouse; or a transfer back when the piece turned out to be fine.
+
+=====================================================================
+A) THE DAMAGED WAREHOUSE (مخزن التالف)
+=====================================================================
+  - ONE per branch, "isDamaged": true in every GET /inventory answer. Name
+    "تالف - <branch name>" (the branch "فرع المعادي" -> "تالف - فرع المعادي"),
+    address "مخزن التالف".
+  - The server makes it by itself, the first time a DAMAGED return is saved in
+    that branch. There is no "create" for it: isDamaged in a POST / PATCH
+    /inventory body -> 400 VALIDATION_FAILED "property isDamaged should not exist".
+    It can be renamed like any warehouse.
+  - NOT allowed in it: sales invoices, sales quotations, purchase invoices,
+    purchase quotations (create, edit, and converting a quotation), and the
+    opening stock (POST /product-inventory/inventory/:id and the Excel import,
+    dryRun included):
+      { "statusCode": 400, "message": "This is the damaged-goods warehouse: it can't be used here",
+        "error": "Bad Request", "code": "BAD_REQUEST", "field": "warehouseId" }
+      Arabic: ده مخزن التالف: مينفعش يتستخدم هنا
+    -> leave it out of those screens' warehouse dropdown (filter !isDamaged).
+  - Allowed: sales returns (condition DAMAGED), stock transfers (from it and
+    into it), stock counts, purchase returns, scrap notes.
+  - Its stock keeps its cost: the stock-value report and account 1104 count it.
+    The reorder report and the Dashboard's low stock skip it.
+
+=====================================================================
+B) A SALES RETURN'S CONDITION (حالة البضاعة)
+=====================================================================
+  "condition" on POST / PATCH /sales-returns and in every answer, ?condition=
+  on the list: SOUND سليم (the default) | DAMAGED تالف. For the WHOLE return: some
+  pieces sound and some damaged -> two returns.
+  - SOUND: exactly as before.
+  - DAMAGED: warehouseId = the branch's damaged warehouse (set by the server;
+    don't send it. Sending another one -> 400 BAD_REQUEST field warehouseId
+    "warehouseId must be the branch's damaged-goods warehouse"). Everything else
+    is the same: the goods come back at the cost they were sold at, the customer
+    gets the same credit note. A refund (refundAmount) is paid from the branch's
+    cash box, also for a sale made from a vehicle.
+  - PATCH { "condition": ... } moves a DRAFT from one warehouse to the other.
+  Details: doc/week3/sales-returns.txt.
+
+=====================================================================
+C) SCRAP NOTES (إذن هالك)
+=====================================================================
+Access (Week 5 permissions, see doc/week5/permissions.txt):
+  GET /scrap-notes, GET /scrap-notes/:id             : scrap-notes.view
+  POST /scrap-notes, PATCH / DELETE /scrap-notes/:id : scrap-notes.create
+  POST /scrap-notes/:id/post                         : scrap-notes.post
+  POST /scrap-notes/:id/cancel                       : scrap-notes.cancel
+  - مدير all four; محاسب view + post + cancel (no create); أمين مخزن view + create
+    (no post); عرض فقط view.
+  - branch scope by the warehouse's branch: a user without branches.all sees only
+    his branch's notes; another branch's note -> 404 on every route; a warehouse
+    of another branch in the body -> 403 FORBIDDEN field warehouseId "You can only
+    work on your own branch".
+  - hidden cost: without cost.view the keys unitCost and totalCost of the lines
+    are absent.
+
+What is it?
+-----------
+Goods that leave a warehouse for good. Numbers SW-2026-000001 (by scrapDate's
+year), DRAFT -> POSTED -> CANCELLED:
+  - DRAFT     (مسودة): no effect. Edit and delete only here.
+  - POSTED    (مرحّل): the goods left the stock at their average cost, the entry
+               is written.
+  - CANCELLED (ملغي): the goods came back at the SAME cost, the entry is reversed.
+
+Fields (Arabic label = what the screen shows)
+---------------------------------------------
+  id               string
+  code             string                      رقم الإذن: SW-2026-000001 (server)
+  scrapDate        "2026-12-07T00:00:00.000Z"  التاريخ (send "2026-12-07")
+  status           DRAFT | POSTED | CANCELLED  الحالة
+  warehouseId      string                      المخزن (any warehouse, the damaged one included)
+  branchId         string                      الفرع (server: the warehouse's. Don't send it: 400)
+  notes            string | null               ملاحظات (max 500)
+  journalEntryId   string | null               القيد (set on post; stays the original entry after cancel)
+  postedDate / postedBy, cancelledDate / cancelledBy, createdDate / createdBy,
+  modifiedDate / modifiedBy, deletedAt (null)
+  + objects: branch { id, code, name }, warehouse { id, name, isDamaged },
+    journalEntry { id, code } | null, _count { lines }.
+  GET /:id and the create / update / post / cancel answers also have lines and
+  createdByUser / modifiedByUser / postedByUser / cancelledByUser { id, username } | null.
+
+  Line (البند):
+  productId        string                      الصنف (a STOCK product; once per note)
+  itemUnitId       string                      الوحدة (the primary unit or one of the product's units)
+  quantity         "2"                         الكمية (> 0, max 4 decimals)
+  reason           see below                   السبب
+  supplierId       string | null               المورد المسؤول (optional; for the reports only: his
+                                               balance doesn't change)
+  notes            string | null               ملاحظات (max 250)
+  baseQuantity     "2"                         (server) the quantity in the primary unit
+  unitCost         "10.6818" | null            (server) تكلفة القطعة: the warehouse's average, set on post
+  totalCost        "21.36" | null              (server) التكلفة, set on post
+  + objects: product, itemUnit { id, code, name }, supplier { id, code, name } | null.
+
+  reason:  BROKEN كسر · EXPIRED صلاحية منتهية · DEFECT عيب صناعة · LOST فقد · OTHER أخرى
+
+The journal entry (written by POST /:id/post, in the same transaction)
+-----------------------------------------------------------------------
+  1  5103 الهالك والتالف   debit   the cost of all the lines   (the warehouse's branch)
+  2  1104 المخزون          credit  the same                    (the warehouse)
+  entryDate = scrapDate, sourceType SW, sourceCode = its code, description
+  "إذن هالك SW-2026-000001 - مخزن المعادي".
+  Example (2 brushes at 10.6818): 5103 debit 21.36, 1104 credit 21.36.
+  Cancel: a reversing entry (same date). Goods whose cost is 0: no entry.
+
+---------------------------------------------------------
+SCRAP NOTES APIs
+---------------------------------------------------------
+
+1) POST /scrap-notes                            -> 201 a new DRAFT
+   Body: scrapDate*, warehouseId*, notes, lines* (at least one: productId*,
+   itemUnitId*, quantity*, reason*, supplierId, notes). Do NOT send code /
+   status / branchId / a cost.
+   {
+     "scrapDate": "2026-12-07",
+     "warehouseId": "<مخزن المعادي>",
+     "notes": "كسر في المخزن",
+     "lines": [
+       { "productId": "<فرشة>", "itemUnitId": "<قطعة>", "quantity": 2, "reason": "BROKEN" }
+     ]
+   }
+   Response 201: { "message": "Scrap note created successfully", "data": { ...the note, status "DRAFT" } }
+   Errors (N = the line, from 0):
+   - 400 VALIDATION_FAILED on a body field: no lines ("lines"), quantity 0
+     ("lines.0.quantity"), reason missing or unknown ("lines.0.reason") ...
+   - 400 DOES_NOT_EXIST: field warehouseId / lines.N.productId / lines.N.supplierId
+     "supplierId does not exist"
+   - 400 BAD_REQUEST field lines.N.productId: a SERVICE product
+     "Service items (SERVICE) have no stock"
+     Arabic: الخدمة ملهاش مخزون
+   - 400 BAD_REQUEST field lines.N.productId: the same product twice
+     "This product is already on another line of the scrap note"
+     Arabic: الصنف ده متكرر في الإذن
+   - 400 BAD_REQUEST field lines.N.itemUnitId "unit is not defined for this product"
+   - 403 FORBIDDEN field warehouseId (another branch, above)
+
+2) GET /scrap-notes                             -> 200 paginated list
+   Query (all optional): page, pageSize (1-100, default 20), status, branchId,
+   warehouseId, productId, reason, supplierId, dateFrom, dateTo (scrapDate,
+   inclusive). productId / reason / supplierId look at the lines: a note is
+   listed when ONE of its lines matches all the ones you sent.
+   Order: scrapDate newest first, then created newest first.
+   data = { "items": [ <note, no lines, no user objects> ], "meta": { page, pageSize, total, totalPages } }
+   message "Scrap notes returned successfully".
+
+3) GET /scrap-notes/:id                         -> 200 the note (all objects)
+   Example (posted):
+   {
+     "message": "Scrap note returned successfully",
+     "data": {
+       "id": "cmxifiu8w0002wdij9ac8tk86",
+       "code": "SW-2026-000001",
+       "scrapDate": "2026-12-07T00:00:00.000Z",
+       "status": "POSTED",
+       "branchId": "cmxiff1xm0003qkijhq2fpxq9",
+       "warehouseId": "cmxiff1y80005qkijvyb741pe",
+       "notes": "كسر في المخزن",
+       "journalEntryId": "cmxifiubp0007wdijmxldpyds",
+       "postedDate": "2026-12-07T08:00:31.673Z", "postedBy": "<user id>",
+       "cancelledDate": null, "cancelledBy": null,
+       "createdBy": "<user id>", "createdDate": "2026-12-07T08:00:31.616Z",
+       "modifiedBy": null, "modifiedDate": "2026-12-07T08:00:31.726Z",
+       "deletedAt": null,
+       "branch": { "id": "cmxiff1xm0003qkijhq2fpxq9", "code": "branch-934925", "name": "فرع المعادي" },
+       "warehouse": { "id": "cmxiff1y80005qkijvyb741pe", "name": "مخزن المعادي", "isDamaged": false },
+       "journalEntry": { "id": "cmxifiubp0007wdijmxldpyds", "code": "JE-2026-000032" },
+       "_count": { "lines": 1 },
+       "lines": [ {
+         "id": "cmxifiu950003wdijhdtu301s", "scrapNoteId": "cmxifiu8w0002wdij9ac8tk86",
+         "productId": "cmxiff20g000dqkij2wsqyo2l", "itemUnitId": "cmxiff1zb0009qkijh1l4l344",
+         "quantity": "2", "baseQuantity": "2", "reason": "BROKEN", "supplierId": null,
+         "unitCost": "10.6818", "totalCost": "21.36", "notes": null,
+         "product": { "id": "cmxiff20g000dqkij2wsqyo2l", "code": "PRD-500096", "name": "فرشة" },
+         "itemUnit": { "id": "cmxiff1zb0009qkijh1l4l344", "code": "unit-401045", "name": "قطعة" },
+         "supplier": null
+       } ],
+       "createdByUser": { "id": "<user id>", "username": "admin" },
+       "modifiedByUser": null,
+       "postedByUser": { "id": "<user id>", "username": "admin" },
+       "cancelledByUser": null
+     }
+   }
+   404 (missing, deleted, or of another branch):
+   { "statusCode": 404, "message": "Scrap note with id <id> not found", "error": "Not Found", "code": "NOT_FOUND", "field": null }
+
+4) PATCH /scrap-notes/:id                       -> 200 (DRAFT only)
+   Any of the POST fields; what you don't send stays. "lines", when sent,
+   REPLACES all the lines. null clears notes; null on another field -> 400.
+   Not DRAFT -> 409 INVALID_STATUS field status
+   "This scrap note is POSTED: only a DRAFT scrap note can be edited"
+
+5) DELETE /scrap-notes/:id                      -> 200 { data: null } (DRAFT only; 409 "... can be deleted")
+
+6) POST /scrap-notes/:id/post                   -> 201 POSTED, unitCost / totalCost on the lines, journalEntry { id, code }
+   - Not DRAFT (or pressed twice) -> 409 "This scrap note is POSTED: only a DRAFT scrap note can be posted"
+     Arabic: الإذن ده اترحّل قبل كده
+   - Not enough in the warehouse -> 400 INSUFFICIENT_STOCK field lines.N.quantity
+     "Insufficient stock: available 1, requested 2"; the note stays DRAFT.
+     Arabic: الكمية في المخزن مش كفاية
+
+7) POST /scrap-notes/:id/cancel                 -> 201 CANCELLED
+   Not POSTED -> 409 "This scrap note is DRAFT: only a POSTED scrap note can be cancelled"
+   Arabic: الإذن لازم يكون مرحّل عشان يتلغي
+
+Where else it shows
+-------------------
+  - the stock movements / the item card: types SCRAP "هالك" (-) and
+    SCRAP_CANCEL "إلغاء هالك" (+), sourceType SW.
+  - GET /journal-entries?sourceType=SW. The entry itself can't be cancelled
+    there: cancel the note.
+  - the income statement: 5103 is inside تكلفة المبيعات (costOfSales).
+  - the audit log: entityType ScrapNote (إذن هالك).
