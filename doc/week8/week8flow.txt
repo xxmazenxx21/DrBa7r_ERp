@@ -1,0 +1,1225 @@
+DrBa7r ERP - WEEK 8 FLOW (after-sales service / خدمة ما بعد البيع: image, bank, scrap, warranty), start to finish
+================================================================================================================
+
+This file is SELF-CONTAINED: you can understand and build the Week 8 screens
+from it alone (section 1.1 is a short primer). Every term has its Arabic
+screen label next to it, e.g. Scrap note (إذن هالك). Every request, field,
+rule and error below was checked against the backend code, and every answer in
+section 5 is a REAL answer: an empty database, then requests.http from W2-0 to
+W8-23 (the Week 2 ... 8 big tests, in order) over HTTP, with the server's clock
+on 2026-12-07. The same steps pass in npm run test:e2e
+(test/e2e/steps/week8.ts, one it() per step, the same names).
+
+Two readers:
+  - the frontend developer (paste this file into a Claude chat and ask), and
+  - Claude Code on the frontend repo (build the screens module by module from
+    section 11, using sections 5 - 10 for the exact requests, keys and errors).
+
+The module docs (every key, every error): doc/week8/product-image.txt,
+doc/week8/cash-transfers.txt, doc/week8/scrap-notes.txt,
+doc/week8/maintenance-orders.txt, doc/week8/service-reports.txt. What changed
+on OLD screens: doc/FRONTEND_WEEK8_READ_FIRST.txt PART 0 (read it first).
+
+Backend: run it locally with Docker (git pull origin main, then
+docker compose up -d --build). Base URL: http://localhost:3000
+Login: POST /auth/login { "username": "admin", "password": "admin123" }
+-> data.access_token. Send it on EVERY request:  Authorization: Bearer <token>
+
+General API rules (they apply to everything below):
+  - Every success response is   { "message": "...", "data": ... }
+    The ONE exception of the week: GET /products/:id/image answers the image's
+    bytes (Content-Type image/png ...), not JSON.
+  - Every error response is     { "statusCode", "message", "error", "code", "field" }
+    Translate errors with "code" (+ "field"), never by reading "message".
+    "message" is a string, or an ARRAY of strings for validation errors.
+  - An unknown body or query key -> 400 "property X should not exist".
+  - Every POST answers 201 (also /post, /cancel, /status, /deliver); GET, PATCH,
+    PUT and DELETE answer 200.
+  - Dates are SENT as "YYYY-MM-DD". A document RETURNS them as
+    "2026-12-07T00:00:00.000Z" (take the first 10 characters, don't convert
+    the time zone); a REPORT returns "2026-12-07".
+  - Decimals are STRINGS. A saved column has no trailing zeros ("650", "5000");
+    a computed amount has 2 decimals ("421.36", "50.00"). Use Number(value)
+    before any math.
+  - Weeks 2 - 7 are in doc/week2/week2flow.txt ... doc/week7/week7flow.txt.
+
+
+=====================================================================
+1. WHAT WEEK 8 IS
+=====================================================================
+The company sells devices with a warranty and wants to follow what happens
+AFTER the sale. Week 8 adds:
+  - the product image (صورة الصنف) + the warranty months of a product
+    (Task 1, 3 endpoints),
+  - the cash transfer CT (تحويل نقدية): cash box <-> bank, with a bank fee
+    (Task 1, 7 endpoints),
+  - the damaged goods (البضاعة التالفة): a damaged-goods warehouse per branch, a
+    sales return's condition سليم / تالف, the scrap note SW (إذن هالك)
+    (Task 2, 7 endpoints),
+  - the maintenance order MO (أمر صيانة): the warranty worked out by the server,
+    the spare parts, the delivery (Task 3, 9 endpoints),
+  - the service reports (تقارير الهالك والصيانة): the scrap rate and the
+    maintenance report (Task 4, 2 endpoints).
+28 new endpoints (241 in all), 13 new permissions (92 in all, 11 groups), 3 new
+accounts (35 in the default chart). No old number changed: every step of
+Weeks 2 - 7 gives the same answers.
+
+1.1 After-sales service in 5 minutes (خدمة ما بعد البيع باختصار)
+---------------------------------------------------------------------
+THE IDEA (like Week 7): nothing is a separate system.
+    a bank (بنك)                    = a normal CASH account under 1102 البنك
+    the damaged-goods warehouse     = a normal warehouse «تالف - <الفرع>», made by
+      (مخزن التالف)                   itself the first time a DAMAGED return comes
+    a repair OUT of warranty        = a normal sales invoice (a service item
+      (صيانة برا الضمان)               «أجرة صيانة» + the parts), linked to the order
+Only three documents are new: CT, SW and MO.
+
+THE BANK: open «بنك مصر» under 1102 on the chart of accounts screen. Money goes
+in and out of it with a CASH TRANSFER (تحويل نقدية): from the cash box to the
+bank (إيداع), from the bank to the cash box (سحب). The bank may keep a fee
+(رسوم بنكية): it goes to 5207 مصروفات بنكية.
+
+DAMAGED GOODS: a customer brings back a broken piece -> a sales return with
+condition DAMAGED (تالف) -> the piece goes to «تالف - فرع المعادي», not to the
+shelf. From there: a SCRAP NOTE (إذن هالك) takes it out for good (its cost goes
+to 5103 الهالك والتالف), or a purchase return sends it to the supplier, or a
+transfer puts it back when it turned out fine. Something that breaks in our own
+warehouse also leaves with a scrap note (reason كسر). Nobody can sell from the
+damaged warehouse.
+
+THE WARRANTY (الضمان): a product has warrantyMonths (e.g. 12). A customer brings
+a device -> a MAINTENANCE ORDER (أمر صيانة). If it is linked to the sales invoice
+and the invoice's date + 12 months is not passed, the server says
+underWarranty true: the spare parts go on the order, the customer pays nothing,
+their cost goes to 5104 مصروفات الضمان WHEN the device is delivered. Out of
+warranty: no parts on the order; the customer pays a normal sales invoice
+(أجرة صيانة 150 + tax) and the order points to it (chargeInvoiceId).
+
+THE ORDER'S LIFE: اتستلم RECEIVED -> تحت الصيانة IN_REPAIR -> جاهز READY ->
+اتسلّم DELIVERED (or ملغي CANCELLED). Only the delivery touches the stock and the
+accounts.
+
+1.2 What is NOT in Week 8 (decided; don't build screens for it)
+---------------------------------------------------------------------
+the broken unit into the stock on a replacement · SMS to the customer · serial
+numbers in the stock · a commission for the technician · a warranty claim on
+the supplier · a workshop for anyone (only what WE sold) · cheques · bank
+reconciliation · more than one image per product · thumbnails.
+
+
+=====================================================================
+2. THE BIG PICTURE
+=====================================================================
+  THE BANK
+    POST /accounts { بنك مصر, parent 1102, isCash } -> 110201 (1102 becomes a group)
+    CT-1  1101 ──5000──> 110201                 JE-30  110201 Dr 5000 / 1101 Cr 5000
+    CT-2  110201 ──500 + fee 5──> 1101          JE-31  1101 Dr 500, 5207 Dr 5 / 110201 Cr 505
+
+  THE WARRANTY STORY (فرشة كهربائية, 12 months, opening 5 @ 400 in Maadi)
+    SI-6  2 × 650 + 14% = 1,482 to النور (credit)        Maadi 5 -> 3
+    MO-1  النور: «مبتشحنش», IN warranty (until 2027-12-07)
+            parts: 1 electric brush from Maadi
+            deliver ──> MAINTENANCE -1, JE-34 5104 Dr 400 / 1104 Cr 400   Maadi 2
+    MO-2  الشفاء: «الزرار واقع», no invoice -> OUT of warranty
+            no parts; SI-7 أجرة صيانة 150 + 21 = 171 cash, linked as chargeInvoiceId
+            deliver ──> no stock, no entry
+    SR-2  النور returns the 2nd one DAMAGED
+            ──> «تالف - فرع المعادي» (made now), JE-36 (the credit note + the cost back)
+    SW-1  scrap it (عيب صناعة) from the damaged warehouse   JE-37 5103 Dr 400 / 1104 Cr 400
+    SW-2  2 فرشة broke in Maadi (كسر)                         JE-38 5103 Dr 21.36 / 1104 Cr 21.36
+
+  THE REPORTS
+    /reports/scrap-rate   <- sales invoices (sold), DAMAGED returns, scrap lines,
+                             maintenance orders: the electric brush 1 / 2 = 50.00 %
+    /reports/maintenance  <- the orders: 2 received, 2 delivered, warranty 400.00,
+                             charged 150.00
+
+  Every request -> AuthGuard (401) -> PermissionsGuard (403) -> validation
+                (400) -> branch scope (404 / 403) -> the rules (400 / 409)
+                -> one transaction: document + stock + entry + audit line
+
+
+=====================================================================
+3. GLOSSARY
+=====================================================================
+3.1 The terms
+---------------------------------------------------------------------
+  Product image (صورة الصنف)          ONE per product, PNG / JPEG / WebP, < 1 MB
+  image (in a product answer)        { mimeType, sizeBytes, updatedAt } or null: never the bytes
+  Warranty months (مدة الضمان)        warrantyMonths on the product: 0 - 120 or null (null / 0 = none)
+  Bank (بنك)                         a cash account under 1102 (110201 بنك مصر)
+  Cash transfer, CT (تحويل نقدية)     money from one of our cash accounts to another
+  Deposit / withdrawal (إيداع / سحب)  cash box -> bank / bank -> cash box
+  Bank fee (رسوم بنكية)               feeAmount: paid by "from" on top of the amount, on 5207
+  Damaged-goods warehouse (مخزن التالف) isDamaged true; «تالف - فرع المعادي»; one per branch
+  Condition (حالة البضاعة)            a sales return's: SOUND سليم / DAMAGED تالف
+  Scrap note, SW (إذن هالك)           goods that leave a warehouse for good; cost on 5103
+  Reason (السبب)                      of a scrap line: كسر, صلاحية, عيب صناعة, فقد, أخرى
+  Responsible supplier (المورد المسؤول) optional on a scrap line; for the reports only
+  Maintenance order, MO (أمر صيانة)   a device of a customer, with us for repair
+  Complaint / diagnosis (العطل / التشخيص) the customer's words / the technician's
+  Under warranty (في الضمان)          underWarranty: worked out by the server
+  warrantyUntil (الضمان لحد)          the invoice's date + warrantyMonths
+  Spare parts (قطع الغيار)            parts: only under warranty; leave the stock on delivery
+  Replacement (اتغيّر بجديد)           a part of the same product as the device
+  Charge invoice (فاتورة الأجرة)       chargeInvoiceId: the normal sales invoice out of warranty
+  Service item (صنف خدمة)             itemType SERVICE: «أجرة صيانة», no stock
+  daysOpen (عدد الأيام عندنا)          receivedDate -> the delivery / cancel, or today
+  Scrap rate (نسبة الهالك)            scrapQty ÷ soldQty × 100, per product
+
+3.2 The enum values
+---------------------------------------------------------------------
+  CT / SW status        DRAFT مسودة · POSTED مرحّل · CANCELLED ملغي
+  Return condition      SOUND سليم (default) · DAMAGED تالف
+  Scrap reason          BROKEN كسر · EXPIRED صلاحية منتهية · DEFECT عيب صناعة ·
+                        LOST فقد · OTHER أخرى
+  MO status             RECEIVED اتستلم · IN_REPAIR تحت الصيانة · READY جاهز ·
+                        DELIVERED اتسلّم · CANCELLED ملغي
+  MO result             REPAIRED اتصلّح · REPLACED اتغيّر بجديد · SCRAPPED هالك ·
+                        RETURNED_TO_SUPPLIER رجع للمورد · NO_FAULT مفيهوش عطل
+  Stock movement (new)  SCRAP هالك (-) · SCRAP_CANCEL إلغاء هالك (+) ·
+                        MAINTENANCE صيانة (-) · MAINTENANCE_CANCEL إلغاء صيانة (+)
+  Entry sourceType(new) CT تحويل نقدية · SW إذن هالك · MO أمر صيانة
+  Audit entityType(new) CashTransfer · ScrapNote · MaintenanceOrder (+ Product
+                        lines { image "added" | "removed", mimeType, sizeBytes })
+
+3.3 The 3 new accounts (use the ids, never the codes)
+---------------------------------------------------------------------
+  acc-5103  5103  الهالك والتالف    under 51 تكلفة المبيعات   SCRAP_EXPENSE: the scrap notes
+  acc-5104  5104  مصروفات الضمان    under 51 تكلفة المبيعات   WARRANTY_EXPENSE: the parts under warranty
+  acc-5207  5207  مصروفات بنكية     under 52 مصروفات التشغيل  BANK_CHARGES: the transfers' fee
+  Codes can differ on a database where a code was already taken: always use
+  the ids. The banks are NOT default accounts: the user opens them (110201 ...).
+
+3.4 The 13 new permissions
+---------------------------------------------------------------------
+  key                     group     label                       مدير محاسب بياع أمين-مخزن عرض-فقط
+  cash-transfers.view     الحسابات  عرض تحويلات النقدية           x    x                      x
+  cash-transfers.create   الحسابات  إنشاء تحويلات النقدية         x    x
+  cash-transfers.post     الحسابات  ترحيل تحويلات النقدية         x    x
+  cash-transfers.cancel   الحسابات  إلغاء تحويلات النقدية         x    x
+  scrap-notes.view        المخزن    عرض أذون الهالك               x    x           x          x
+  scrap-notes.create      المخزن    إنشاء أذون الهالك             x                x
+  scrap-notes.post        المخزن    ترحيل أذون الهالك             x    x
+  scrap-notes.cancel      المخزن    إلغاء أذون الهالك             x    x
+  maintenance.view        الصيانة   عرض أوامر الصيانة             x    x     x     x          x
+  maintenance.create      الصيانة   إنشاء أوامر الصيانة           x          x
+  maintenance.deliver     الصيانة   تسليم أوامر الصيانة           x    x     x
+  maintenance.cancel      الصيانة   إلغاء أوامر الصيانة           x    x
+  reports.service         التقارير  تقارير الهالك والصيانة        x    x
+  Default roles now: مدير 90 · محاسب 59 · بياع 14 · أمين مخزن 15 · عرض فقط 11.
+  مدير النظام (isSuperAdmin) passes everything. The image needs no new key:
+  products.view to see it, products.manage to upload / delete it.
+
+3.5 The 28 new endpoints
+---------------------------------------------------------------------
+  POST   /products/:id/image             products.manage        رفع صورة (multipart, "file")
+  GET    /products/:id/image             products.view          الصورة نفسها (bytes)
+  DELETE /products/:id/image             products.manage        مسح نهائي
+  POST   /cash-transfers                 cash-transfers.create  تحويل جديد (مسودة)
+  GET    /cash-transfers                 cash-transfers.view    القائمة (pages)
+  GET    /cash-transfers/:id             cash-transfers.view    تحويل واحد
+  PATCH  /cash-transfers/:id             cash-transfers.create  تعديل (DRAFT)
+  DELETE /cash-transfers/:id             cash-transfers.create  حذف (DRAFT)
+  POST   /cash-transfers/:id/post        cash-transfers.post    ترحيل
+  POST   /cash-transfers/:id/cancel      cash-transfers.cancel  إلغاء
+  POST   /scrap-notes                    scrap-notes.create     إذن جديد (مسودة)
+  GET    /scrap-notes                    scrap-notes.view       القائمة (pages)
+  GET    /scrap-notes/:id                scrap-notes.view       إذن واحد + البنود
+  PATCH  /scrap-notes/:id                scrap-notes.create     تعديل (DRAFT)
+  DELETE /scrap-notes/:id                scrap-notes.create     حذف (DRAFT)
+  POST   /scrap-notes/:id/post           scrap-notes.post       ترحيل
+  POST   /scrap-notes/:id/cancel         scrap-notes.cancel     إلغاء
+  POST   /maintenance-orders             maintenance.create     استلام جهاز
+  GET    /maintenance-orders             maintenance.view       القائمة (pages)
+  GET    /maintenance-orders/:id         maintenance.view       الأمر + القطع
+  PATCH  /maintenance-orders/:id         maintenance.create     تعديل (before DELIVERED)
+  DELETE /maintenance-orders/:id         maintenance.create     حذف (RECEIVED)
+  PUT    /maintenance-orders/:id/parts   maintenance.create     قطع الغيار (the whole list)
+  POST   /maintenance-orders/:id/status  maintenance.create     تحت الصيانة / جاهز
+  POST   /maintenance-orders/:id/deliver maintenance.deliver    تسليم للعميل
+  POST   /maintenance-orders/:id/cancel  maintenance.cancel     إلغاء
+  GET    /reports/scrap-rate             reports.service        نسبة الهالك
+  GET    /reports/maintenance            reports.service        تقرير الصيانة
+
+
+=====================================================================
+4. THE DECISIONS AND THE RULES OF THE WEEK (and what they mean for the UI)
+=====================================================================
+The 18 decisions (taken by the owner)
+  1. Maintenance only for products WE sold. UI: the device = a product.
+  2. ONE image per product, PNG / JPEG / WebP, < 1 MB, in the database. A
+     change = DELETE then POST. UI: «تغيير الصورة» does both.
+  3. warrantyMonths on the product, counted from the sales invoice's date.
+  4. A bank = a cash account under 1102; no banks table, no banks screen.
+  5. CT: DRAFT -> POSTED -> CANCELLED, cash account -> cash account, optional
+     fee on 5207; a vehicle's custody is refused. UI: leave the accounts under
+     1106 out of its two dropdowns.
+  6. One damaged warehouse per branch, made by the server. No sale, purchase,
+     quotation, MO part or opening stock in it; transfers, counts, returns
+     and scrap yes. UI: filter isDamaged out of those dropdowns.
+  7. A sales return's condition, for the whole return; DAMAGED -> the damaged
+     warehouse (the server picks it), same cost, same credit note.
+  8. SW: any warehouse, a reason per line, an optional supplier; cost on 5103.
+  9. Scrap rate = scrapped ÷ sold in the period × 100, per product.
+ 10. MO statuses and results (3.2).
+ 11. The warranty is worked out by the server (never sent); parts on the order
+     only under warranty; their cost on 5104; the customer pays nothing.
+ 12. Out of warranty = a normal sales invoice linked to the order.
+ 13. Replacement = a parts line of the same product; the broken unit doesn't
+     enter the stock.
+ 14. The delivery is the only moment with stock and money; cancelling a
+     delivered order brings everything back.
+ 15. Reports: the scrap rate and the maintenance report.
+ 16. 3 accounts with fixed ids (3.3).
+ 17. 13 permissions (3.4).
+ 18. The old numbers don't change, except the counts.
+
+The 7 rules of Week 8 (the UI relies on them)
+  1. The image's bytes are never in a product answer: show the image with a GET
+     of its own (section 11.2).
+  2. The entries of CT, SW and MO are automatic: never typed, edited or
+     cancelled from the journal screen (cancel the document).
+  3. One function decides "the damaged warehouse" and one refuses it: the same
+     400 message everywhere (section 7.2).
+  4. A return's warehouse decides its entry and its cash box; a DAMAGED
+     return's refund comes from the branch's cash box.
+  5. The warranty comes from the server: show underWarranty / warrantyUntil,
+     never send them (400).
+  6. Branch scope on CT, SW, MO and the reports.
+  7. The old numbers don't change (npm run test:e2e checks them).
+
+Corrections to the task list made during the week (the code is right):
+  no customerId on the 5104 line (customerId stays on 1103 only) · every POST
+  answers 201 · W8-22 / W8-23 use /accounts/trial-balance and
+  /accounts/integrity · W8-6's refusal runs after W8-16 (the damaged warehouse
+  exists only then) · deleting a customer with open orders = 400 (not 409) ·
+  the reports' past ids accept a deleted id (assertHistoryId) · W8-23's 0.02 is
+  the Maadi row, the total difference is 0.01. Owner decisions: ?supplierId of
+  the scrap rate = only that supplier's scrapped products (their other columns
+  stay the product's full numbers); a user of one branch can't link another
+  branch's invoice to an order; the scrap rate counts STOCK products only; a
+  warehouse with stock can't be deleted (PART 0 entry 0.12). The full list:
+  doc/week8/00-overview.txt.
+
+
+=====================================================================
+5. THE FULL FLOW, STEP BY STEP (W8-0 ... W8-23)
+=====================================================================
+These are exactly the requests of requests.http, section "WEEK 8 - THE BIG
+TEST", right after "WEEK 7 - THE BIG TEST" on the same database (EMPTY before
+W2-0: a database you can throw away).
+Names from the earlier weeks: <maadiBranchId> (فرع المعادي), <maadiId> (مخزن
+المعادي), <nasrId> (مخزن مدينة نصر), <brushId> (فرشة), <pieceId> (قطعة),
+<cartonId> (كرتونة), <categoryId>, <shifaId> (صيدلية الشفاء), <nourId> (سوبر
+ماركت النور, W7), <custodyId> (عهدة عربية ن ص ر 1234, W7), <saraToken> (sara,
+بياع in Nasr City, 14 keys, no products.manage / cash-transfers / reports.service).
+Ids and codes like PRD-... / CUS-... change on every run (PRD-792663 below is
+this run's electric brush); document numbers (CT, SI, SR, SW, MO, JE) are
+always these.
+Where Week 7 ended: JE-2026-000029, SI-2026-000005, SR-2026-000001; cash 1101
+9,071.56, النور 309.40, الشفاء 559.52, Maadi فرشة 48 @ 10.6818, trial balance
+16,309.80 = 16,309.80.
+In the answers below "..." = keys left out (the audit columns createdBy,
+createdDate, deletedAt ...; a nested object already shown above). Timestamps
+(updatedAt, postedDate) are the real time of the request.
+
+---------------------------- A. THE IMAGE --------------------------
+STEP W8-0 - The admin logs in
+---------------------------------------------------------------------
+  POST /auth/login  { "username": "admin", "password": "admin123" }
+Response 201 "Logged in successfully": data.access_token, data.user = { id,
+username "admin", branchId null, role { id "role-superadmin", name "مدير
+النظام", isSuperAdmin true }, permissions [ 92 keys A-Z ] }  (79 in Week 7; the
+13 new: cash-transfers.*, maintenance.*, reports.service, scrap-notes.*)
+
+---------------------------------------------------------------------
+STEP W8-1a - The brush's image (صورة الصنف)
+---------------------------------------------------------------------
+Screen: الأصناف -> the product -> «رفع صورة» (products.manage). Before it
+GET /products/<brushId> has "image": null.
+  POST /products/<brushId>/image      multipart/form-data, field "file" = product.png (77 bytes)
+Response 201 "Product image uploaded successfully":
+  data = { mimeType: "image/png", sizeBytes: 77, updatedAt: "2026-12-11T04:49:28.911Z" }
+
+---------------------------------------------------------------------
+STEP W8-1b - A second image on top -> refused
+---------------------------------------------------------------------
+  POST /products/<brushId>/image      file = product.jpg
+  -> 409 { "statusCode": 409, "message": "The product already has an image: delete it first",
+           "error": "Conflict", "code": "ALREADY_EXISTS", "field": "file" }
+  Arabic: الصنف له صورة بالفعل: امسحها الأول
+
+---------------------------------------------------------------------
+STEP W8-1c - Show it (the bytes, not JSON)
+---------------------------------------------------------------------
+  GET /products/<brushId>/image
+  -> 200, body = the 77 bytes of the PNG; headers Content-Type image/png,
+     Content-Length 77, Cache-Control "private, no-cache", ETag "\"<the image's id>\""
+  GET it again with  If-None-Match: <that ETag>  -> 304, no body (the browser
+     does this by itself)
+  sara (products.view): GET -> 200, the same bytes
+  sara: POST -> 403 FORBIDDEN "You do not have permission to do this"; DELETE -> 403
+  (products have no branch scope, so neither has the image)
+
+---------------------------------------------------------------------
+STEP W8-1d - Delete it (مسح نهائي)
+---------------------------------------------------------------------
+  DELETE /products/<brushId>/image  -> 200 "Product image deleted successfully", data null
+  GET /products/<brushId>/image     -> 404 { "statusCode": 404, "message": "The product has no image",
+                                             "error": "Not Found", "code": "NOT_FOUND", "field": null }
+  DELETE again                      -> 404, the same message
+  GET /products/<brushId>           -> "image": null (the row is really deleted)
+
+---------------------------------------------------------------------
+STEP W8-1e - The refusals, then the JPEG
+---------------------------------------------------------------------
+  a text file named fake.png  -> 400 BAD_REQUEST field file "The image must be a PNG, JPEG or WebP"
+                                 (the type comes from the file's first bytes, never its name)
+  a file over 1 MB            -> 400 BAD_REQUEST field file "The image must be at most 1MB"
+                                 (a 400, not a 413; the e2e builds the 1 MB file)
+  no file (a JSON body {})    -> 400 VALIDATION_FAILED field file "file is required"
+  POST /products/nope/image   -> 404 NOT_FOUND "Product with ID nope not found"
+  POST /products/<brushId>/image   file = product.jpg (the browser says image/png)
+  -> 201 data = { mimeType: "image/jpeg", sizeBytes: 632, updatedAt: "..." }
+  GET /products/<brushId> -> 200: ..., "warrantyMonths": null,
+       "image": { "mimeType": "image/jpeg", "sizeBytes": 632, "updatedAt": "2026-12-11T04:49:28.991Z" }
+  GET /products -> only the brush has an image (the same object); the others null.
+  GET /products/barcode/6221000000017 -> data.product.image = the same object.
+  GET /audit-logs?entityType=Product&entityId=<brushId>&pageSize=3 -> the 3 newest,
+     action "UPDATE", entityCode "PRD-711284":
+       changes { "image": "added",   "mimeType": "image/jpeg", "sizeBytes": 632 }
+       changes { "image": "removed", "mimeType": "image/png",  "sizeBytes": 77 }
+       changes { "image": "added",   "mimeType": "image/png",  "sizeBytes": 77 }
+     (plain values, not { from, to }; never the bytes)
+
+----------------------------- B. THE BANK ---------------------------
+STEP W8-2 - Open the bank (فتح حساب بنك)
+---------------------------------------------------------------------
+Screen: دليل الحسابات -> حساب جديد (accounts.manage). No banks screen.
+  POST /accounts { "name": "بنك مصر", "parentId": "acc-1102", "isCash": true }
+Response 201 "Account created successfully":
+  data = { id: "<bankId>", code: "110201", name: "بنك مصر", type: "ASSET",
+           parentId: "acc-1102", isGroup: false, isCash: true, systemKey: null, ... }
+  GET /accounts/acc-1102 -> 200: code "1102", isGroup true (a group now: رئيسي),
+     children [110201 بنك مصر], balance "0.00"
+  GET /accounts/cash -> 200: 1101 الخزنة الرئيسية, 110201 بنك مصر, 110601 عهدة عربية
+     ن ص ر 1234 (1102 left the list: a group can't take entries)
+
+---------------------------------------------------------------------
+STEP W8-3a - The deposit (إيداع): the refusals first
+---------------------------------------------------------------------
+Screen: الحسابات -> تحويل النقدية -> تحويل جديد (cash-transfers.create).
+Every body below: { "transferDate": "2026-12-07", "branchId": "<maadiBranchId>",
+"fromAccountId": ..., "toAccountId": ..., "amount": 5000 }
+  from 1101 to 1101           -> 400 BAD_REQUEST field toAccountId
+                                 "toAccountId must be different from fromAccountId"
+  to <custodyId>              -> 400 BAD_REQUEST field toAccountId
+                                 "A vehicle custody moves through vouchers and vehicle days"
+  from <custodyId>            -> 400 BAD_REQUEST field fromAccountId (the same message)
+  from acc-1102 (a group now) -> 400 BAD_REQUEST field fromAccountId
+                                 "fromAccountId must be a cash account (a leaf account with isCash)"
+  to "nope"                   -> 400 DOES_NOT_EXIST field toAccountId "toAccountId does not exist"
+  amount 0                    -> 400 VALIDATION_FAILED field amount ["amount must be a positive number"]
+  feeAmount -1                -> 400 VALIDATION_FAILED field feeAmount ["feeAmount must not be less than 0"]
+  sara                        -> 403 FORBIDDEN (no cash-transfers.create)
+Then the real one, from 1101 to <bankId>, 5000:
+Response 201 "Cash transfer created successfully":
+  data = { id: "<ct1Id>", code: "CT-2026-000001", transferDate: "2026-12-07T00:00:00.000Z",
+    status: "DRAFT", branchId: "<maadiBranchId>", fromAccountId: "acc-1101",
+    toAccountId: "<bankId>", amount: "5000", feeAmount: "0", reference: null,
+    notes: null, journalEntryId: null, postedDate: null, postedBy: null,
+    cancelledDate: null, cancelledBy: null,
+    branch: { id, code, name: "فرع المعادي" },
+    fromAccount: { id: "acc-1101", code: "1101", name: "الخزنة الرئيسية" },
+    toAccount: { id: "<bankId>", code: "110201", name: "بنك مصر" },
+    journalEntry: null, createdByUser: { id, username: "admin" }, ... }
+  The refused ones took no number: this is CT-2026-000001.
+
+---------------------------------------------------------------------
+STEP W8-3b - Post it (ترحيل)
+---------------------------------------------------------------------
+  POST /cash-transfers/<ct1Id>/post
+Response 201 "Cash transfer posted successfully": status "POSTED",
+  journalEntryId "<id>", journalEntry { id, code: "JE-2026-000030" },
+  postedDate "...", postedByUser { username "admin" }.
+  The entry JE-2026-000030 (sourceType CT, sourceCode CT-2026-000001, 2026-12-07,
+  every line in فرع المعادي, description and line text "تحويل نقدية
+  CT-2026-000001 من الخزنة الرئيسية إلى بنك مصر"):
+     1  110201 بنك مصر           debit  5000.00
+     2  1101 الخزنة الرئيسية     credit 5000.00
+  GET /journal-entries?sourceCode=CT-2026-000001 -> 1 entry.
+  Post it again -> 409 INVALID_STATUS field status
+     "This cash transfer is POSTED: only a DRAFT cash transfer can be posted"
+  بنك مصر 5,000.00 · cash 1101 4,071.56
+
+---------------------------------------------------------------------
+STEP W8-4a / W8-4b - The withdrawal (سحب) with a bank fee
+---------------------------------------------------------------------
+  POST /cash-transfers { "transferDate": "2026-12-07", "branchId": "<maadiBranchId>",
+    "fromAccountId": "<bankId>", "toAccountId": "acc-1101", "amount": 500,
+    "feeAmount": 5, "reference": "سحب" }
+  -> 201 CT-2026-000002 DRAFT, amount "500", feeAmount "5", reference "سحب"
+  POST /cash-transfers/<ct2Id>/post -> 201 POSTED, journalEntry JE-2026-000031:
+     1  1101 الخزنة الرئيسية     debit   500.00
+     2  5207 مصروفات بنكية        debit     5.00
+     3  110201 بنك مصر           credit  505.00
+     ("تحويل نقدية CT-2026-000002 من بنك مصر إلى الخزنة الرئيسية")
+  GET /cash-transfers?accountId=<bankId>&status=POSTED -> items CT-2026-000002,
+     CT-2026-000001 (from OR to the account; the newest first)
+  GET /cash-transfers?accountId=acc-1101&search=سحب -> CT-2026-000002 only
+  GET /accounts/trial-balance -> still 16309.80 = 16309.80 (money only moved between
+     our accounts; the fee is 5207 Dr / 110201 Cr inside it); GET /accounts/integrity -> ok true
+  بنك مصر 4,495.00 · cash 1101 4,571.56 · 5207 5.00
+
+------------------------- C. THE WARRANTY ---------------------------
+STEP W8-5 - A product with a warranty (مدة الضمان)
+---------------------------------------------------------------------
+Screen: الأصناف -> صنف جديد: the new field «مدة الضمان (شهور)».
+  warrantyMonths 121 -> 400 VALIDATION_FAILED field warrantyMonths
+     ["warrantyMonths must not be greater than 120"]
+  POST /products { "name": "فرشة كهربائية", "categoryId": "<categoryId>",
+    "primaryItemUnitId": "<pieceId>", "itemType": "STOCK", "retailPrice": 650,
+    "wholesalePrice": 650, "bulkWholesalePrice": 650, "warrantyMonths": 12 }
+Response 201 "Product created successfully": data = { id: "<electricId>",
+  code: "PRD-792663", name: "فرشة كهربائية", itemType: "STOCK", costingMethod:
+  "WEIGHTED_AVERAGE", retailPrice: "650", ..., warrantyMonths: 12, image: null }
+
+---------------------------------------------------------------------
+STEP W8-6 - Its opening stock in Maadi: 5 @ 400
+---------------------------------------------------------------------
+  POST /product-inventory/inventory/<maadiId> { "productId": "<electricId>", "quantity": 5, "costPrice": 400 }
+  -> 201; the entry JE-2026-000032 (OPENING_STOCK, "رصيد افتتاحي لصنف PRD-792663 -
+     فرشة كهربائية - مخزن المعادي"):
+     1  1104 المخزون (مخزن المعادي)   debit  2000.00
+     2  3102 أرصدة افتتاحية           credit 2000.00
+  GET /stock-movements/item-card?productId=<electricId>&warehouseId=<maadiId>
+     -> quantity "5", avgCost "400", one movement OPENING +5 @ 400.
+  (The refusal of this step, an opening stock on the damaged warehouse, can
+  only run once that warehouse exists: after W8-16b.)
+
+---------------------------------------------------------------------
+STEP W8-7a / W8-7b - The sale to النور
+---------------------------------------------------------------------
+  POST /sales-invoices { "invoiceDate": "2026-12-07", "paymentType": "CREDIT",
+    "customerId": "<nourId>", "branchId": "<maadiBranchId>", "warehouseId": "<maadiId>",
+    "taxPercent": 14, "lines": [ { "productId": "<electricId>", "itemUnitId": "<pieceId>",
+    "quantity": 2, "unitPrice": 650 } ] }
+  -> 201 SI-2026-000006 DRAFT, subTotal "1300", taxValue "182", netTotal "1482"
+  A maintenance order on it NOW -> 400 BAD_REQUEST field salesInvoiceId
+     "salesInvoiceId must be a POSTED invoice (this one is DRAFT)"
+  POST /sales-invoices/<si6Id>/post -> 201 POSTED; JE-2026-000033 (2282 each side,
+  "فاتورة بيع SI-2026-000006 - سوبر ماركت النور"):
+     1  1103 العملاء (النور)               debit  1482.00
+     2  4101 المبيعات                      credit 1300.00
+     3  2102 ضريبة المبيعات (مخرجات)       credit  182.00
+     4  5101 تكلفة البضاعة المباعة         debit   800.00
+     5  1104 المخزون (مخزن المعادي)        credit  800.00
+  Maadi electric brush 3 @ 400 · النور 1,791.40
+
+---------------------------------------------------------------------
+STEP W8-8 - النور brings one back «مبتشحنش» (استلام جهاز)
+---------------------------------------------------------------------
+Screen: الصيانة -> أمر صيانة جديد (maintenance.create).
+Every body: { "branchId": "<maadiBranchId>", "customerId": "<nourId>", "productId":
+"<electricId>", "salesInvoiceId": "<si6Id>", "receivedDate": "2026-12-07",
+"complaint": "مبتشحنش" }, changed as said:
+  salesInvoiceId = an invoice of الشفاء -> 400 BAD_REQUEST field salesInvoiceId
+                     "salesInvoiceId must be an invoice of the order's customer"
+  productId = the brush (not on SI-6)   -> 400 BAD_REQUEST field salesInvoiceId
+                     "The invoice doesn't contain this product"
+  receivedDate "2026-12-08" (tomorrow)  -> 400 BAD_REQUEST field receivedDate
+                     "receivedDate can't be in the future"
+  + "underWarranty": true               -> 400 VALIDATION_FAILED field underWarranty
+                     ["property underWarranty should not exist"] (the server decides it)
+  sara (Nasr City) in Maadi             -> 403 FORBIDDEN field branchId
+                     "You can only work on your own branch"
+The real one:
+Response 201 "Maintenance order created successfully": data = { id: "<mo1Id>",
+  code: "MO-2026-000001", status: "RECEIVED", result: null, branchId, customerId,
+  productId, serialNumber: null, salesInvoiceId: "<si6Id>",
+  underWarranty: true, warrantyUntil: "2027-12-07T00:00:00.000Z",
+  receivedDate: "2026-12-07T00:00:00.000Z", expectedDate: null, deliveredDate: null,
+  complaint: "مبتشحنش", diagnosis: null, technicianId: null, chargeInvoiceId: null,
+  notes: null, journalEntryId: null, ...,
+  customer: { id, code: "CUS-100347", name: "سوبر ماركت النور" },
+  product: { id, code: "PRD-792663", name: "فرشة كهربائية" }, technician: null,
+  _count: { parts: 0 },
+  salesInvoice: { id, code: "SI-2026-000006", invoiceDate: "2026-12-07T00:00:00.000Z",
+                  status: "POSTED", netTotal: "1482" },
+  chargeInvoice: null, journalEntry: null, parts: [], daysOpen: 0 }
+  warrantyUntil = 2026-12-07 + 12 months; received on 2026-12-07 <= it -> under warranty.
+  sara: GET /maintenance-orders/<mo1Id> -> 404 "Maintenance order with id <mo1Id> not found"
+
+---------------------------------------------------------------------
+STEP W8-9 - In repair (تحت الصيانة)
+---------------------------------------------------------------------
+  POST /maintenance-orders/<mo1Id>/status { "status": "IN_REPAIR", "diagnosis": "البطارية بايظة" }
+  -> 201 "Maintenance order status updated successfully", status IN_REPAIR, diagnosis saved
+  deliver now -> 409 INVALID_STATUS field status
+     "This maintenance order is IN_REPAIR: only a READY maintenance order can be delivered"
+  DELETE now  -> 409 "This maintenance order is IN_REPAIR: only a RECEIVED maintenance order can be deleted"
+  PATCH { customerId: <shifaId> } -> 409
+     "This maintenance order is IN_REPAIR: customerId can only be changed while it is RECEIVED"
+
+---------------------------------------------------------------------
+STEP W8-10 - The spare part, then READY (جاهز)
+---------------------------------------------------------------------
+  PUT /maintenance-orders/<mo1Id>/parts  (the WHOLE list each time)
+    a part from <nasrId>          -> 400 BAD_REQUEST field lines.0.warehouseId "warehouseId must belong to branchId"
+    itemUnitId <cartonId>         -> 400 BAD_REQUEST field lines.0.itemUnitId "unit is not defined for this product"
+    quantity 0                    -> 400 VALIDATION_FAILED field lines.0.quantity
+  { "lines": [ { "productId": "<electricId>", "itemUnitId": "<pieceId>", "quantity": 1,
+                 "warehouseId": "<maadiId>" } ] }
+  -> 200 "Maintenance order parts saved successfully": parts [ { product فرشة كهربائية,
+     quantity "1", baseQuantity "1", warehouse مخزن المعادي, unitCost null,
+     totalCost null } ] (nothing left the stock: Maadi still 3)
+  POST .../status { "status": "READY" } -> 400 VALIDATION_FAILED field result
+     ["result is required for a READY maintenance order"]
+  POST .../status { "status": "READY", "result": "REPLACED" } -> 201 READY, result REPLACED
+
+---------------------------------------------------------------------
+STEP W8-11 - The delivery (التسليم): the ONLY moment with stock and money
+---------------------------------------------------------------------
+  POST .../deliver { "deliveredDate": "2026-12-06" } -> 400 BAD_REQUEST field deliveredDate
+     "deliveredDate must be on or after receivedDate"
+  POST /maintenance-orders/<mo1Id>/deliver   (no body = today, 2026-12-07)
+Response 201 "Maintenance order delivered successfully": status "DELIVERED",
+  deliveredDate "2026-12-07T00:00:00.000Z", journalEntryId "<id>",
+  journalEntry { code: "JE-2026-000034" }, deliveredByUser { username "admin" },
+  _count { parts: 1 }, parts [ { quantity "1", baseQuantity "1", unitCost "400",
+  totalCost "400", warehouse { name "مخزن المعادي" }, ... } ], daysOpen 0
+  The entry JE-2026-000034 (sourceType MO, "صيانة في الضمان MO-2026-000001 - سوبر
+  ماركت النور - فرشة كهربائية", both lines in فرع المعادي):
+     1  5104 مصروفات الضمان          debit  400.00   (no customer on it: customerId is for 1103 only)
+     2  1104 المخزون (مخزن المعادي)   credit 400.00
+  The item card: the last movement MAINTENANCE -1 (MO-2026-000001); Maadi 2.
+  Deliver again -> 409 "This maintenance order is DELIVERED: only a READY maintenance order can be delivered"
+  (The e2e sends two delivers at the same moment: one 201, one 409, ONE entry.)
+  PUT .../parts now -> 409 "This maintenance order is DELIVERED: only a RECEIVED,
+     IN_REPAIR or READY maintenance order can be edited"
+  5104 400.00
+
+---------------------------------------------------------------------
+STEP W8-12 - A service item (صنف خدمة): أجرة صيانة
+---------------------------------------------------------------------
+  POST /products { "name": "أجرة صيانة", "categoryId": "<categoryId>", "primaryItemUnitId":
+    "<pieceId>", "itemType": "SERVICE", "retailPrice": 150, "wholesalePrice": 150,
+    "bulkWholesalePrice": 150 }  -> 201 <feeId>, itemType SERVICE (no stock, ever)
+
+---------------------------------------------------------------------
+STEP W8-13 - Out of warranty (برا الضمان): الشفاء, no invoice
+---------------------------------------------------------------------
+  POST /maintenance-orders { "branchId": "<maadiBranchId>", "customerId": "<shifaId>",
+    "productId": "<electricId>", "receivedDate": "2026-12-07", "complaint": "الزرار واقع" }
+  -> 201 MO-2026-000002 RECEIVED, underWarranty false, warrantyUntil null
+  PUT /maintenance-orders/<mo2Id>/parts (1 electric brush) -> 400 BAD_REQUEST field lines
+     "Out of warranty: sell the parts on the charge invoice"
+     Arabic: الجهاز برا الضمان: القطع تتباع في فاتورة الأجرة
+
+---------------------------------------------------------------------
+STEP W8-14 - The charge invoice (فاتورة الأجرة): a NORMAL sales invoice
+---------------------------------------------------------------------
+Screen: the usual sales invoice screen (a shortcut from the order pre-fills it).
+  POST /sales-invoices { "invoiceDate": "2026-12-07", "paymentType": "CASH",
+    "customerId": "<shifaId>", "branchId": "<maadiBranchId>", "warehouseId": "<maadiId>",
+    "taxPercent": 14, "lines": [ { "productId": "<feeId>", "itemUnitId": "<pieceId>",
+    "quantity": 1, "unitPrice": 150 } ] }
+  -> 201 SI-2026-000007 DRAFT, subTotal "150", taxValue "21", netTotal "171"
+  POST /sales-invoices/<si7Id>/post -> 201; JE-2026-000035 (342 each side):
+     1  1103 العملاء (الشفاء)              debit  171.00
+     2  4101 المبيعات                      credit 150.00
+     3  2102 ضريبة المبيعات (مخرجات)       credit  21.00
+     4  1101 الخزنة الرئيسية               debit  171.00   "مقبوض مع الفاتورة SI-2026-000007"
+     5  1103 العملاء (الشفاء)              credit 171.00   "مدفوع مع الفاتورة"
+     (no 5101 / 1104 lines: a service has no cost; the 1103 pair as on every
+     cash invoice, so الشفاء stays 559.52)
+  cash 1101 4,742.56
+
+---------------------------------------------------------------------
+STEP W8-15 - Link it, repair, deliver (no entry)
+---------------------------------------------------------------------
+  PATCH /maintenance-orders/<mo2Id> { "chargeInvoiceId": "<si6Id>" } (النور's) -> 400
+     BAD_REQUEST field chargeInvoiceId "chargeInvoiceId must be an invoice of the order's customer"
+  PATCH /maintenance-orders/<mo2Id> { "chargeInvoiceId": "<si7Id>" } -> 200 "Maintenance
+     order updated successfully", chargeInvoice { code "SI-2026-000007", status
+     "POSTED", netTotal "171", ... }
+  PATCH /maintenance-orders/<mo1Id> { "chargeInvoiceId": "<si7Id>" } -> 409
+     ALREADY_EXISTS field chargeInvoiceId "This invoice is already linked to another maintenance order"
+  POST .../status { "status": "IN_REPAIR" } -> 201; { "status": "READY", "result": "REPAIRED" } -> 201
+  POST /maintenance-orders/<mo2Id>/deliver -> 201 DELIVERED, journalEntryId null
+     (no parts: no stock, no entry, on purpose)
+  GET /journal-entries?sourceCode=MO-2026-000002 -> items []
+  GET /maintenance-orders?underWarranty=true -> MO-2026-000001 only
+  GET /maintenance-orders?status=DELIVERED&search=الزرار -> MO-2026-000002 only
+     (search = code, serial number or complaint)
+
+------------------------- D. DAMAGED GOODS --------------------------
+STEP W8-16a - النور returns the second one DAMAGED (مرتجع تالف)
+---------------------------------------------------------------------
+Screen: مرتجع البيع: the new field «حالة البضاعة» = تالف.
+  with "warehouseId": "<maadiId>" -> 400 BAD_REQUEST field warehouseId
+     "warehouseId must be the branch's damaged-goods warehouse" (nothing saved: the
+     damaged warehouse made inside that request was rolled back with it)
+  POST /sales-returns { "returnDate": "2026-12-07", "salesInvoiceId": "<si6Id>",
+    "condition": "DAMAGED", "refundAmount": 0,
+    "lines": [ { "salesInvoiceLineId": "<the line of SI-6>", "quantity": 1 } ] }
+Response 201 "Sales return created successfully": data = { code: "SR-2026-000002",
+  status: "DRAFT", condition: "DAMAGED", warehouseId: "<damagedId>",
+  warehouse: { id: "<damagedId>", name: "تالف - فرع المعادي" }, subTotal: "650",
+  taxPercent: "14", taxValue: "91", netTotal: "741", refundAmount: "0",
+  totalCost: "0" (set on post), lines: [ { quantity "1", unitPrice "650",
+  lineTotal "650", stockUnitCost "400", lineCost "0" ... } ], ... }
+  GET /inventory -> 4 warehouses; the new one: { name "تالف - فرع المعادي",
+     branchId <maadiBranchId>, address "مخزن التالف", isDamaged true }
+
+---------------------------------------------------------------------
+STEP W8-16b - Post the return
+---------------------------------------------------------------------
+  POST /sales-returns/<sr2Id>/post -> 201 POSTED, totalCost "400", lines[0].lineCost "400"
+  JE-2026-000036 (1141 each side, "مرتجع بيع SR-2026-000002 - سوبر ماركت النور"):
+     1  4102 مردودات المبيعات                    debit  650.00
+     2  2102 ضريبة المبيعات (مخرجات)             debit   91.00
+     3  1103 العملاء (النور)                     credit 741.00
+     4  1104 المخزون (تالف - فرع المعادي)         debit  400.00   "بضاعة راجعة SR-2026-000002"
+     5  5101 تكلفة البضاعة المباعة               credit 400.00
+  (exactly a Week 3 return; only the warehouse differs.) The damaged warehouse
+  1 @ 400; Maadi still 2. النور 1,050.40.
+
+---------------------------------------------------------------------
+STEP W8-6 (the refusal, possible only now)
+---------------------------------------------------------------------
+  POST /product-inventory/inventory/<damagedId> { ... } -> 400 BAD_REQUEST field warehouseId
+     "This is the damaged-goods warehouse: it can't be used here"
+     Arabic: ده مخزن التالف: مينفعش يتستخدم هنا
+
+---------------------------------------------------------------------
+STEP W8-17 - Scrap it (إذن هالك)
+---------------------------------------------------------------------
+  a sales invoice from <damagedId> -> 400 field warehouseId, the same message
+Screen: المخزن -> إذن هالك (scrap-notes.create).
+  the same product on two lines -> 400 BAD_REQUEST field lines.1.productId
+     "This product is already on another line of the scrap note"
+  أجرة صيانة (a SERVICE)       -> 400 BAD_REQUEST field lines.0.productId
+     "Service items (SERVICE) have no stock"
+  POST /scrap-notes { "scrapDate": "2026-12-07", "warehouseId": "<damagedId>",
+    "lines": [ { "productId": "<electricId>", "itemUnitId": "<pieceId>", "quantity": 1,
+    "reason": "DEFECT" } ] }
+  -> 201 SW-2026-000001 DRAFT (lines[0].unitCost / totalCost null until the post)
+  POST /scrap-notes/<sw1Id>/post
+Response 201 "Scrap note posted successfully": data = { code: "SW-2026-000001",
+  scrapDate: "2026-12-07T00:00:00.000Z", status: "POSTED", branchId: "<maadiBranchId>",
+  warehouseId: "<damagedId>", notes: null, journalEntryId: "<id>",
+  warehouse: { id, name: "تالف - فرع المعادي", isDamaged: true },
+  journalEntry: { code: "JE-2026-000037" }, _count: { lines: 1 },
+  lines: [ { quantity "1", baseQuantity "1", reason "DEFECT", supplierId null,
+             unitCost "400", totalCost "400", product { name "فرشة كهربائية" },
+             itemUnit { name "قطعة" }, supplier null } ], ... }
+  JE-2026-000037 ("إذن هالك SW-2026-000001 - تالف - فرع المعادي"):
+     1  5103 الهالك والتالف                     debit  400.00
+     2  1104 المخزون (تالف - فرع المعادي)        credit 400.00
+  The damaged warehouse 0 (movement SCRAP -1).
+
+---------------------------------------------------------------------
+STEP W8-18 - 2 brushes broke in Maadi (كسر), and the end of the story
+---------------------------------------------------------------------
+  POST /scrap-notes { "scrapDate": "2026-12-07", "warehouseId": "<maadiId>",
+    "lines": [ { "productId": "<brushId>", "itemUnitId": "<pieceId>", "quantity": 2,
+    "reason": "BROKEN" } ] }  -> 201 SW-2026-000002
+  POST .../post -> 201 POSTED, lines[0].unitCost "10.6818", totalCost "21.36";
+  JE-2026-000038 ("إذن هالك SW-2026-000002 - مخزن المعادي"):
+     1  5103 الهالك والتالف           debit  21.36
+     2  1104 المخزون (مخزن المعادي)   credit 21.36
+  Maadi فرشة 46.
+  GET /accounts/acc-5103 -> balance "421.36";  GET /accounts/acc-5104 -> "400.00"
+  GET /customer/<nourId> -> balance "1050.40" (309.40 + 1,482 - 741)
+  GET /accounts/integrity -> ok true; DOCUMENTS_HAVE_ENTRIES ok, problemCount 0
+     (MO-2026-000002 is a document with no entry on purpose)
+
+---------------------------- E. THE REPORTS -------------------------
+STEP W8-19 - The scrap rate (نسبة الهالك)
+---------------------------------------------------------------------
+Screen: التقارير -> نسبة الهالك (reports.service).
+  GET /reports/scrap-rate?dateFrom=2026-12-01&dateTo=2026-12-07&productId=<electricId>
+Response 200 "Scrap rate report returned successfully":
+  data = {
+    rows: [ { productId, code: "PRD-792663", name: "فرشة كهربائية", unitName: "قطعة",
+              soldQty: "2", damagedReturnQty: "1", scrapQty: "1", scrapRate: "50.00",
+              maintenanceCount: 2, warrantyCount: 1, totalCost: "400.00" } ],
+    totals: { soldQty: "2", damagedReturnQty: "1", scrapQty: "1", scrapRate: "50.00",
+              maintenanceCount: 2, warrantyCount: 1, totalCost: "400.00" },
+    byReason: [ { reason: "DEFECT", quantity: "1", totalCost: "400.00" } ],
+    bySupplier: [] }
+  Every product (no productId): rows, the largest scrapQty first:
+     فرشة            sold "48"  damaged "0"  scrap "2"  rate "4.17"   cost "21.36"
+     فرشة كهربائية   sold "2"   damaged "1"  scrap "1"  rate "50.00"  cost "400.00"
+     معجون نعناع     sold "10"  damaged "0"  scrap "0"  rate "0.00"   cost "0.00"
+     totals soldQty "60", scrapQty "3", scrapRate "5.00", totalCost "421.36" (= 5103);
+     byReason BROKEN "2" "21.36", DEFECT "1" "400.00". STOCK products only:
+     أجرة صيانة (sold 1 on SI-7) has no row and is not in totals.soldQty.
+  without dateFrom -> 400 VALIDATION_FAILED field dateFrom
+  Without cost.view every totalCost key is absent.
+
+---------------------------------------------------------------------
+STEP W8-20 - The maintenance report (تقرير الصيانة)
+---------------------------------------------------------------------
+  GET /reports/maintenance?dateFrom=2026-12-01&dateTo=2026-12-07
+Response 200 "Maintenance report returned successfully":
+  data = { received: 2, delivered: 2, cancelled: 0, underWarranty: 1,
+    byStatus: { RECEIVED: 0, IN_REPAIR: 0, READY: 0, DELIVERED: 2, CANCELLED: 0 },
+    byResult: { REPAIRED: 1, REPLACED: 1, SCRAPPED: 0, RETURNED_TO_SUPPLIER: 0, NO_FAULT: 0 },
+    open: [], avgDaysToDeliver: "0.00",
+    warranty: { orders: 1, totalCost: "400.00" },   (= 5104)
+    chargedNet: "150.00" }                         (SI-7 before tax)
+
+---------------------------------------------------------------------
+STEP W8-21 - Another branch sees nothing (نطاق الفرع)
+---------------------------------------------------------------------
+sara is a بياع in Nasr City; everything of the story is in Maadi.
+  GET /maintenance-orders (sara)       -> 200, items [] (both orders are Maadi's)
+  GET /maintenance-orders/<mo1Id>      -> 404 "Maintenance order with id <mo1Id> not found"
+  POST /cash-transfers in Nasr City    -> 403 FORBIDDEN (no cash-transfers.create)
+  GET /reports/scrap-rate              -> 403 FORBIDDEN (no reports.service)
+
+---------------------------------------------------------------------
+STEP W8-22 - The trial balance (ميزان المراجعة)
+---------------------------------------------------------------------
+  GET /accounts/trial-balance?dateTo=2026-12-07
+  -> 200, totals { debit "40530.54", credit "40530.54", balanceDebit "19871.80",
+     balanceCredit "19871.80" }, balanced true. The accounts (balance):
+     1101   الخزنة الرئيسية             4742.56 Dr
+     110201 بنك مصر                     4495.00 Dr   (new)
+     1103   العملاء                     1609.92 Dr
+     1104   المخزون                     3227.74 Dr
+     1105   ضريبة المشتريات (مدخلات)     189.00 Dr
+     110601 عهدة عربية ن ص ر 1234          0.00
+     1107   سلف وعهد الموظفين              0.00
+     2101   الموردين                     450.00 Cr
+     2102   ضريبة المبيعات (مخرجات)       450.80 Cr
+     3101   رأس المال                  10000.00 Cr
+     3102   أرصدة افتتاحية              4930.00 Cr
+     4101   المبيعات                    4041.00 Cr
+     4102   مردودات المبيعات             821.00 Dr
+     5101   تكلفة البضاعة المباعة        2188.18 Dr
+     5102   فروق وتسويات المخزون           32.04 Dr
+     5103   الهالك والتالف               421.36 Dr   (new)
+     5104   مصروفات الضمان               400.00 Dr   (new)
+     5201   مصروفات عامة                 250.00 Dr
+     5202   وقود العربيات               1040.00 Dr
+     5203   صيانة العربيات               450.00 Dr
+     5207   مصروفات بنكية                  5.00 Dr   (new)
+
+---------------------------------------------------------------------
+STEP W8-23 - The books (سلامة الدفاتر) and the final stock
+---------------------------------------------------------------------
+  GET /accounts/integrity -> 200 "Integrity check done", ok true:
+     ENTRIES_BALANCED unbalanced 0 · LEDGER_BALANCED 40530.54 = 40530.54 ·
+     DOCUMENTS_HAVE_ENTRIES documents 31, noEntryOnPurpose 1 (MO-2026-000002),
+       problemCount 0 · PARTY_LINES all 0 ·
+     INVENTORY_VALUE:
+       تالف - فرع المعادي   ledger "0.00"     stockValue "0.00"     difference "0.00"
+       عربية ن ص ر 1234     ledger "0.00"     stockValue "0.00"     difference "0.00"
+       مخزن المعادي         ledger "2971.38"  stockValue "2971.36"  difference "0.02"
+       مخزن مدينة نصر       ledger "256.36"   stockValue "256.36"   difference "0.00"
+       total                ledger "3227.74"  stockValue "3227.73"  difference "0.01"
+     (the 0.02 / 0.01 are the rounding of the average cost 10.6818 since Week 2,
+     as in W7-30: not a mistake)
+  The item cards: Maadi electric brush "2" @ 400 · Maadi فرشة "46" @ 10.6818 ·
+     «تالف - فرع المعادي» electric brush "0".
+
+The entries of the week
+---------------------------------------------------------------------
+  JE-2026-000030  CT-2026-000001   5000.00   the deposit
+  JE-2026-000031  CT-2026-000002    505.00   the withdrawal + fee 5
+  JE-2026-000032  (opening stock)  2000.00   5 electric brushes @ 400
+  JE-2026-000033  SI-2026-000006   2282.00   the sale to النور (cost 800)
+  JE-2026-000034  MO-2026-000001    400.00   the replacement under warranty
+  JE-2026-000035  SI-2026-000007    342.00   أجرة صيانة 171 cash
+  JE-2026-000036  SR-2026-000002   1141.00   the DAMAGED return (cost 400 back)
+  JE-2026-000037  SW-2026-000001    400.00   scrap from the damaged warehouse
+  JE-2026-000038  SW-2026-000002     21.36   2 brushes broke
+  (MO-2026-000002: no entry, on purpose.)
+  End: بنك مصر 4,495.00 · cash 4,742.56 · النور 1,050.40 · الشفاء 559.52 · scrap
+  421.36 · warranty 400.00 · bank charges 5.00 · trial balance 19,871.80 = 19,871.80.
+
+5.1 More examples ("WEEK 8 - MORE EXAMPLES", the same data; real answers)
+---------------------------------------------------------------------
+At the very end of requests.http, after every other MORE EXAMPLES (their
+codes below are the ones of that order). Every change is undone, so the
+numbers above stay.
+ 1) THE IMAGE REFUSED (the electric brush has none):
+      a PDF named tasks.png        -> 400 field file "The image must be a PNG, JPEG or WebP"
+      a 1.6 MB file                -> 400 field file "The image must be at most 1MB"
+      GET its image                -> 404 "The product has no image" (nothing saved)
+ 2) A CASH TRANSFER POSTED AND CANCELLED: CT-2026-000003 بنك مصر -> 1101, 1000 +
+    fee 2; PATCH amount 1500 (DRAFT) -> 200; post -> JE-2026-000082 (1101 Dr 1500,
+    5207 Dr 2 / 110201 Cr 1502), بنك مصر "2993.00";
+      PATCH now -> 409 "This cash transfer is POSTED: only a DRAFT cash transfer can be edited"
+      cancel -> 201 CANCELLED, reversal JE-2026-000083; again -> 409 "This cash
+      transfer is CANCELLED: only a POSTED cash transfer can be cancelled"; بنك مصر "4495.00"
+ 3) A SCRAP NOTE WITH A SUPPLIER + THE SCRAP RATE BY SUPPLIER: SW-2026-000003,
+    Maadi, 1 فرشة, EXPIRED, supplierId النيل; post -> unitCost "10.6818",
+    totalCost "10.68", JE-2026-000084; Maadi 45.
+      GET /reports/scrap-rate?...&supplierId=<النيل> -> one row فرشة: scrapQty "1",
+        totalCost "10.68", soldQty "48" (everything sold of the brush: the supplier
+        is on scrap lines only), scrapRate "2.08"; bySupplier [ النيل "1" "10.68" ]
+      النيل's balance stays "0.00" (the scrap is not money he owes)
+      cancel -> SCRAP_CANCEL +1 @ 10.6818, reversal JE-2026-000085, Maadi 46;
+      the same report -> rows []
+ 4) A DAMAGED RETURN WHOSE GOODS WERE SCRAPPED: SR-2026-000004 (النور, the last
+    electric brush of SI-6, DAMAGED) posted -> JE-2026-000086, the damaged
+    warehouse 1, النور 309.40.
+      DELETE /inventory/<damagedId> -> 400 BAD_REQUEST field id
+        "The warehouse still has stock: transfer it or count it to 0 first"
+      DELETE /inventory/<maadiId>  -> the same 400 (Week 8 fix, PART 0 entry 0.12)
+      SW-2026-000004 scraps it (DEFECT) -> JE-2026-000087, the damaged warehouse 0
+      cancel SR-2026-000004 now -> 400 INSUFFICIENT_STOCK field lines.0.quantity
+        "Insufficient stock: available 0, requested 1" (the piece already left)
+      undo: cancel SW-2026-000004 (reversal JE-2026-000088), then the return can
+      be cancelled (reversal JE-2026-000089); النور 1050.40 again
+ 5) A MAINTENANCE ORDER DELIVERED WITH A PART, THEN CANCELLED: MO-2026-000003
+    (النور, SI-6, «الشاشة مش بتنور», expectedDate 2026-12-10), under warranty.
+    IN_REPAIR, the part (1 from Maadi);
+      GET /reports/maintenance (no dates) -> open [ { code "MO-2026-000003",
+        customer سوبر ماركت النور, status "IN_REPAIR", receivedDate "2026-12-07",
+        expectedDate "2026-12-10", daysOpen 0, late false } ]
+      READY REPLACED, deliver -> JE-2026-000090 5104 Dr 400 / 1104 Cr 400, Maadi 1, 5104 "800.00"
+      cancel { "reason": "EX8: مثال" } -> 201 CANCELLED: MAINTENANCE_CANCEL +1 @ 400,
+        JE-2026-000090 CANCELLED + reversal JE-2026-000091; Maadi 2
+      cancel again -> 409 "This maintenance order is already CANCELLED"
+ 6) THE FINAL CHECK: 19871.80 = 19871.80, cash 4742.56, 5103 421.36, 5104 400.00,
+    النور 1050.40, the scrap rate of W8-19, the books ok (Maadi 0.02, total 0.01).
+
+Dates (why some answers depend on the day you run requests.http)
+---------------------------------------------------------------------
+Every document of the story is dated 2026-12-07 by hand. A receivedDate
+after today is refused, so run the story on 2026-12-07 or later (the e2e fixes
+its clock on 2026-12-07 10:00 Cairo). What moves with the day: a deliver with
+no body takes TODAY as deliveredDate; daysOpen of an open order and
+avgDaysToDeliver count to today / to the delivery; the maintenance report
+without dates and its "open" list don't depend on the period. Run on a later
+day, W8-11's deliveredDate is that day (the entry too) and W8-20's
+avgDaysToDeliver is no longer "0.00".
+
+
+=====================================================================
+6. STATES
+=====================================================================
+6.1 A cash transfer CT and a scrap note SW (the same shape as a voucher)
+  [new] ──POST──> DRAFT مسودة ──post ترحيل──> POSTED مرحّل ──cancel إلغاء──> CANCELLED ملغي
+                    │ PATCH / DELETE             (entry written; SW:          (entry reversed; SW:
+                    v                             the goods leave)             the goods come back
+                  deleted                                                      at the SAME cost)
+  Buttons: DRAFT تعديل · حذف · ترحيل | POSTED إلغاء · عرض القيد | CANCELLED عرض القيد
+  A SW whose goods cost 0 posts with no entry (journalEntry null).
+
+6.2 A maintenance order MO
+  [new] ──POST──> RECEIVED ──status──> IN_REPAIR ──status (result)──> READY ──deliver──> DELIVERED
+                  اتستلم                تحت الصيانة  <──────status──────  جاهز            اتسلّم
+                    │ DELETE                                                        (parts leave,
+                    v                                                                5104 entry)
+                  deleted          any of the 4 ──cancel──> CANCELLED ملغي
+                                   (after DELIVERED: the parts come back, the entry is reversed)
+  Buttons: RECEIVED تعديل (all) · القطع · بدء الصيانة · حذف · إلغاء
+           IN_REPAIR تعديل · القطع · جاهز (asks for the result) · إلغاء
+           READY     تعديل · القطع · رجوع للصيانة · تسليم · إلغاء
+           DELIVERED إلغاء · عرض القيد (if any) · فاتورة الأجرة (if any)
+           CANCELLED عرض فقط
+  RECEIVED only: customerId, productId, salesInvoiceId, receivedDate (the
+  warranty is worked out again); the other fields in any open status.
+
+6.3 A wrong status -> 409 INVALID_STATUS field status, always. The usual cause
+is two people on the same screen: reload the document and tell the user.
+
+
+=====================================================================
+7. LINKS BETWEEN RECORDS AND THE BLOCKS
+=====================================================================
+7.1 The links (from -> to)
+---------------------------------------------------------------------
+  product.image                       -> GET /products/:id/image (the bytes)
+  transfer.fromAccount / toAccount    -> GET /accounts/:id/ledger (the bank's statement)
+  transfer / note / order .journalEntry.id -> GET /journal-entries/:id
+  note.warehouse (isDamaged)          -> GET /product-inventory/inventory/:inventoryId (its stock)
+  note line.supplier                  -> the supplier (no money effect)
+  return.condition DAMAGED + warehouse -> the damaged warehouse
+  order.salesInvoice.id               -> GET /sales-invoices/:id (the warranty's invoice)
+  order.chargeInvoice.id              -> GET /sales-invoices/:id (the fee's invoice)
+  order.parts[].warehouse             -> the warehouse the part leaves on delivery
+  entry.sourceType CT / SW / MO + sourceId -> GET /cash-transfers/:id, /scrap-notes/:id,
+                                         /maintenance-orders/:id
+  stock movement sourceType SW / MO   -> the note / the order (types SCRAP, SCRAP_CANCEL,
+                                         MAINTENANCE, MAINTENANCE_CANCEL)
+  scrap-rate row.productId            -> GET /scrap-notes?productId=&dateFrom=&dateTo=,
+                                         GET /maintenance-orders?productId=
+  maintenance open[].id               -> GET /maintenance-orders/:id
+
+7.2 The blocks (what the server refuses, and the error)
+---------------------------------------------------------------------
+  All: no token 401 UNAUTHORIZED · no permission 403 FORBIDDEN field null ·
+  a wrong body / query 400 VALIDATION_FAILED on the field · a missing / deleted /
+  other branch's id in the URL 404 NOT_FOUND field null · an id in the body that
+  doesn't exist 400 DOES_NOT_EXIST on its field.
+
+  PRODUCT IMAGE (field file)
+  409 ALREADY_EXISTS  "The product already has an image: delete it first"
+  400 BAD_REQUEST     "The image must be a PNG, JPEG or WebP"
+  400 BAD_REQUEST     "The image must be at most 1MB"
+  400 VALIDATION_FAILED "file is required"
+  404 NOT_FOUND       "The product has no image" (GET / DELETE)
+
+  CASH TRANSFERS
+  400 BAD_REQUEST toAccountId     "toAccountId must be different from fromAccountId"
+  400 BAD_REQUEST from / to       "A vehicle custody moves through vouchers and vehicle days"
+  400 BAD_REQUEST from / to       "<field> must be a cash account (a leaf account with isCash)"
+                                  (also when posting: an account changed since the save)
+  403 FORBIDDEN branchId          "You can only work on your own branch"
+
+  THE DAMAGED WAREHOUSE (field warehouseId, everywhere the same)
+  400 BAD_REQUEST "This is the damaged-goods warehouse: it can't be used here":
+      sales invoices, sales quotations, purchase invoices, purchase quotations,
+      the opening stock (and its Excel import), the parts of an order
+  400 BAD_REQUEST "warehouseId must be the branch's damaged-goods warehouse": a
+      DAMAGED return with another warehouse
+  400 VALIDATION_FAILED "property isDamaged should not exist": POST / PATCH /inventory
+
+  SCRAP NOTES
+  400 BAD_REQUEST lines.N.productId "This product is already on another line of the scrap note"
+  400 BAD_REQUEST lines.N.productId "Service items (SERVICE) have no stock"
+  400 BAD_REQUEST lines.N.itemUnitId "unit is not defined for this product"
+  400 INSUFFICIENT_STOCK lines.N.quantity (on post)
+  403 FORBIDDEN warehouseId (a warehouse of another branch)
+
+  MAINTENANCE ORDERS
+  400 BAD_REQUEST receivedDate    "receivedDate can't be in the future"
+  400 BAD_REQUEST salesInvoiceId  "salesInvoiceId must be a POSTED invoice (this one is DRAFT)"
+                                  "salesInvoiceId must be an invoice of the order's customer"
+                                  "The invoice doesn't contain this product"
+  400 VALIDATION_FAILED underWarranty / warrantyUntil "property ... should not exist"
+  400 BAD_REQUEST lines           "Out of warranty: sell the parts on the charge invoice"
+  400 BAD_REQUEST lines.N.warehouseId "warehouseId must belong to branchId" (or the damaged one)
+  400 VALIDATION_FAILED result    ["result is required for a READY maintenance order"]
+  400 BAD_REQUEST deliveredDate   "deliveredDate must be on or after receivedDate"
+  400 INSUFFICIENT_STOCK lines.N.quantity (on deliver: the order stays READY)
+  400 BAD_REQUEST chargeInvoiceId "chargeInvoiceId must be an invoice of the order's customer"
+                                  (and "... must be a POSTED invoice (this one is DRAFT)")
+  409 ALREADY_EXISTS chargeInvoiceId "This invoice is already linked to another maintenance order"
+  403 FORBIDDEN branchId / salesInvoiceId / chargeInvoiceId (another branch)
+  409 INVALID_STATUS status       every wrong status (6.2), e.g. "This maintenance order
+                                  is IN_REPAIR: only a READY maintenance order can be delivered"
+
+  ON OLD SCREENS (PART 0)
+  DELETE /customer/:id with an open order -> 400 BAD_REQUEST field id
+      "Customer is used by N open maintenance order(s) and cannot be deleted"
+  DELETE /inventory/:id with stock -> 400 BAD_REQUEST field id
+      "The warehouse still has stock: transfer it or count it to 0 first"
+  cancel a DAMAGED return whose goods were scrapped / moved -> 400 INSUFFICIENT_STOCK
+      (cancel the scrap note / the transfer first)
+
+  REPORTS
+  400 VALIDATION_FAILED dateFrom / dateTo (missing on the scrap rate, or not a date)
+  400 BAD_REQUEST dateTo "dateTo must be on or after dateFrom"
+  403 FORBIDDEN branchId (another branch) · 404 NOT_FOUND a filter id that never existed
+
+  Suggested Arabic for each: the module docs and FRONTEND PART 0 - 4.
+
+
+=====================================================================
+8. DROPDOWNS AND LOOKUPS (which GET fills each field)
+=====================================================================
+  field                         request                                 needs
+  branch                        GET /branch                             any user
+  from / to (transfer)          GET /accounts/cash MINUS the accounts   accounts.view or
+                                whose parentId is "acc-1106" (custodies) receipt- / payment-vouchers.create
+  warehouse (scrap note)        GET /inventory (all, the damaged too)   any user
+  warehouse (invoice, quotation, GET /inventory WHERE !isDamaged         any user
+    opening stock, order part)
+  product (scrap line, part)    GET /products, keep itemType "STOCK"    products.view
+  device (order)                GET /products                           products.view
+  unit                          the product's primary unit + GET        products.view
+                                /products/:id/units
+  supplier (scrap line)         GET /supplier                           suppliers.view
+  customer (order)              GET /customer                           customers.view
+  sales invoice (warranty)      GET /sales-invoices?customerId=&status=POSTED   sales-invoices.view
+  charge invoice                the same list (the order's customer)    sales-invoices.view
+  technician                    GET /employees/branch/<branchId>        employees.view or users.manage
+  statuses / results / reasons  fixed lists, section 3.2                -
+  A role without one of those keys gets 403 on that list: hide or disable the
+  field when its GET answers 403. مدير has all of them.
+
+
+=====================================================================
+9. HOW THE SERVER DECIDES
+=====================================================================
+  1. The image's type = its first bytes (PNG, JPEG, WebP), never the name or
+     the Content-Type the browser sends. ETag = the image's id (new on every
+     upload); "no-cache" = the browser keeps it but asks each time (304).
+  2. A cash transfer's entry: "to" debit amount, 5207 debit feeAmount (when >
+     0), "from" credit amount + feeAmount; entryDate = transferDate, the
+     transfer's branch on every line. The balance of "from" is not checked.
+  3. The damaged warehouse: damagedWarehouseId() finds the branch's (isDamaged)
+     or makes it «تالف - <branch name>», address «مخزن التالف», inside the same
+     transaction (a failed request makes nothing). One per branch (a unique
+     index). assertNotDamaged() is the ONE refusal (7.2).
+  4. A DAMAGED return: the server sets warehouseId = the damaged warehouse; the
+     goods come back at the cost they left with (rule 5 of Week 3); the entry is
+     built exactly like any return; the refund comes from the branch's cash box
+     (documentCashAccountId of the damaged warehouse, which is no van's).
+  5. A scrap note: each line leaves at the warehouse's average cost (stockOut);
+     unitCost / totalCost are saved on the line; the entry = 5103 debit / 1104
+     credit (the warehouse) for the total. Cancel = the same quantities back at
+     the same cost + a reversing entry.
+  6. The warranty: no salesInvoiceId or no warrantyMonths -> false / null; else
+     warrantyUntil = invoiceDate + warrantyMonths (the last day of a short month:
+     2026-01-31 + 1 = 2026-02-28) and underWarranty = receivedDate <=
+     warrantyUntil. Worked out on create and on a PATCH of salesInvoiceId /
+     productId / receivedDate; never sent by the client.
+  7. The delivery (one transaction, the order locked): READY -> DELIVERED, each
+     part leaves its warehouse (MAINTENANCE), unitCost / totalCost saved; when
+     there are parts the entry 5104 debit (the branch, NO customer) / 1104
+     credit one line per warehouse; entryDate = deliveredDate. No parts = no
+     entry. Two delivers at once: one wins, the other gets 409.
+  8. Cancelling a delivered order: the parts come back at the SAME cost
+     (MAINTENANCE_CANCEL) and the entry is reversed; before the delivery only
+     the status changes. The charge invoice stays as it is.
+  9. The scrap rate: soldQty = the sold quantity of the POSTED sales invoices
+     (the sales report's own grouping; returns not taken off); damagedReturnQty
+     = POSTED DAMAGED returns; scrapQty / totalCost = POSTED scrap lines;
+     maintenanceCount = the orders by receivedDate without the CANCELLED;
+     scrapRate = scrapQty ÷ soldQty × 100 (null when nothing was sold); totals'
+     rate from the totals. STOCK products only. Quantities in the primary unit.
+ 10. The maintenance report: received by receivedDate (cancelled ones too);
+     delivered = DELIVERED by deliveredDate; cancelled by the Cairo day of the
+     cancel; open = RECEIVED / IN_REPAIR / READY now, whatever the dates;
+     warranty.totalCost = the stored cost of the delivered warranty parts;
+     chargedNet = the POSTED charge invoices of the delivered orders, before
+     tax, in the base currency.
+ 11. Numbers: CT-YYYY-000001, SW-YYYY-000001, MO-YYYY-000001 by the document's
+     own date (transferDate, scrapDate, receivedDate). A refused request or a
+     deleted draft takes no number back.
+
+
+=====================================================================
+10. LISTS
+=====================================================================
+  GET /cash-transfers       { items, meta: { page, pageSize, total, totalPages } },
+                            transferDate newest first. ?page &pageSize (1 - 100,
+                            default 20) &status &branchId &accountId (from OR to)
+                            &dateFrom &dateTo &search (code / reference / notes)
+  GET /scrap-notes          { items, meta }, scrapDate newest first. ?page &pageSize
+                            &status &branchId &warehouseId &productId &reason
+                            &supplierId &dateFrom &dateTo (productId / reason /
+                            supplierId: a note with ONE line matching them all).
+                            The list has no lines: open the note.
+  GET /maintenance-orders   { items, meta }, receivedDate newest first. ?page
+                            &pageSize &status &branchId &customerId &productId
+                            &technicianId &underWarranty (true / false) &dateFrom
+                            &dateTo (receivedDate) &search (code / serial / complaint).
+                            The list has no parts.
+  scrap-rate                rows (the largest scrapQty first, then by code) +
+                            totals + byReason + bySupplier; no pages
+  maintenance               numbers + open (the oldest first); no pages
+  ?branchId of a branch that is not yours: the three lists -> empty; the two
+  reports -> 403 field branchId.
+  Old lists: GET /sales-returns takes ?condition=SOUND|DAMAGED; GET
+  /journal-entries takes ?sourceType=CT / SW / MO; GET /stock-movements shows
+  the four new types.
+
+
+=====================================================================
+11. BUILD ORDER FOR THE FRONTEND, MODULE BY MODULE
+=====================================================================
+Build and test in this order; each step works alone. Test with four users:
+admin (everything), a محاسب (no scrap-notes.create, no maintenance.create), a
+بياع (orders: view / create / deliver), a بياع of another branch (sees nothing
+of Maadi).
+
+11.0 FIRST: PART 0 of doc/FRONTEND_WEEK8_READ_FIRST.txt (the old screens)
+---------------------------------------------------------------------
+  - the roles screen: 92 checkboxes in 11 groups (the new «الصيانة»);
+  - the chart of accounts: 3 new accounts; a bank = a child of 1102;
+  - the product form: «مدة الضمان (شهور)»; the product card: the image;
+  - the warehouse dropdowns: filter isDamaged where it is refused (7.2);
+  - the sales return: «حالة البضاعة» سليم / تالف;
+  - the labels CT / SW / MO and the 4 new movement types;
+  - the new 400s: a customer with open orders, a warehouse with stock.
+
+11.1 The menus
+---------------------------------------------------------------------
+  الحسابات -> تحويل النقدية (cash-transfers.view) · المخزن -> أذون الهالك
+  (scrap-notes.view) · الصيانة -> أوامر الصيانة (maintenance.view) · التقارير ->
+  نسبة الهالك, تقرير الصيانة (reports.service). Show an item only when its key is
+  in user.permissions.
+
+11.2 The product image (on the product screens)
+---------------------------------------------------------------------
+  <img src="/products/x/image"> does NOT send the token, so fetch it:
+     if (product.image) {
+       const res = await api.get(`/products/${product.id}/image`, { responseType: 'blob' });
+       setSrc(URL.createObjectURL(res.data));   // URL.revokeObjectURL(src) on unmount
+     }
+  product.image null -> a placeholder, no request. Upload: FormData with the
+  field "file", POST. «تغيير الصورة» = DELETE then POST. Shrink the image in the
+  browser first (800 px, JPEG). A failed blob GET hides its JSON in the blob: use
+  the status code.
+
+11.3 Cash transfers (تحويل النقدية)
+---------------------------------------------------------------------
+  The shape of the voucher screens: list (the filters of section 10) + form +
+  ترحيل + إلغاء.
+  Under the form: «هيتخصم من <من>: amount + feeAmount». A link to the entry.
+
+11.4 The damaged goods (البضاعة التالفة) + scrap notes (أذون الهالك)
+---------------------------------------------------------------------
+  The return form: «حالة البضاعة»; on DAMAGED show «هيروح على مخزن التالف» and
+  don't send warehouseId. The scrap note form: the warehouse (any; the damaged
+  one first), lines (product STOCK, unit, quantity, السبب, المورد المسؤول
+  optional), ملاحظات. Show the cost after the post (cost.view only).
+
+11.5 Maintenance orders (أوامر الصيانة): the main screen of the week
+---------------------------------------------------------------------
+  The list: code, customer, device, receivedDate, status, underWarranty (a
+  badge «في الضمان»), daysOpen. The order page:
+    header: customer, device, the invoice of the sale, «في الضمان لحد
+      2027-12-07» or «برا الضمان»; complaint, diagnosis, technician, expected date;
+    the status buttons of 6.2 (READY asks for the result);
+    under warranty: the parts table (PUT the whole list), its cost after the
+      delivery (cost.view);
+    out of warranty: no parts table; a button «فاتورة الأجرة» opens the sales
+      invoice screen pre-filled (the customer, the branch, «أجرة صيانة» 1),
+      then PATCH chargeInvoiceId with the new invoice's id; show its code +
+      netTotal;
+    the delivery: a confirm with the date (default today).
+
+11.6 The service reports
+---------------------------------------------------------------------
+  نسبة الهالك: dates (required), branch, category, product, supplier; the rows
+  table, the totals row, two small tables by reason and by supplier.
+  تقرير الصيانة: dates (optional), branch, technician; cards (received,
+  delivered, cancelled, in warranty, average days, warranty cost, charged
+  revenue), byStatus / byResult, and the open orders (red when late).
+
+11.7 Test it end to end
+---------------------------------------------------------------------
+Repeat section 5 from the screens on an empty database after the Week 2 - 7
+steps: بنك مصر must end at 4,495.00, the cash box at 4,742.56, النور at
+1,050.40, the trial balance at 19,871.80 = 19,871.80. Then section 5.1.
+
+
+=====================================================================
+12. BREAKING CHANGES FROM WEEKS 1 - 7 (short)
+=====================================================================
+The exact BEFORE / AFTER of each: doc/FRONTEND_WEEK8_READ_FIRST.txt PART 0.
+  0.1   login: 92 permission keys (79)
+  0.2   GET /permissions: 11 groups (10), the new «الصيانة»; the roles have more keys
+  0.3   3 new default accounts (35)
+  0.4   products: warrantyMonths + image
+  0.5   small new keys (isDamaged, condition, sourceType CT, the audit's image lines)
+  0.6   the warehouse dropdowns: the damaged-goods warehouse
+  0.7   the reorder report + the Dashboard's lowStock skip the damaged warehouses
+  0.8   sales returns: condition سليم / تالف
+  0.9   new labels (SW, SCRAP, SCRAP_CANCEL)
+  0.10  a customer with open maintenance orders can't be deleted
+  0.11  new labels (MO, MAINTENANCE, MAINTENANCE_CANCEL)
+  0.12  a warehouse with stock can't be deleted (Week 8 fix)
+Nothing else changed: no field was renamed or removed, no code, no status.

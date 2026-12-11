@@ -17,6 +17,9 @@ The Week 8 files:
                                             the scrap notes SW (Task 2)
   doc/week8/maintenance-orders.txt          the maintenance orders MO + the warranty (Task 3)
   doc/week8/service-reports.txt             the scrap rate + the maintenance report (Task 4)
+  doc/week8/week8flow.txt                   the whole story W8-0 ... W8-23 step by step: every
+                                            request, the real answers, every entry, every
+                                            refusal (Task 5)
   doc/week5/permissions.txt                 who may call EVERY endpoint (generated from the
                                             code; it stays in doc/week5 and lists all weeks)
 
@@ -57,8 +60,8 @@ brush Maadi 2 · damaged 0 · scrap 421.36 · warranty 400.00 · trial balance
 19,871.80 = 19,871.80.
 
 
-Where we are: Tasks 1 - 4 done
-------------------------------
+Where we are: Week 8 done (Tasks 1 - 5 + the fix after Task 4)
+---------------------------------------------------------------
 Task 1 (setup + product image + cash transfers) adds the WHOLE schema of the
 week in ONE migration (week8_service; Tasks 2 - 4 have no migration), the 3
 accounts, the 13 permissions, 10 endpoints (213 + 10 = 223):
@@ -102,6 +105,66 @@ only, 2 endpoints (239 + 2 = 241):
     warranty's cost, the charged revenue.
   - e2e W8-19 ... W8-23: the electric brush 50.00 %, the maintenance 2 / 2 /
     400.00 / 150.00, the trial balance 19,871.80, the books ok.
+The fix after Task 4 (owner decisions after the review, no new endpoint):
+  - GET /reports/scrap-rate lists STOCK products only: a SERVICE product
+    («أجرة صيانة») never gets a row and never enters totals.soldQty /
+    totals.scrapRate (W8-19 didn't move).
+  - DELETE /inventory/:id is refused while the warehouse has stock (an active
+    ProductInventory row with quantity != 0): 400 BAD_REQUEST field id "The
+    warehouse still has stock: transfer it or count it to 0 first" (a new
+    message; the damaged-goods warehouse too). FRONTEND PART 0 entry 0.12.
+Task 5 (docs + week8flow.txt + the big test): no code change.
+  - doc/week8/week8flow.txt: the story W8-0 ... W8-23 with the real answers.
+  - requests.http: "WEEK 8 - THE BIG TEST" = exactly the it() steps of
+    test/e2e/steps/week8.ts (same order, same names, the same expected numbers,
+    the refusals too); every MORE EXAMPLES section (Weeks 2 - 7) now runs AFTER
+    W8-23 (their comments carry the numbers of that run); a new "WEEK 8 - MORE
+    EXAMPLES" (ex8*) at the end, every change undone.
+  - Every Week 8 doc checked against the code; the e2e: 202 steps + 1 skipped
+    (W6-20, the real backup), the same result twice in a row.
+  Numbers at the end of the week: 241 endpoints, 92 permissions in 11 groups,
+  35 default accounts, roles 90 / 59 / 14 / 15 / 11.
+
+
+Corrections to the task list (the PDF) made during the week
+-----------------------------------------------------------
+Where Week_8_Tasks.pdf and the code / the earlier rules disagreed, the code
+follows the rule below (each one checked by the e2e):
+  1. The delivery entry of a MO has NO customerId on the 5104 line: the Week 4
+     rule (customerId on 1103 only) stays; the 5104 line has the branch only.
+  2. Every POST answers 201 (Nest's default for POST), also the actions
+     (/post, /cancel, /status, /deliver); the PDF wrote 200 for some of them
+     (W8-9 status, W8-10 READY, the two delivers at once).
+  3. W8-22 / W8-23 use GET /accounts/trial-balance and GET /accounts/integrity
+     (the Week 4 endpoints); the PDF wrote /reports/trial-balance and
+     /system/integrity, which don't exist.
+  4. W8-6's negative check (opening stock on the damaged warehouse -> 400)
+     runs after W8-16b: the damaged warehouse doesn't exist before the first
+     DAMAGED return.
+  5. Deleting a customer with open maintenance orders = 400 BAD_REQUEST field
+     id, like the other customer delete rules (not 409).
+  6. The report filters (productId, categoryId, supplierId) use
+     assertHistoryId (a soft-deleted id is accepted, a missing one -> 404),
+     like the Week 6 reports' past filters, not assertQueryId.
+  7. W8-23's difference 0.02 is the Maadi row of INVENTORY_VALUE (ledger
+     2,971.38 / stock 2,971.36); the total difference is 0.01 (as W7-30).
+
+Owner decisions during the week
+-------------------------------
+  1. No customerId on the 5104 line of a MO entry (correction 1 above).
+  2. ?supplierId of the scrap rate = only the products with scrap lines of
+     that supplier; their soldQty, damagedReturnQty, maintenance counts stay
+     the product's FULL numbers (the supplier is on scrap lines only).
+  3. A branch-scoped user can't link another branch's sales invoice to an
+     order (neither for the warranty nor as the charge invoice): 403 field
+     salesInvoiceId / chargeInvoiceId. A warranty order on another branch's
+     invoice is opened by a user with branches.all (المدير).
+  4. The reports' past ids = assertHistoryId (correction 6 above).
+  5. The scrap rate counts STOCK products only (the fix after Task 4).
+  6. A warehouse with stock can't be deleted (the fix after Task 4).
+  7. Task 5: the two Week 4 MORE EXAMPLES requests that used acc-1102 as a
+     cash account (it is a group since W8-2) use بنك مصر instead; nothing else
+     in an old request changed.
 
 
 The 18 decisions of Week 8 (taken; don't change them without asking the owner)
@@ -181,6 +244,7 @@ The modules by task
   3     maintenance-orders: receive, warranty, parts, delivery       -              W8-5 ... W8-18
   4     reports: the scrap rate + the maintenance report             -              W8-19 ... W8-23
   5     docs + week8flow.txt + the whole big test                    -              all again
+  fix   scrap rate STOCK only; no deleting a warehouse with stock    -              (no new step)
 
 
 The new endpoints (213 + 28 = 241 at the end of the week)

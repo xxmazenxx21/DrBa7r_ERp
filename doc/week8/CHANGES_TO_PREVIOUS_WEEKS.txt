@@ -22,8 +22,7 @@ One section per task. Each entry says:
 Every Week 8 task updates this file in the same commit. The files of Weeks 4 -
 7 stay as they are.
 
-Last update: Week 8 fix after Task 4 (scrap rate without services, no deleting a
-warehouse with stock).
+Last update: Week 8 Task 5 (docs + week8flow + the big test): the end of Week 8.
 
 
 =====================================================================
@@ -389,3 +388,87 @@ F.3 File / module : src/reports/service-reports.service.ts (+ its spec)
                     W8-19's numbers didn't move.
     Why           : owner decision: a service can't be scrapped.
     Frontend      : PART 4 (A) note only (a Week 8 screen).
+
+
+=====================================================================
+Task 5 - docs + week8flow + the big test
+=====================================================================
+(No code changed. No old expected number of the e2e changed: 202 steps + 1
+skipped, the same result twice in a row. No old endpoint or answer changed:
+no PART 0 entry.)
+
+5.1 File / module : requests.http, "WEEK 8 - THE BIG TEST"
+    Week          : Week 8 (in the file of Weeks 2 - 8)
+    Change        : rewritten to be exactly the it() steps of
+                    test/e2e/steps/week8.ts: the same order and names (W8-0,
+                    W8-1a ... W8-23, "W8-6 (the negative part)" after W8-16b),
+                    the same expected numbers in the comments, the refusals of
+                    the e2e too (the image's, the transfer's 8, the order's 5 ...).
+                    The only e2e check not in it: the file over 1 MB of W8-1e
+                    (built at run time; WEEK 8 - MORE EXAMPLES sends one).
+    Why           : the task (one source of truth for the story).
+    Frontend      : no.
+
+5.2 File / module : requests.http, every "MORE EXAMPLES" section (Weeks 2 - 7)
+    Week          : Weeks 2 - 7
+    Change        : BEFORE: they ran after W7-30, before Week 8 (the note of
+                    1.11). AFTER: they run after W8-23 (the note at the top of
+                    WEEK 2 - MORE EXAMPLES and in the W2 big-test intro), and
+                    the numbers in their COMMENTS are the ones of that run:
+                    trial balance 19,871.80 (21 accounts), cash 4,742.56, the
+                    bank = بنك مصر 110201 4,495.00 (1102 is a group with one
+                    child), Maadi فرشة 46 (48 - the 2 of W8-18), النور 1,050.40,
+                    the chart 37 accounts (the samples' banks get 110202 /
+                    110203, إيجار 5208), the ledgers / statements / tree / VAT /
+                    sales-by-product / Dashboard numbers with the Week 8
+                    documents, the integrity counts (documents, noEntryOnPurpose
+                    2 = SC-2026-000003 + MO-2026-000002, Maadi 0.02, total
+                    0.01), and the document numbers of the samples: SI + 2,
+                    SR + 1, JE + 9 (the others didn't move). Their requests and
+                    expected statuses are the same, except 5.3.
+    Why           : the task: every MORE EXAMPLES runs after the whole story.
+    Frontend      : no.
+
+5.3 File / module : requests.http, "WEEK 4 - MORE EXAMPLES" (2 requests)
+    Week          : Week 4
+    Change        : BEFORE: "Edit the DRAFT: the lines are REPLACED (cash 8,000
+                    + bank 2,000 / capital 10,000)" had a line on acc-1102, and
+                    "Delete a DRAFT: a new PV draft" had cashAccountId acc-1102.
+                    AFTER: both use بنك مصر ({{w8bank.response.body.$.data.id}}):
+                    since W8-2 1102 is a group and can't take a line (400). The
+                    expected statuses (200 / 201) are the same.
+    Why           : owner decision during Task 5 (asked: "use بنك مصر instead").
+    Frontend      : no.
+
+5.4 File / module : requests.http, "WEEK 8 - MORE EXAMPLES" (new, at the end)
+    Week          : Week 8
+    Change        : + one login (ex8*): the image refused (a PDF, 1.6 MB), a cash
+                    transfer posted and cancelled, a scrap note with a supplier
+                    + the scrap rate by supplier, a DAMAGED return (the
+                    warehouse delete refused while it has stock, its cancel
+                    refused after its goods were scrapped, then undone), a
+                    maintenance order delivered with a part then cancelled, the
+                    final check (the numbers of W8-22 / W8-23). Everything undone.
+    Why           : the task.
+    Frontend      : no.
+
+5.5 File / module : doc/week8/week8flow.txt (new), doc/week8/00-overview.txt,
+                    doc/FRONTEND_WEEK8_READ_FIRST.txt
+    Week          : Week 8
+    Change        : the story with the real answers; the overview: Week 8 done,
+                    the corrections to the PDF and the owner decisions; the
+                    FRONTEND file: the final "Last update" and the reading
+                    order. (New Week 8 files: listed here only for the record.)
+    Why           : the task.
+    Frontend      : the reading order (top of the FRONTEND file).
+
+5.6 File / module : README.md, CLAUDE.md, doc/ARCHITECTURE.md,
+                    doc/PROJECT_HISTORY.md
+    Week          : all
+    Change        : Week 8 done (CLAUDE.md "Week 8 progress" in short; how to
+                    run the MORE EXAMPLES: after W8-23); the README's Week 8
+                    line + week8flow.txt; ARCHITECTURE: the e2e harness / the
+                    requests.http order; the task log (the fix after Task 4 and
+                    Task 5).
+    Why           : the project rules.
+    Frontend      : no.

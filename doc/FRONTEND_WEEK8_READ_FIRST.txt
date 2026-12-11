@@ -3,7 +3,11 @@ FRONTEND - READ THIS FIRST (Week 8 backend changes: after-sales service)
 
 >>> Check the "Last update" line below after every pull.
 
-Last update: Week 8 fix after Task 4: a warehouse with stock can't be deleted
+Last update: Week 8 Task 5 (the end of Week 8): docs only, nothing new for
+the screens. New: doc/week8/week8flow.txt (the whole story with the real
+answers) and requests.http "WEEK 8 - MORE EXAMPLES". PART 0 is complete
+(0.1 - 0.12); PART 1 - 4 are complete.
+Before it: Week 8 fix after Task 4: a warehouse with stock can't be deleted
 (PART 0 entry 0.12); the scrap rate has STOCK products only (PART 4 A).
 Before it: Task 4 (service reports): two new report screens, نسبة الهالك
 and تقرير الصيانة (PART 4: 2 new endpoints); a note in PART 3 (7): an invoice of
@@ -16,6 +20,16 @@ Before it: Task 2 (damaged goods): sales returns have a condition
 quotations and the opening stock refuse (PART 0 entries 0.6 - 0.9), and a new
 screen, the scrap notes (PART 2: 7 new endpoints).
 Before it: Task 1 (the product image + the cash transfers: PART 1, 0.1 - 0.5).
+
+HOW TO READ WEEK 8 (in this order):
+  1. PART 0 below: the changes to the screens you already built (Weeks 1 - 7).
+  2. doc/week8/week8flow.txt: the whole Week 8 story W8-0 ... W8-23, every
+     request with its real answer, every entry, every refusal, the build order.
+  3. PART 1 ... PART 4 below: the new screens (image + cash transfers, damaged
+     goods + scrap notes, maintenance orders, service reports).
+  4. requests.http "WEEK 8 - THE BIG TEST" (the same steps as the e2e) and
+     "WEEK 8 - MORE EXAMPLES" (cancels, refusals, the image's errors): send
+     them on your own copy after the earlier big tests.
 
 Changes to screens you already built (Weeks 1 - 7): PART 0 - check it first.
 The product image + the cash transfers: PART 1. The damaged goods + the scrap
