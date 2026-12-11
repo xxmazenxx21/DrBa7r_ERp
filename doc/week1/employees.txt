@@ -123,7 +123,10 @@ EMPLOYEES APIs
         /employees?branchId=cm4branch123
    Description: All active (not deleted) employees of ALL branches,
                 newest first. Add ?branchId= to get only one branch's
-                (same result as GET /employees/branch/:branchId).
+                (the same employees as GET /employees/branch/:branchId).
+                Since the Week 7 small edits each employee also has
+                "balance" (as in GET /employees/:id): see
+                doc/week7/SMALL_EDITS_AFTER_WEEK7.txt (edit 2).
 
    Query Parameters:
    - branchId: optional string (id of an existing branch). Must not be empty.
