@@ -61,7 +61,7 @@ const costKeys = (value: unknown): string[] =>
     : [];
 
 export function week7(): void {
-  it('W7-0 Login as admin -> 201, data.access_token (@w7token), user.role.isSuperAdmin true, 79 permissions', async () => {
+  it('W7-0 Login as admin -> 201, data.access_token (@w7token), user.role.isSuperAdmin true, 92 permissions (79 before Week 8 Task 1)', async () => {
     const res = await api().post('/auth/login', {
       username: 'admin',
       password: 'admin123',
@@ -69,7 +69,7 @@ export function week7(): void {
     expectStatus(res, 201);
     const user = res.body.data.user;
     expect(user.role.isSuperAdmin).toBe(true);
-    expect(list(user.permissions)).toHaveLength(79);
+    expect(list(user.permissions)).toHaveLength(92); // 79 before Week 8 Task 1
     ctx.w7token = id(res.body.data.access_token);
   });
 

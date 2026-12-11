@@ -2,7 +2,7 @@
 
 ### 0. Login (admin / admin123 is created on an empty database; there is no signup since Week 5 Task 2)
 # -> 201 { "message": "Logged in successfully", "data": { "access_token", "user": { id, username, branchId,
-#    role: { id, name, isSuperAdmin }, permissions: [...sorted; the system administrator gets all 79 (62 in Week 5, 68 in Week 6)] } } }
+#    role: { id, name, isSuperAdmin }, permissions: [...sorted; the system administrator gets all 92 (62 in Week 5, 68 in Week 6, 79 in Week 7)] } } }
 # The token holds { sub, username } only and lasts JWT_EXPIRES_IN (default 12h).
 # @name login
 POST {{baseUrl}}/auth/login
@@ -296,9 +296,10 @@ Authorization: Bearer {{token}}
 # in the comment above each request. Final check: 100 + 120 - 24 + 24 - 2 = 218.
 # "WEEK 3 - THE BIG TEST" (W3-0 ... W3-22), "WEEK 4 - THE BIG TEST"
 # (W4-0 ... W4-24), "WEEK 5 - THE BIG TEST" (W5-0 ... W5-24), "WEEK 6 -
-# THE BIG TEST" (W6-0 ...) and "WEEK 7 - THE BIG TEST" (W7-0 ... W7-30) come right
-# after it and continue on the same data;
-# the MORE EXAMPLES sections run after the last big test.
+# THE BIG TEST" (W6-0 ...), "WEEK 7 - THE BIG TEST" (W7-0 ... W7-30) and
+# "WEEK 8 - THE BIG TEST" (W8-0 ...) come right after it and continue on the
+# same data; the MORE EXAMPLES sections (Weeks 2 - 7) are meant to run after
+# W7-30, before Week 8 (see their first note).
 # (Self-contained: it does not use the Week 1 requests above.)
 
 ### W2-0 Login (admin / admin123 is created on an empty database)
@@ -881,7 +882,7 @@ Content-Type: application/json
 ###
 @w4token = {{w4login.response.body.$.data.access_token}}
 
-### W4-1 The chart of accounts -> 5 roots (1 الأصول, 2 الخصوم, 3 حقوق الملكية, 4 الإيرادات, 5 المصروفات), 32 accounts (25 before Week 7 Task 1: + the 7 fleet accounts); acc-1101 الخزنة الرئيسية isCash true, systemKey CASH
+### W4-1 The chart of accounts -> 5 roots (1 الأصول, 2 الخصوم, 3 حقوق الملكية, 4 الإيرادات, 5 المصروفات), 35 accounts (25 before Week 7 Task 1: + the 7 fleet accounts; 32 before Week 8 Task 1: + 5103, 5104, 5207); acc-1101 الخزنة الرئيسية isCash true, systemKey CASH
 # @name w4accounts
 GET {{baseUrl}}/accounts
 Authorization: Bearer {{w4token}}
@@ -1143,7 +1144,7 @@ Authorization: Bearer {{w4token}}
 #              15,050.40 = 15,050.40 · Maadi brush 73 (11 movements) ·
 #              integrity ok true (11 documents with entries) · net profit 146.14.
 
-### W5-0 Login as admin -> 201, data.access_token (@w5token), user.role.isSuperAdmin true, 79 permissions (62 before Week 6 Task 1, 68 before Week 7 Task 1)
+### W5-0 Login as admin -> 201, data.access_token (@w5token), user.role.isSuperAdmin true, 92 permissions (62 before Week 6 Task 1, 68 before Week 7 Task 1, 79 before Week 8 Task 1)
 # @name w5login
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -1174,7 +1175,7 @@ Authorization: Bearer {{w5token}}
 GET {{baseUrl}}/roles
 Authorization: Bearer {{w5token}}
 
-### W5-3 User mona on role-accountant (محاسب: 48 keys since Week 7 Task 1, 38 since Week 6 Task 1, 33 before, with branches.all and cost.view, so no branch needed) -> 201, roleId "role-accountant", role.name "محاسب", branchId null
+### W5-3 User mona on role-accountant (محاسب: 59 keys since Week 8 Task 1, 48 since Week 7 Task 1, 38 since Week 6 Task 1, 33 before, with branches.all and cost.view, so no branch needed) -> 201, roleId "role-accountant", role.name "محاسب", branchId null
 # @name w5mona
 POST {{baseUrl}}/users
 Content-Type: application/json
@@ -1186,7 +1187,7 @@ Authorization: Bearer {{w5token}}
   "roleId": "role-accountant"
 }
 
-### W5-4 User karim on role-sales (بياع: 11 keys since Week 7 Task 1, 10 since Week 6 Task 1, 9 before; no branches.all, no cost.view) in Maadi -> 201, role.name "بياع", branchId = Maadi
+### W5-4 User karim on role-sales (بياع: 14 keys since Week 8 Task 1, 11 since Week 7 Task 1, 10 since Week 6 Task 1, 9 before; no branches.all, no cost.view) in Maadi -> 201, role.name "بياع", branchId = Maadi
 # @name w5karimUser
 POST {{baseUrl}}/users
 Content-Type: application/json
@@ -1199,7 +1200,7 @@ Authorization: Bearer {{w5token}}
   "branchId": "{{w2branch.response.body.$.data.id}}"
 }
 
-### W5-5 karim logs in -> 201, token (@w5karim), user.role.isSuperAdmin false, 11 permissions (9 before Week 6 Task 1: + dashboard.view; 10 before Week 7 Task 1: + vehicles.view), branchId = Maadi
+### W5-5 karim logs in -> 201, token (@w5karim), user.role.isSuperAdmin false, 14 permissions (9 before Week 6 Task 1: + dashboard.view; 10 before Week 7 Task 1: + vehicles.view; 11 before Week 8 Task 1: + maintenance.view / create / deliver), branchId = Maadi
 # @name w5karimLogin
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -1284,7 +1285,7 @@ Authorization: Bearer {{w5karim}}
   ]
 }
 
-### W5-12a mona logs in -> 201, token (@w5mona), user.role.name "محاسب", 48 permissions (33 before Week 6 Task 1, 38 before Week 7 Task 1)
+### W5-12a mona logs in -> 201, token (@w5mona), user.role.name "محاسب", 59 permissions (33 before Week 6 Task 1, 38 before Week 7 Task 1, 48 before Week 8 Task 1)
 # @name w5monaLogin
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -1469,7 +1470,7 @@ Authorization: Bearer {{w5token}}
 # (test/e2e/steps/week6.ts; W6-20 only with E2E_BACKUP=1, because it needs
 # pg_dump 17: on Docker the api image has it).
 
-### W6-0 Login as admin -> 201, data.access_token (@w6token), user.role.isSuperAdmin true, 79 permissions (68 before Week 7 Task 1)
+### W6-0 Login as admin -> 201, data.access_token (@w6token), user.role.isSuperAdmin true, 92 permissions (68 before Week 7 Task 1, 79 before Week 8 Task 1)
 # @name w6login
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -1505,7 +1506,7 @@ Authorization: Bearer {{w6token}}
   "branchId": "{{w3nasrBranch.response.body.$.data.id}}"
 }
 
-### W6-3 sara logs in -> 201, token (@w6sara), 11 permissions (10 before Week 7 Task 1; dashboard.view among them), branchId = Nasr City
+### W6-3 sara logs in -> 201, token (@w6sara), 14 permissions (10 before Week 7 Task 1, 11 before Week 8 Task 1; dashboard.view among them), branchId = Nasr City
 # @name w6saraLogin
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -1667,7 +1668,7 @@ Authorization: Bearer {{w6token}}
 # in doc/week7/week7flow.txt. More cases (negative custody, a surplus, cancel,
 # delete): "WEEK 7 - MORE EXAMPLES", the end of this file.
 
-### W7-0 Login as admin -> 201, data.access_token (@w7token), user.role.isSuperAdmin true, 79 permissions
+### W7-0 Login as admin -> 201, data.access_token (@w7token), user.role.isSuperAdmin true, 92 permissions (79 before Week 8 Task 1)
 # @name w7login
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -2141,10 +2142,150 @@ GET {{baseUrl}}/accounts/integrity
 Authorization: Bearer {{w7token}}
 
 ### =====================================================================
+### WEEK 8 - THE BIG TEST (after-sales service: image, bank, scrap, warranty)
+### =====================================================================
+# Runs RIGHT AFTER "WEEK 7 - THE BIG TEST" above (W7-30), on the same database
+# (empty before W2-0: docker compose down -v; docker compose up -d --build).
+# The steps come task by task (Task 1: W8-0 ... W8-4, Task 3: W8-5 ... W8-18,
+# Task 4: W8-19 ... W8-23); the same steps are checked by npm run test:e2e
+# (test/e2e/steps/week8.ts). The expected result is in the comment above each
+# request. W8-1 sends real files (test/fixtures/week8): a runner must send
+# them as multipart, like the import of W5-18.
+
+### W8-0 Login as admin -> 201, data.access_token (@w8token), user.role.isSuperAdmin true, 92 permissions
+# @name w8login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin123"
+}
+
+###
+@w8token = {{w8login.response.body.$.data.access_token}}
+
+### W8-1a The image of the brush: POST product.png -> 201 { mimeType "image/png", sizeBytes 77, updatedAt }
+POST {{baseUrl}}/products/{{w2brush.response.body.$.data.id}}/image
+Authorization: Bearer {{w8token}}
+Content-Type: multipart/form-data; boundary=----W8Boundary
+
+------W8Boundary
+Content-Disposition: form-data; name="file"; filename="product.png"
+Content-Type: image/png
+
+< ./test/fixtures/week8/product.png
+------W8Boundary--
+
+### W8-1b POST again -> 409 ALREADY_EXISTS, field file "The product already has an image: delete it first"
+POST {{baseUrl}}/products/{{w2brush.response.body.$.data.id}}/image
+Authorization: Bearer {{w8token}}
+Content-Type: multipart/form-data; boundary=----W8Boundary
+
+------W8Boundary
+Content-Disposition: form-data; name="file"; filename="product.jpg"
+Content-Type: image/jpeg
+
+< ./test/fixtures/week8/product.jpg
+------W8Boundary--
+
+### W8-1c GET the image -> 200, Content-Type image/png, the very same bytes (not JSON), Cache-Control "private, no-cache" + an ETag
+GET {{baseUrl}}/products/{{w2brush.response.body.$.data.id}}/image
+Authorization: Bearer {{w8token}}
+
+### W8-1d DELETE the image (مسح نهائي) -> 200, data null
+DELETE {{baseUrl}}/products/{{w2brush.response.body.$.data.id}}/image
+Authorization: Bearer {{w8token}}
+
+### W8-1d GET it again -> 404 NOT_FOUND "The product has no image"
+GET {{baseUrl}}/products/{{w2brush.response.body.$.data.id}}/image
+Authorization: Bearer {{w8token}}
+
+### W8-1e A text file named fake.png -> 400 BAD_REQUEST, field file "The image must be a PNG, JPEG or WebP"
+POST {{baseUrl}}/products/{{w2brush.response.body.$.data.id}}/image
+Authorization: Bearer {{w8token}}
+Content-Type: multipart/form-data; boundary=----W8Boundary
+
+------W8Boundary
+Content-Disposition: form-data; name="file"; filename="fake.png"
+Content-Type: image/png
+
+< ./test/fixtures/week8/fake.png
+------W8Boundary--
+
+### W8-1e POST product.jpg -> 201 { mimeType "image/jpeg", sizeBytes 632, updatedAt }
+POST {{baseUrl}}/products/{{w2brush.response.body.$.data.id}}/image
+Authorization: Bearer {{w8token}}
+Content-Type: multipart/form-data; boundary=----W8Boundary
+
+------W8Boundary
+Content-Disposition: form-data; name="file"; filename="product.jpg"
+Content-Type: image/jpeg
+
+< ./test/fixtures/week8/product.jpg
+------W8Boundary--
+
+### W8-1e GET the brush -> 200, image { mimeType "image/jpeg", sizeBytes 632, updatedAt } and no bytes; warrantyMonths null
+GET {{baseUrl}}/products/{{w2brush.response.body.$.data.id}}
+Authorization: Bearer {{w8token}}
+
+### W8-2 A bank: بنك مصر under 1102 -> 201, code 110201, isCash true (@w8bank); 1102 became a group (رئيسي)
+# @name w8bank
+POST {{baseUrl}}/accounts
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{
+  "name": "بنك مصر",
+  "parentId": "acc-1102",
+  "isCash": true
+}
+
+### W8-3a The deposit (إيداع): 5000 from the cash box 1101 to بنك مصر -> 201, CT-2026-000001 DRAFT, feeAmount "0" (@w8ct1)
+# @name w8ct1
+POST {{baseUrl}}/cash-transfers
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{
+  "transferDate": "2026-12-07",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "fromAccountId": "acc-1101",
+  "toAccountId": "{{w8bank.response.body.$.data.id}}",
+  "amount": 5000
+}
+
+### W8-3b Post it -> 201 POSTED; JE-2026-000030: 110201 Dr 5000 / 1101 Cr 5000; بنك مصر 5000.00, cash 4071.56
+POST {{baseUrl}}/cash-transfers/{{w8ct1.response.body.$.data.id}}/post
+Authorization: Bearer {{w8token}}
+
+### W8-4a The withdrawal (سحب): 500 from بنك مصر to the cash box, a bank fee of 5 -> 201, CT-2026-000002 DRAFT (@w8ct2)
+# @name w8ct2
+POST {{baseUrl}}/cash-transfers
+Content-Type: application/json
+Authorization: Bearer {{w8token}}
+
+{
+  "transferDate": "2026-12-07",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "fromAccountId": "{{w8bank.response.body.$.data.id}}",
+  "toAccountId": "acc-1101",
+  "amount": 500,
+  "feeAmount": 5,
+  "reference": "سحب"
+}
+
+### W8-4b Post it -> 201 POSTED; JE-2026-000031: 1101 Dr 500 + 5207 Dr 5 / 110201 Cr 505; بنك مصر 4495.00, cash 4571.56, trial balance still 16309.80
+POST {{baseUrl}}/cash-transfers/{{w8ct2.response.body.$.data.id}}/post
+Authorization: Bearer {{w8token}}
+
+### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after all the big tests; same data)
 ### =====================================================================
-# Every MORE EXAMPLES section (Weeks 2 - 7) runs after the LAST big test
-# (W7-30), from here to the end of the file, on the same data. The numbers in
+# Every MORE EXAMPLES section (Weeks 2 - 7) runs after the Week 7 big test
+# (W7-30), from here to the end of the file, on the same data, WITHOUT the
+# Week 8 big test: after it the cash, the chart (1102 has بنك مصر 110201) and
+# the next JE / CT numbers are other ones. The numbers in
 # the comments are the ones of that run, checked on 2026-12-07 (the fixed
 # clock of the e2e): trial balance 16,309.80, cash 1101 9,071.56, Maadi فرشة 48,
 # الشفاء 559.52, the next new document JE-2026-000030, SI-2026-000006,
@@ -2843,18 +2984,20 @@ Content-Type: application/json
 ### ---------------------------------------------------------------------
 ### 1) The chart of accounts (دليل الحسابات) - task 2
 ### ---------------------------------------------------------------------
-# The codes (110201, 110202, 5207, 12) are the ones you get the FIRST time on
+# The codes (110201, 110202, 5208, 12) are the ones you get the FIRST time on
 # a fresh chart: deleted accounts keep their code, so a second run gives
-# 110203, 110204, 5208 ... and 13. (5207, not 5202, since Week 7 Task 1: the
-# fleet accounts 5202 ... 5206 are under 52.) Everything added is deleted
-# again at the end of this part (the branch too): the chart is back to its 32
-# accounts (25 before Week 7 Task 1).
+# 110203, 110204, 5209 ... and 13. (5208: the fleet accounts of Week 7 Task 1
+# took 5202 ... 5206 and مصروفات بنكية of Week 8 Task 1 took 5207; after the
+# Week 8 big test 110201 is بنك مصر, so the two banks get the next codes.)
+# Everything added is deleted again at the end of this part (the branch too):
+# the chart is back to its 35 accounts (25 before Week 7 Task 1, 32 before
+# Week 8 Task 1) + the van's custody.
 
 ### The tree -> 5 roots (1 الأصول ... 5 المصروفات), each with nested "children", by code
 GET {{baseUrl}}/accounts
 Authorization: Bearer {{ex4token}}
 
-### Flat list (for a dropdown) -> the 32 accounts, by code (25 before Week 7 Task 1)
+### Flat list (for a dropdown) -> the 35 accounts, by code (25 before Week 7 Task 1, 32 before Week 8 Task 1)
 GET {{baseUrl}}/accounts?flat=true
 Authorization: Bearer {{ex4token}}
 
@@ -2921,7 +3064,7 @@ Authorization: Bearer {{ex4token}}
   "parentId": "acc-1"
 }
 
-### "إيجار" under 52 مصروفات التشغيل -> 201, code 5207 (5202 before Week 7 Task 1), type EXPENSE
+### "إيجار" under 52 مصروفات التشغيل -> 201, code 5208 (5202 before Week 7 Task 1, 5207 before Week 8 Task 1), type EXPENSE
 # @name ex4rent
 POST {{baseUrl}}/accounts
 Content-Type: application/json
@@ -3102,7 +3245,7 @@ Authorization: Bearer {{ex4token}}
 }
 
 ### ---------------------------------------------------------------------
-### 1c) Clean up: the chart goes back to its 32 accounts (25 before Week 7 Task 1)
+### 1c) Clean up: the chart goes back to its 35 accounts (25 before Week 7 Task 1, 32 before Week 8 Task 1)
 ### ---------------------------------------------------------------------
 
 ### Delete بنك مصر -> 200 (soft delete; its code 110201 is never reused)
@@ -3117,7 +3260,7 @@ Authorization: Bearer {{ex4token}}
 GET {{baseUrl}}/accounts/acc-1102
 Authorization: Bearer {{ex4token}}
 
-### Delete 12 and 5207 -> 200 (1 and 52 keep other children, so they stay groups)
+### Delete 12 and 5208 -> 200 (1 and 52 keep other children, so they stay groups)
 DELETE {{baseUrl}}/accounts/{{ex4fixed.response.body.$.data.id}}
 Authorization: Bearer {{ex4token}}
 
@@ -3133,7 +3276,7 @@ Authorization: Bearer {{ex4token}}
 DELETE {{baseUrl}}/branch/{{ex4branch.response.body.$.data.id}}
 Authorization: Bearer {{ex4token}}
 
-### The flat list -> 32 accounts again (25 before Week 7 Task 1)
+### The flat list -> 35 accounts again (25 before Week 7 Task 1, 32 before Week 8 Task 1)
 GET {{baseUrl}}/accounts?flat=true
 Authorization: Bearer {{ex4token}}
 
@@ -4195,8 +4338,8 @@ Content-Type: application/json
 ### 1) The roles screen
 ### ---------------------------------------------------------------------
 
-### The 79 permissions grouped (the checkboxes) -> 200, 10 groups in display order (62 / 8 groups before Week 6 Task 1, 68 / 9 before Week 7 Task 1):
-### البيانات الأساسية (11), المخزن (2), المشتريات (10), المبيعات (10), حركة المخزن (7), الحسابات (15), التقارير (5), الأسطول (11), الإدارة (6), خاصة (2)
+### The 92 permissions grouped (the checkboxes) -> 200, 11 groups in display order (62 / 8 groups before Week 6 Task 1, 68 / 9 before Week 7 Task 1, 79 / 10 before Week 8 Task 1):
+### البيانات الأساسية (11), المخزن (6), المشتريات (10), المبيعات (10), حركة المخزن (7), الحسابات (19), التقارير (6), الأسطول (11), الصيانة (4), الإدارة (6), خاصة (2)
 GET {{baseUrl}}/permissions
 Authorization: Bearer {{ex5token}}
 

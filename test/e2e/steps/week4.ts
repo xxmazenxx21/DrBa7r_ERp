@@ -66,7 +66,7 @@ export function week4(): void {
     ctx.w4token = id(res.body.data.access_token);
   });
 
-  it('W4-1 The chart of accounts -> 5 roots (1 الأصول, 2 الخصوم, 3 حقوق الملكية, 4 الإيرادات, 5 المصروفات), 32 accounts (25 before Week 7 Task 1: + the 7 fleet accounts); acc-1101 الخزنة الرئيسية isCash true, systemKey CASH', async () => {
+  it('W4-1 The chart of accounts -> 5 roots (1 الأصول, 2 الخصوم, 3 حقوق الملكية, 4 الإيرادات, 5 المصروفات), 35 accounts (25 before Week 7 Task 1: + the 7 fleet accounts; 32 before Week 8 Task 1: + 5103, 5104, 5207); acc-1101 الخزنة الرئيسية isCash true, systemKey CASH', async () => {
     const res = await api().get('/accounts', ctx.w4token);
     expectStatus(res, 200);
     const roots = list(res.body.data);
@@ -78,7 +78,7 @@ export function week4(): void {
       ['5', 'المصروفات'],
     ]);
     const all = flatten(roots);
-    expect(all).toHaveLength(32); // 25 before Week 7 Task 1
+    expect(all).toHaveLength(35); // 25 before Week 7 Task 1, 32 before Week 8 Task 1
     const cash = all.find((a) => a.id === ('acc-1101' as unknown as Json));
     expect(cash).toBeDefined();
     expect([cash!.name, cash!.isCash, cash!.systemKey]).toEqual([

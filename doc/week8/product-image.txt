@@ -1,0 +1,106 @@
+PRODUCT IMAGE (صورة الصنف) + WARRANTY MONTHS (مدة الضمان) - Week 8 Task 1
+=======================================================================
+
+Access (Week 5 permissions, see doc/week5/permissions.txt):
+  GET /products/:id/image                : products.view   (every default role)
+  POST, DELETE /products/:id/image       : products.manage (مدير)
+  - products have no branch scope, and neither has their image.
+
+POST and DELETE answer { message, data }; errors { statusCode, message, error,
+code, field }. GET answers the image ITSELF (bytes), not JSON.
+
+What is it?
+-----------
+ONE image per product: PNG, JPEG or WebP, at most 1 MB. It is stored in the
+database (its own table), so the daily backup takes it too. An image is never
+edited. To change it: DELETE (the old one is really deleted, مسح نهائي), then
+POST the new one.
+
+Every product answer has a small summary of it, NEVER the bytes:
+  "image": null                                    <- no image
+  "image": { "mimeType": "image/jpeg",             <- it has one
+             "sizeBytes": 48213,
+             "updatedAt": "2026-12-07T08:00:25.293Z" }   <- when it was uploaded
+In: GET /products, GET /products/:id, GET /products/barcode/:barcode
+(data.product.image), and the answers of POST /products (null) and
+PATCH /products/:id. The products inside a document's lines, the stock ...
+don't have it.
+
+---------------------------------------------------------
+PRODUCT IMAGE APIs
+---------------------------------------------------------
+
+1) POST /products/:id/image                      -> 201
+   multipart/form-data, ONE file in the field "file".
+   The type comes from the first bytes of the FILE, never from its name or
+   what the browser says: a text file renamed to x.png is refused, and a
+   JPEG named x.png is accepted as image/jpeg.
+   Response 201:
+   {
+     "message": "Product image uploaded successfully",
+     "data": { "mimeType": "image/png", "sizeBytes": 77, "updatedAt": "2026-12-07T08:00:25.293Z" }
+   }
+   Errors:
+   - 400 over 1 MB (the file must be smaller than 1,048,576 bytes):
+     { "statusCode": 400, "message": "The image must be at most 1MB", "error": "Bad Request", "code": "BAD_REQUEST", "field": "file" }
+     Arabic: حجم الصورة لازم يكون أقل من 1 ميجا
+   - 400 not an image of the three types:
+     { "statusCode": 400, "message": "The image must be a PNG, JPEG or WebP", "error": "Bad Request", "code": "BAD_REQUEST", "field": "file" }
+     Arabic: الصورة لازم تكون PNG أو JPEG أو WebP
+   - 400 no file:
+     { "statusCode": 400, "message": "file is required", "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "file" }
+     Arabic: اختار صورة الأول
+   - 409 the product has an image already:
+     { "statusCode": 409, "message": "The product already has an image: delete it first", "error": "Conflict", "code": "ALREADY_EXISTS", "field": "file" }
+     Arabic: الصنف له صورة بالفعل: امسحها الأول
+   - 404 the product doesn't exist or is deleted:
+     { "statusCode": 404, "message": "Product with ID <id> not found", "error": "Not Found", "code": "NOT_FOUND", "field": null }
+
+2) GET /products/:id/image                       -> 200 the bytes
+   Headers: Content-Type (image/png ...), Content-Length, ETag,
+   Cache-Control: private, no-cache = the browser may keep the image but asks
+   the server every time; nothing changed -> 304 without a body (the browser
+   does this alone). A new upload has a new ETag.
+   Errors (JSON): 404 "The product has no image" (Arabic: الصنف ملوش صورة), or
+   404 "Product with ID <id> not found".
+
+3) DELETE /products/:id/image                    -> 200
+   { "message": "Product image deleted successfully", "data": null }
+   Errors: the same two 404s.
+
+How to show it (React + axios)
+------------------------------
+<img src="http://.../products/x/image"> does NOT work: the browser doesn't
+send the token (401). Get it as a blob:
+
+  useEffect(() => {
+    if (!product.image) return;            // null -> show a placeholder, no request
+    let url;
+    api.get(`/products/${product.id}/image`, { responseType: 'blob' })
+       .then((res) => { url = URL.createObjectURL(res.data); setSrc(url); });
+    return () => { if (url) URL.revokeObjectURL(url); };
+  }, [product.id, product.image?.updatedAt]);
+
+  <img src={src} />
+
+Upload:
+  const form = new FormData();
+  form.append('file', file);               // the field name must be "file"
+  await api.post(`/products/${id}/image`, form);
+
+Better: shrink the image in the browser before the upload (a canvas, 800 px
+wide, JPEG) so it is fast and always under 1 MB. The button «تغيير الصورة» =
+DELETE, then POST.
+
+Warranty months (مدة الضمان بالشهور)
+------------------------------------
+A new optional field of the product: warrantyMonths, a whole number 0 - 120,
+or null. null or 0 = no warranty (مفيش ضمان). null clears it. It is accepted by
+POST /products and PATCH /products/:id and is in every product answer. Another
+value -> 400 VALIDATION_FAILED field warrantyMonths
+["warrantyMonths must not be greater than 120"].
+The warranty starts on the date of the sales invoice; the server will compute
+it for a maintenance order (Task 3). The Excel import doesn't have this column:
+imported products have null.
+
+The big test: W8-1a ... W8-1e (requests.http "WEEK 8 - THE BIG TEST").

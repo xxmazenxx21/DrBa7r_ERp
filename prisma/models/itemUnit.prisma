@@ -12,6 +12,8 @@ model ItemUnit {
   salesInvoiceLines      SalesInvoiceLine[]
   salesReturnLines       SalesReturnLine[]
   stockTransferLines     StockTransferLine[]
+  scrapNoteLines         ScrapNoteLine[] // Week 8
+  maintenanceParts       MaintenancePart[] // Week 8
   createdAt              DateTime                @default(now())
   updatedAt              DateTime                @default(now()) @updatedAt
   deletedAt              DateTime?

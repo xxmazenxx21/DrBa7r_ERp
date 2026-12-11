@@ -1,12 +1,8 @@
 import {
-  ArgumentsHost,
   Body,
-  Catch,
   Controller,
-  ExceptionFilter,
   Get,
   Param,
-  PayloadTooLargeException,
   Post,
   Query,
   Res,
@@ -25,26 +21,7 @@ import { Permissions } from '../decorators/permissions.decorator';
 import { CurrentUser } from '../decorators/current-user.decorator';
 import type { AuthUser } from '../guards/auth.guard';
 import { P } from '../utils/permissions/permissions';
-import { ErrorCode, errorBody } from '../utils/errors/error-codes';
-
-/** multer's limits.fileSize -> 413 "File too large": the import answers 400 field file instead. */
-@Catch(PayloadTooLargeException)
-class FileTooLargeFilter implements ExceptionFilter {
-  catch(_exception: PayloadTooLargeException, host: ArgumentsHost) {
-    host
-      .switchToHttp()
-      .getResponse<Response>()
-      .status(400)
-      .json(
-        errorBody(
-          400,
-          'The file must be at most 5MB',
-          ErrorCode.BAD_REQUEST,
-          'file',
-        ),
-      );
-  }
-}
+import { FileTooLargeFilter } from '../filters/file-too-large.filter';
 
 /** Import from Excel (Week 5 Task 9): products, customers, suppliers, opening-stock. */
 @Controller('import')
@@ -65,7 +42,7 @@ export class ImportController {
   // multipart: "file" (+ "warehouseId" for opening-stock). ?dryRun=true = the preview (200).
   @Post(':type')
   @Permissions(P.IMPORT_RUN)
-  @UseFilters(FileTooLargeFilter)
+  @UseFilters(new FileTooLargeFilter('The file must be at most 5MB'))
   @UseInterceptors(
     FileInterceptor('file', { limits: { fileSize: MAX_FILE_BYTES, files: 1 } }), // memory storage
   )

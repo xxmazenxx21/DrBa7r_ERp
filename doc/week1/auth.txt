@@ -86,7 +86,7 @@ AUTH APIs
    - role     : { id, name, isSuperAdmin } (the 6 default roles and their
                 ids: doc/week5/00-overview.txt "The default roles")
    - permissions : the role's permission keys, sorted A-Z. The system
-                administrator (isSuperAdmin: true) gets ALL 68 keys (62 in Week 5), so the
+                administrator (isSuperAdmin: true) gets ALL 92 keys (62 in Week 5), so the
                 frontend needs only ONE rule to show / hide a button:
                 "is the key in user.permissions?". The permission each
                 endpoint needs: doc/week5/permissions.txt.
@@ -128,7 +128,7 @@ AUTH APIs
        "username": "admin",
        "branchId": null,
        "role": { "id": "role-superadmin", "name": "مدير النظام", "isSuperAdmin": true },
-       "permissions": [ "accounts.manage", "accounts.view", "audit.view", "backup.manage", ... all 68 ... ]
+       "permissions": [ "accounts.manage", "accounts.view", "audit.view", "backup.manage", ... all 92 ... ]
      }
    }
 
@@ -150,8 +150,8 @@ AUTH APIs
 Roles and permissions (Week 5)
 ---------------------------------------------------------
 A user has ONE role (User.roleId, a row of the roles table); a role is a set
-of the 68 fixed permission keys (62 of Week 5: doc/week5/00-overview.txt,
-+ 6 of Week 6: doc/week6/00-overview.txt). There are no
+of the 92 fixed permission keys (62 of Week 5: doc/week5/00-overview.txt,
++ 6 of Week 6, 11 of Week 7, 13 of Week 8: the same file of their week). There are no
 per-user exceptions. Every endpoint needs exactly one of:
   - a permission (or all of several, or one of several),
   - any logged-in user (the dropdowns: branches, warehouses, categories,

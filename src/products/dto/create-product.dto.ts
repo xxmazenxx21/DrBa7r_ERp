@@ -1,10 +1,12 @@
 import {
   IsEnum,
   IsBoolean,
+  IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
+  Max,
   Min,
   MaxLength,
 } from 'class-validator';
@@ -85,4 +87,12 @@ export class CreateProductDto {
   @IsString()
   @MaxLength(100)
   etaItemCode?: string | null; // كود الصنف عند المصلحة
+
+  // مدة الضمان بالشهور (Week 8 Task 1): 0..120; null (or 0) = no warranty, null clears
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(120)
+  warrantyMonths?: number | null;
 }

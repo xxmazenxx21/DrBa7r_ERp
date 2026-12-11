@@ -78,6 +78,11 @@ export interface Context {
   w7count: string; // the van's count SC-2026-000002 (W7-17)
   w7unload: string; // the unloading transfer ST-2026-000003 (W7-18)
   w7repay: string; // سعيد pays back, RV-2026-000003 (W7-24)
+  // WEEK 8 - THE BIG TEST
+  w8token: string;
+  w8bank: string; // the account بنك مصر 110201 (W8-2)
+  w8ct1: string; // the deposit CT-2026-000001 (W8-3)
+  w8ct2: string; // the withdrawal CT-2026-000002 (W8-4)
 }
 
 export const ctx = {} as Context;

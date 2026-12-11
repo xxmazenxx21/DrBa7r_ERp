@@ -6,27 +6,28 @@ enum CustomerType {
 }
 
 model Customer {
-  id               String           @id @default(cuid())
-  code             String           @unique
-  name             String
-  taxNumber        String?
-  commercialRecord String?
-  phone            String?
-  address          String?
-  creditLimit      Decimal          @default(0) @db.Decimal(18, 2)
-  openingBalance   Decimal          @default(0) @db.Decimal(18, 2)
-  customerType     CustomerType? // نوع العميل (المصلحة)
-  nationalId       String?          @db.VarChar(14) // الرقم القومي
-  governorate      String?          @db.VarChar(100) // المحافظة
-  city             String?          @db.VarChar(100) // المدينة
-  street           String?          @db.VarChar(100) // الشارع
-  buildingNumber   String?          @db.VarChar(100) // رقم المبنى
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
-  deletedAt        DateTime?
-  salesQuotations  SalesQuotation[]
-  salesInvoices    SalesInvoice[]
-  salesReturns     SalesReturn[]
-  journalLines     JournalLine[]
-  vouchers         Voucher[] // سندات القبض / الصرف
+  id                String             @id @default(cuid())
+  code              String             @unique
+  name              String
+  taxNumber         String?
+  commercialRecord  String?
+  phone             String?
+  address           String?
+  creditLimit       Decimal            @default(0) @db.Decimal(18, 2)
+  openingBalance    Decimal            @default(0) @db.Decimal(18, 2)
+  customerType      CustomerType? // نوع العميل (المصلحة)
+  nationalId        String?            @db.VarChar(14) // الرقم القومي
+  governorate       String?            @db.VarChar(100) // المحافظة
+  city              String?            @db.VarChar(100) // المدينة
+  street            String?            @db.VarChar(100) // الشارع
+  buildingNumber    String?            @db.VarChar(100) // رقم المبنى
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  deletedAt         DateTime?
+  salesQuotations   SalesQuotation[]
+  salesInvoices     SalesInvoice[]
+  salesReturns      SalesReturn[]
+  journalLines      JournalLine[]
+  vouchers          Voucher[] // سندات القبض / الصرف
+  maintenanceOrders MaintenanceOrder[] // أوامر الصيانة (Week 8)
 }

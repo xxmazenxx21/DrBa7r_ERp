@@ -13,11 +13,12 @@ model Employee {
   drivingLicenseNumber String?   @db.VarChar(30) // رقم رخصة القيادة
   drivingLicenseExpiry DateTime? @db.Date // تاريخ انتهاء الرخصة
 
-  vehicles        Vehicle[]        @relation("VehicleDriver") // العربيات اللي هو سواقها
-  vehicleExpenses VehicleExpense[] @relation("VehicleExpenseDriver") // مصروفات العربيات (السواق)
-  vehicleDays     VehicleDay[]     @relation("VehicleDayDriver") // يوميات العربيات (السواق)
-  journalLines    JournalLine[] // سطور القيود على 1107 (employeeId)
-  vouchers        Voucher[] // سندات طرفها الموظف (partyType EMPLOYEE)
+  vehicles          Vehicle[]          @relation("VehicleDriver") // العربيات اللي هو سواقها
+  vehicleExpenses   VehicleExpense[]   @relation("VehicleExpenseDriver") // مصروفات العربيات (السواق)
+  vehicleDays       VehicleDay[]       @relation("VehicleDayDriver") // يوميات العربيات (السواق)
+  journalLines      JournalLine[] // سطور القيود على 1107 (employeeId)
+  vouchers          Voucher[] // سندات طرفها الموظف (partyType EMPLOYEE)
+  maintenanceOrders MaintenanceOrder[] @relation("MaintenanceTechnician") // أوامر صيانة هو فنيها (Week 8)
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt

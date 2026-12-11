@@ -312,15 +312,20 @@ export class AccountsService {
   /**
    * For PATCH /branch/:id cashAccountId: an active LEAF account with isCash.
    * Missing / deleted -> 400 DOES_NOT_EXIST; a group or not cash -> 400
-   * BAD_REQUEST, both on field cashAccountId. Call it inside
+   * BAD_REQUEST, both on `field` (default cashAccountId; a cash transfer
+   * passes fromAccountId / toAccountId). Call it inside
    * lockedTransaction(), so the account can't change meanwhile.
    */
-  async assertCashAccount(tx: Tx, id: string): Promise<Account> {
-    const account = await assertExists(tx.account, 'cashAccountId', id);
+  async assertCashAccount(
+    tx: Tx,
+    id: string,
+    field = 'cashAccountId',
+  ): Promise<Account> {
+    const account = await assertExists(tx.account, field, id);
     if (account.isGroup || !account.isCash) {
       throw badRequest(
-        'cashAccountId must be a cash account (a leaf account with isCash)',
-        'cashAccountId',
+        `${field} must be a cash account (a leaf account with isCash)`,
+        field,
       );
     }
     return account;

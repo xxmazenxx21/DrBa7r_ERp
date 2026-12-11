@@ -36,6 +36,7 @@ import {
   stockAdjustmentValue,
 } from './stock-entries';
 import { buildVoucherEntry } from './voucher-entries';
+import { buildCashTransferEntry } from './cash-entries';
 import {
   buildVehicleDayEntry,
   buildVehicleExpenseEntry,
@@ -120,6 +121,7 @@ const KEYED_SOURCES: ReadonlySet<JournalSource> = new Set<JournalSource>([
   JournalSource.PV,
   JournalSource.VX,
   JournalSource.VD,
+  JournalSource.CT,
   JournalSource.OPENING_STOCK,
   JournalSource.STOCK_ADJUSTMENT,
 ]);
@@ -133,10 +135,11 @@ type TradeDocumentType = 'PI' | 'PR' | 'SI' | 'SR';
  * The documents that recordDocument() / reverseDocument() handle: the trade
  * documents (Task 4) + stock transfer ST and stock count SC (Task 5) +
  * receipt voucher RV and payment voucher PV (Task 7) + vehicle expense VX
- * (Week 7 Task 2) + vehicle day VD (Week 7 Task 3).
+ * (Week 7 Task 2) + vehicle day VD (Week 7 Task 3) + cash transfer CT
+ * (Week 8 Task 1).
  */
 export type EntryDocumentType =
-  TradeDocumentType | 'ST' | 'SC' | 'RV' | 'PV' | 'VX' | 'VD';
+  TradeDocumentType | 'ST' | 'SC' | 'RV' | 'PV' | 'VX' | 'VD' | 'CT';
 
 /** The voucherType that each voucher document type must have. */
 const VOUCHER_TYPE = { RV: VoucherType.RECEIPT, PV: VoucherType.PAYMENT };
@@ -242,8 +245,9 @@ const fail = (message: string, code: ErrorCode, field: string) =>
  *   reverseDocument(...): the entry of a purchase / sales invoice or return,
  *   built by document-entries.ts from what is stored in the db (Task 4);
  *   also 'ST' | 'SC' (stock transfer / count, stock-entries.ts, Task 5),
- *   'RV' | 'PV' (receipt / payment voucher, voucher-entries.ts, Task 7) and
- *   'VX' / 'VD' (vehicle expense / day, fleet-entries.ts, Week 7 Tasks 2, 3).
+ *   'RV' | 'PV' (receipt / payment voucher, voucher-entries.ts, Task 7),
+ *   'VX' / 'VD' (vehicle expense / day, fleet-entries.ts, Week 7 Tasks 2, 3)
+ *   and 'CT' (cash transfer, cash-entries.ts, Week 8 Task 1).
  * - recordStockAdjustment(tx, result, 'OPENING' | 'ADJUSTMENT', userId): the
  *   entry of POST / PATCH / DELETE product-inventory (Task 5).
  * - recordPartyOpening / replacePartyOpening: the opening balance of a
@@ -778,7 +782,9 @@ export class JournalService {
             ? await this.vehicleExpenseEntryInput(tx, id, userId)
             : type === 'VD'
               ? await this.vehicleDayEntryInput(tx, id, userId)
-              : await this.tradeEntryInput(tx, type, id, userId);
+              : type === 'CT'
+                ? await this.cashTransferEntryInput(tx, id, userId)
+                : await this.tradeEntryInput(tx, type, id, userId);
   }
 
   /** Writes the entry, unless every amount is 0 (then nothing, null). */
@@ -1058,6 +1064,27 @@ export class JournalService {
     });
   }
 
+  /** CT (Week 8 Task 1): the cash transfer + the names of its two accounts. */
+  private async cashTransferEntryInput(
+    tx: Tx,
+    id: string,
+    userId: string,
+  ): Promise<RecordEntryInput> {
+    const name = { select: { name: true } };
+    const doc = await tx.cashTransfer.findUniqueOrThrow({
+      where: { id },
+      include: { fromAccount: name, toAccount: name },
+    });
+    this.assertHasEffect('CT', doc);
+    return buildCashTransferEntry({
+      ...doc,
+      date: doc.transferDate,
+      fromName: doc.fromAccount.name,
+      toName: doc.toAccount.name,
+      userId,
+    });
+  }
+
   /**
    * Cancels the automatic entry of a document: the LAST step of its cancel(),
    * in the same transaction, AFTER its cancel movements (the backfill of
@@ -1065,7 +1092,7 @@ export class JournalService {
    * CANCELLED and a reversing entry with the same date is POSTED.
    * PI PR SI SR ST: the reversal's INVENTORY lines = the document's CANCEL
    * movements, the difference -> one 5102 line (cancelReversalLines, rule 7).
-   * RV PV VX VD (no stock): the pure mirror (reverseBySource). SC has no cancel.
+   * RV PV VX VD CT (no stock): the pure mirror (reverseBySource). SC has no cancel.
    * A document with no entry (posted before Task 4 and not backfilled yet)
    * -> nothing, null. Already reversed -> that reversal (idempotent).
    */
@@ -1080,7 +1107,8 @@ export class JournalService {
       type === 'PV' ||
       type === 'SC' ||
       type === 'VX' ||
-      type === 'VD'
+      type === 'VD' ||
+      type === 'CT'
     ) {
       return this.reverseBySource(tx, type, id, userId);
     }

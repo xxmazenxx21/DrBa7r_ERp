@@ -206,9 +206,14 @@ The service runs `scripts/start.js`: it loads the env file and does what the Doc
 ## API documentation (for the frontend)
 
 > **Frontend, read in this order:**
+> 000. Week 8 (after-sales service: the product image, cash transfers; then damaged goods + scrap, maintenance + warranty):
+>    [`doc/FRONTEND_WEEK8_READ_FIRST.txt`](doc/FRONTEND_WEEK8_READ_FIRST.txt): what is new / changed in Week 8 (updated with every Week 8 task; PART 0 = changes to screens you already built)
+>    [`doc/week8/00-overview.txt`](doc/week8/00-overview.txt): the Week 8 plan: the story, the 18 decisions, the 7 rules, modules by task, the 3 new accounts, the 13 new permissions (92 in all) and the default roles
+>    ([`doc/week8/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week8/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 8 makes to Week 1–7 modules and docs, task by task)
+>    Module docs: [`doc/week8/product-image.txt`](doc/week8/product-image.txt) (the product image + the warranty months), [`doc/week8/cash-transfers.txt`](doc/week8/cash-transfers.txt) (the cash transfers between cash boxes and banks)
 > 00. Week 7 (the fleet: vehicles, their expenses and days, the fleet reports):
 >    [`doc/FRONTEND_WEEK7_READ_FIRST.txt`](doc/FRONTEND_WEEK7_READ_FIRST.txt): what is new / changed in Week 7 (PART 0 = changes to screens you already built)
->    [`doc/week7/00-overview.txt`](doc/week7/00-overview.txt): the Week 7 plan: the 20 decisions, the 7 rules, modules by task, the 7 new accounts, the 11 new permissions (79 in all) and the default roles
+>    [`doc/week7/00-overview.txt`](doc/week7/00-overview.txt): the Week 7 plan: the 20 decisions, the 7 rules, modules by task, the 7 new accounts, the 11 new permissions (79 in all at the time) and the default roles
 >    ([`doc/week7/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week7/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 7 makes to Week 1–6 modules and docs, task by task)
 >    [`doc/week7/week7flow.txt`](doc/week7/week7flow.txt): the whole Week 7 flow in one file (a fleet primer, W7-0 … W7-30 step by step with the real answers, every screen and endpoint, the settlement entry, the build order): read it after PART 0
 >    Module docs: [`doc/week7/vehicles.txt`](doc/week7/vehicles.txt) (the vehicles and their documents), [`doc/week7/vehicle-expenses.txt`](doc/week7/vehicle-expenses.txt) (the vehicle expenses), [`doc/week7/vehicle-days.txt`](doc/week7/vehicle-days.txt) (the vehicle days and the settlement with the driver), [`doc/week7/fleet-reports.txt`](doc/week7/fleet-reports.txt) (the fleet reports and the employee statement)
@@ -238,8 +243,9 @@ The docs are in [`doc/`](doc/), organized by week, with one `.txt` file per modu
 [`doc/week3/00-overview.txt`](doc/week3/00-overview.txt) (Week 3),
 [`doc/week4/00-overview.txt`](doc/week4/00-overview.txt) (Week 4, accounting),
 [`doc/week5/00-overview.txt`](doc/week5/00-overview.txt) (Week 5, permissions / audit log / settings / import),
-[`doc/week6/00-overview.txt`](doc/week6/00-overview.txt) (Week 6, reports / dashboard / delivery) and
-[`doc/week7/00-overview.txt`](doc/week7/00-overview.txt) (Week 7, the fleet).
+[`doc/week6/00-overview.txt`](doc/week6/00-overview.txt) (Week 6, reports / dashboard / delivery),
+[`doc/week7/00-overview.txt`](doc/week7/00-overview.txt) (Week 7, the fleet), and
+[`doc/week8/00-overview.txt`](doc/week8/00-overview.txt) (Week 8, after-sales service).
 
 Every error response has a stable `code` (e.g. `ALREADY_EXISTS`, `NOT_FOUND`) and a `field`. The frontend translates errors with these, not with the English `message`.
 
@@ -263,7 +269,7 @@ npm run start:dev         # http://localhost:3000, auto-reload
 
 Running without Docker doesn't create the admin user automatically. Run `node scripts/seed-admin.js` once, after the migrations.
 
-Tests: `npm test` (unit tests, no database) and `npm run test:e2e` (the big tests of `requests.http`, W2-0 … W7-30, with one command, ~6 s; W6-20, a real backup, only with `E2E_BACKUP=1` on a machine whose `pg_dump` is version 17, else it is skipped). The e2e needs a TEST database: `docker compose up -d db` and `DATABASE_URL_TEST=postgresql://erp:erp_password@localhost:5433/drba7r_test?schema=public` in `.env` (see `.env.example`); every run deletes and re-creates that database (its name must end with `_test`) and uses a fixed clock (2026-12-07). Both must pass before every merge into `main` and before any update goes to a client.
+Tests: `npm test` (unit tests, no database) and `npm run test:e2e` (the big tests of `requests.http`, W2-0 … W8-4, with one command, ~6 s; W6-20, a real backup, only with `E2E_BACKUP=1` on a machine whose `pg_dump` is version 17, else it is skipped). The e2e needs a TEST database: `docker compose up -d db` and `DATABASE_URL_TEST=postgresql://erp:erp_password@localhost:5433/drba7r_test?schema=public` in `.env` (see `.env.example`); every run deletes and re-creates that database (its name must end with `_test`) and uses a fixed clock (2026-12-07). Both must pass before every merge into `main` and before any update goes to a client.
 
 Backups without Docker: `BACKUP_DIR` (default `./backups`), `BACKUP_COPY_DIR`, `BACKUP_KEEP_DAYS`, `BACKUP_KEEP_MONTHS`, `PG_BIN_DIR` (pg_dump / pg_restore **17**, else from the PATH) and `BACKUP_AUTO` in `.env` (see `.env.example`).
 

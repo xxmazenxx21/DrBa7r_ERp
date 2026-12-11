@@ -55,7 +55,7 @@ async function auditLines(query: string): Promise<Json[]> {
 const cents = (s: Json | undefined) => Math.round(Number(text(s)) * 100);
 
 export function week5(): void {
-  it('W5-0 Login as admin -> 201, data.access_token (@w5token), user.role.isSuperAdmin true, 79 permissions (62 before Week 6 Task 1, 68 before Week 7 Task 1)', async () => {
+  it('W5-0 Login as admin -> 201, data.access_token (@w5token), user.role.isSuperAdmin true, 92 permissions (62 before Week 6 Task 1, 68 before Week 7 Task 1, 79 before Week 8 Task 1)', async () => {
     const res = await api().post('/auth/login', {
       username: 'admin',
       password: 'admin123',
@@ -63,7 +63,7 @@ export function week5(): void {
     expectStatus(res, 201);
     const user = res.body.data.user;
     expect(user.role.isSuperAdmin).toBe(true);
-    expect(list(user.permissions)).toHaveLength(79);
+    expect(list(user.permissions)).toHaveLength(92); // 79 before Week 8 Task 1
     ctx.w5token = id(res.body.data.access_token);
   });
 
@@ -139,7 +139,7 @@ export function week5(): void {
     ctx.w5karimUser = id(res.body.data.id);
   });
 
-  it('W5-5 karim logs in -> 201, token (@w5karim), user.role.isSuperAdmin false, 11 permissions (9 before Week 6 Task 1: + dashboard.view; 10 before Week 7 Task 1: + vehicles.view), branchId = Maadi', async () => {
+  it('W5-5 karim logs in -> 201, token (@w5karim), user.role.isSuperAdmin false, 14 permissions (9 before Week 6 Task 1: + dashboard.view; 10 before Week 7 Task 1: + vehicles.view; 11 before Week 8 Task 1: + maintenance.view / create / deliver), branchId = Maadi', async () => {
     const res = await api().post('/auth/login', {
       username: 'karim',
       password: 'karim123',
@@ -147,7 +147,7 @@ export function week5(): void {
     expectStatus(res, 201);
     const user = res.body.data.user;
     expect(user.role.isSuperAdmin).toBe(false);
-    expect(list(user.permissions)).toHaveLength(11);
+    expect(list(user.permissions)).toHaveLength(14); // 11 before Week 8 Task 1
     expect(user.permissions).toContain('dashboard.view');
     expect(user.branchId).toBe(ctx.w2branch);
     ctx.w5karim = id(res.body.data.access_token);
@@ -300,7 +300,7 @@ export function week5(): void {
     expect(nasr.body.data.meta.total).toBe(0);
   });
 
-  it('W5-12a mona logs in -> 201, token (@w5mona), user.role.name "محاسب", 48 permissions (33 before Week 6 Task 1, 38 before Week 7 Task 1)', async () => {
+  it('W5-12a mona logs in -> 201, token (@w5mona), user.role.name "محاسب", 59 permissions (33 before Week 6 Task 1, 38 before Week 7 Task 1, 48 before Week 8 Task 1)', async () => {
     const res = await api().post('/auth/login', {
       username: 'mona',
       password: 'mona1234',
@@ -308,7 +308,7 @@ export function week5(): void {
     expectStatus(res, 201);
     const user = res.body.data.user;
     expect(user.role.name).toBe('محاسب');
-    expect(list(user.permissions)).toHaveLength(48);
+    expect(list(user.permissions)).toHaveLength(59); // 48 before Week 8 Task 1
     ctx.w5mona = id(res.body.data.access_token);
   });
 

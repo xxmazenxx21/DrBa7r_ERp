@@ -1,0 +1,206 @@
+ERP API - Week 8 Overview (After-sales service: الصيانة والضمان + الهالك + تحويل النقدية + صورة الصنف)
+====================================================================================================
+
+>>> Frontend: read doc/FRONTEND_WEEK8_READ_FIRST.txt first (everything new or
+>>> changed in Week 8), then this file.
+>>> Every change to an earlier week's module / doc is logged in
+>>> doc/week8/CHANGES_TO_PREVIOUS_WEEKS.txt.
+
+The Week 8 files:
+  doc/FRONTEND_WEEK8_READ_FIRST.txt         what changed (PART 0) and the new screens
+  doc/week8/00-overview.txt                 this file: decisions, rules, modules by task,
+                                            the 3 new accounts, the 13 new permissions
+  doc/week8/CHANGES_TO_PREVIOUS_WEEKS.txt   every change to Weeks 1 - 7
+  doc/week8/product-image.txt               the product image + warrantyMonths (Task 1)
+  doc/week8/cash-transfers.txt              the cash transfers CT (Task 1)
+  doc/week5/permissions.txt                 who may call EVERY endpoint (generated from the
+                                            code; it stays in doc/week5 and lists all weeks)
+
+The task list is doc/week8/Week_8_Tasks.pdf (5 tasks, one per request).
+Week 6 Tasks 10 and 11 stay postponed: the owner decides when.
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+
+The idea
+--------
+Like Week 7, the week rides on what exists: a damaged-goods warehouse is a
+normal warehouse («تالف - المعادي»), so transfers, counts and returns work on it;
+a bank is a normal cash account under 1102; the fee of a repair outside the
+warranty is a normal sales invoice. Really new: 3 documents (cash transfer CT,
+scrap note SW, maintenance order MO) and the product image.
+
+The story (continues after W7-30)
+---------------------------------
+  1. the owner gives the brush an image, then changes it.            <- Task 1
+  2. he opens the account «بنك مصر», deposits 5,000 from the cash
+     box, then withdraws 500 with a bank fee of 5.                   <- Task 1 (W8-0 ... W8-4)
+  3. a new product «فرشة كهربائية» with a 12-month warranty, an
+     opening stock of 5 @ 400 in Maadi.
+  4. he sells 2 × 650 + 14% tax = 1,482 to سوبر ماركت النور on credit.
+  5. النور brings one back («مبتشحنش») -> a maintenance order IN
+     warranty -> replaced by a new one from the stock (400 on
+     مصروفات الضمان).
+  6. it brings another one without an invoice -> OUT of warranty ->
+     repaired, 150 + tax = 171 cash, a normal sales invoice.
+  7. النور returns the second one DAMAGED -> «تالف - المعادي» -> a scrap
+     note; and 2 brushes broke in Maadi (scrap 21.36).              <- Tasks 2 - 3 (W8-5 ... W8-18)
+  8. the reports.                                                    <- Task 4 (W8-19 ... W8-23)
+Final numbers: Bank Misr 4,495.00 · cash 4,742.56 · النور 1,050.40 · electric
+brush Maadi 2 · damaged 0 · scrap 421.36 · warranty 400.00 · trial balance
+19,871.80 = 19,871.80.
+
+
+Where we are: Task 1 done
+-------------------------
+Task 1 (setup + product image + cash transfers) adds the WHOLE schema of the
+week in ONE migration (week8_service; Tasks 2 - 4 have no migration), the 3
+accounts, the 13 permissions, 10 endpoints (213 + 10 = 223):
+  - models ProductImage, CashTransfer; ScrapNote + lines (used from Task 2);
+    MaintenanceOrder + parts (used from Task 3); Product.warrantyMonths;
+    Inventory.isDamaged (one damaged warehouse per branch: a partial unique
+    index) and SalesReturn.condition (SOUND / DAMAGED), used from Task 2;
+    DocumentType + JournalSource CT, SW, MO; StockMovementType SCRAP,
+    SCRAP_CANCEL, MAINTENANCE, MAINTENANCE_CANCEL.
+  - the product image: /products/:id/image (doc/week8/product-image.txt).
+  - the cash transfers: /cash-transfers (doc/week8/cash-transfers.txt).
+  - e2e W8-0 ... W8-4 (test/e2e/steps/week8.ts) and the same in requests.http
+    "WEEK 8 - THE BIG TEST". After them: JE-2026-000031, Bank Misr 4,495.00,
+    cash 4,571.56, trial balance 16,309.80 = 16,309.80.
+
+
+The 18 decisions of Week 8 (taken; don't change them without asking the owner)
+------------------------------------------------------------------------------
+  1. Maintenance is an after-sales service for products WE sold, with a
+     warranty. Not a workshop for anyone.
+  2. Product image: ONE per product, PNG / JPEG / WebP, at most 1 MB, the type
+     checked from the file itself. Stored in the database (its own table), so
+     the backup takes it. A change = DELETE (really deleted) then POST.
+  3. Warranty: a new product field warrantyMonths (null or 0 = none). It
+     starts on the date of the sales invoice.
+  4. Banks: as they are: each bank a cash account under acc-1102. No banks table.
+  5. Cash transfer CT, DRAFT -> POSTED -> CANCELLED: from a cash account to a
+     cash account, with an optional fee on a new account مصروفات بنكية. A
+     vehicle's custody is not allowed (it has its own flow, Week 7).
+  6. Damaged warehouse: one per branch, «تالف - <الفرع>», made by itself the first
+     time it is needed. No selling from it, no buying into it, no opening
+     stock in it; transfers (both ways), counts, scrap and supplier returns yes.
+  7. The condition of a sales return: SOUND (سليم, the default) or DAMAGED
+     (تالف), for the whole return (both -> two returns). Damaged goods go to the
+     damaged warehouse at the same cost; the refund comes from the branch cash box.
+  8. Scrap note SW: takes goods out of any warehouse. Per line a reason (كسر,
+     صلاحية, عيب صناعة, فقد, أخرى) and an optional responsible supplier. The cost
+     goes to a new account «الهالك والتالف».
+  9. Scrap rate = scrapped quantity ÷ sold quantity in the period × 100, per product.
+ 10. Maintenance order MO: اتستلم -> تحت الصيانة -> جاهز -> اتسلّم (or ملغي). Result:
+     اتصلّح / اتغيّر بجديد / هالك / رجع للمورد / مفيهوش عطل.
+ 11. In warranty: the server works it out from the invoice + the product's
+     warranty; the client never sends it. Spare parts on the order, their cost
+     on a new account «مصروفات الضمان»; the customer pays nothing.
+ 12. Out of warranty: a normal sales invoice (a service item «أجرة صيانة» + the
+     parts) linked to the order. No invoice inside the order.
+ 13. Replacement: the new unit = a parts line of the same product. The broken
+     unit doesn't enter the stock (postponed).
+ 14. Delivery is the only moment the order touches the stock and the entries.
+     Cancelling a delivered order = the goods back + a reversing entry.
+ 15. Reports: the scrap rate and the maintenance report. The banks' balances
+     are already in the account statement and the daily report.
+ 16. New accounts: acc-5103 الهالك والتالف, acc-5104 مصروفات الضمان, acc-5207
+     مصروفات بنكية; code = the first free code under the parent.
+ 17. Permissions: 13 new (79 -> 92). مدير 90, محاسب 59, بياع 14, أمين مخزن 15,
+     عرض فقط 11.
+ 18. The old numbers don't change, except the counts (permissions + the size
+     of the default chart).
+
+
+The 7 rules of Week 8 (on top of the rules of the earlier weeks)
+----------------------------------------------------------------
+  1. The image's bytes live in ProductImage only: never in a product answer,
+     the audit log or the logs.
+  2. The money of CT, SW and MO goes only through JournalService, the stock
+     only through StockService, both in the same tx.
+  3. damagedWarehouseId(tx, branchId) is the only place that finds or makes
+     the damaged warehouse; the "not a damaged warehouse" condition is ONE
+     function that everyone uses. (Task 2)
+  4. The sales return's warehouse decides everything (the entry and the cash
+     box); nothing changes in how its entry is built. (Task 2)
+  5. The warranty is worked out by the server, never sent by the client. (Task 3)
+  6. Branch scope on CT, SW, MO and the reports.
+  7. npm run test:e2e green after every task; the only old numbers that
+     change are the counts.
+
+Postponed (not in Week 8, don't open them): the broken unit into the stock on
+a replacement · SMS to the customer · serial numbers in the stock · a
+commission for the technician · a warranty claim on the supplier · a workshop
+for anyone · cheques · bank reconciliation · more than one image per product ·
+thumbnails.
+
+
+The modules by task
+-------------------
+  Task  Module / change                                              Migration      Big test
+  1     setup (the whole schema) + product image + warrantyMonths    week8_service  W8-0 ... W8-4
+        + cash-transfers
+  2     damaged goods: the damaged warehouse (inventory), the        -              (its steps are
+        sales return's condition, scrap-notes                                       in Task 3)
+  3     maintenance-orders: receive, warranty, parts, delivery       -              W8-5 ... W8-18
+  4     reports: the scrap rate + the maintenance report             -              W8-19 ... W8-23
+  5     docs + week8flow.txt + the whole big test                    -              all again
+
+
+The new endpoints (213 + 28 = 241 at the end of the week)
+---------------------------------------------------------
+  Task 1 (3, doc/week8/product-image.txt):
+    POST   /products/:id/image                products.manage
+    GET    /products/:id/image                products.view
+    DELETE /products/:id/image                products.manage
+  Task 1 (7, doc/week8/cash-transfers.txt):
+    POST   /cash-transfers                    cash-transfers.create
+    GET    /cash-transfers                    cash-transfers.view
+    GET    /cash-transfers/:id                cash-transfers.view
+    PATCH  /cash-transfers/:id                cash-transfers.create
+    DELETE /cash-transfers/:id                cash-transfers.create
+    POST   /cash-transfers/:id/post           cash-transfers.post
+    POST   /cash-transfers/:id/cancel         cash-transfers.cancel
+  Task 2 (7): scrap-notes · Task 3 (9): maintenance-orders · Task 4 (2): reports
+
+
+The 3 new accounts (migration week8_service, fixed ids)
+-------------------------------------------------------
+  id        code*   name               type     parent   group  cash  systemKey
+  --------  ------  -----------------  -------  -------  -----  ----  ----------------
+  acc-5103  5103    الهالك والتالف      EXPENSE  acc-51                SCRAP_EXPENSE
+  acc-5104  5104    مصروفات الضمان      EXPENSE  acc-51                WARRANTY_EXPENSE
+  acc-5207  5207    مصروفات بنكية       EXPENSE  acc-52                BANK_CHARGES
+  * code = the next free 2-digit code under the parent (deleted children
+    count). Where 5207 was already taken, acc-5207 has 5208: always use the
+    ids, never the codes.
+  The default chart: 35 accounts (32 before), 23 with a systemKey (20 before).
+  Code: SystemAccount.SCRAP_EXPENSE ... in src/utils/accounting/system-accounts.ts.
+
+
+The 13 new permissions (src/utils/permissions/permissions.ts)
+-------------------------------------------------------------
+  key                     group      Arabic label                 مدير محاسب بياع أمين-مخزن عرض-فقط
+  cash-transfers.view     الحسابات   عرض تحويلات النقدية            x    x                      x
+  cash-transfers.create   الحسابات   إنشاء تحويلات النقدية          x    x
+  cash-transfers.post     الحسابات   ترحيل تحويلات النقدية          x    x
+  cash-transfers.cancel   الحسابات   إلغاء تحويلات النقدية          x    x
+  scrap-notes.view        المخزن     عرض أذون الهالك                x    x           x          x
+  scrap-notes.create      المخزن     إنشاء أذون الهالك              x                x
+  scrap-notes.post        المخزن     ترحيل أذون الهالك              x    x
+  scrap-notes.cancel      المخزن     إلغاء أذون الهالك              x    x
+  maintenance.view        الصيانة    عرض أوامر الصيانة              x    x     x     x          x
+  maintenance.create      الصيانة    إنشاء أوامر الصيانة            x          x
+  maintenance.deliver     الصيانة    تسليم أوامر الصيانة            x    x     x
+  maintenance.cancel      الصيانة    إلغاء أوامر الصيانة            x    x
+  reports.service         التقارير   تقارير الهالك والصيانة         x    x
+  92 keys in 11 groups (a new one, الصيانة, right after الأسطول): البيانات
+  الأساسية 11, المخزن 6, المشتريات 10, المبيعات 10, حركة المخزن 7, الحسابات 19,
+  التقارير 6, الأسطول 11, الصيانة 4, الإدارة 6, خاصة 2. Default roles: مدير
+  (role-admin) 90, محاسب (role-accountant) 59, بياع (role-sales) 14, أمين مخزن
+  (role-storekeeper) 15, عرض فقط (role-viewer) 11. The migration appends each
+  key only where it is missing, at the END of the role's array (a role edited
+  on the screen keeps its edit).

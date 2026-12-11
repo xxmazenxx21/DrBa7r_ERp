@@ -32,6 +32,9 @@ model Account {
   vehicleCustody      Vehicle?         @relation("VehicleCustody") // العربية اللي ده حساب عهدتها
   vehicleExpensesCash VehicleExpense[] @relation("VehicleExpenseCash") // مصروفات العربيات اللي اتدفعت منه
   vehicleDaysCash     VehicleDay[]     @relation("VehicleDayCash") // اليوميات اللي الخزنة دي استلمت فلوسها
+  // Week 8
+  cashTransfersFrom   CashTransfer[]   @relation("CashTransferFrom") // تحويلات نقدية طالعة منه
+  cashTransfersTo     CashTransfer[]   @relation("CashTransferTo") // تحويلات نقدية داخلة له
 
   @@index([parentId])
 }

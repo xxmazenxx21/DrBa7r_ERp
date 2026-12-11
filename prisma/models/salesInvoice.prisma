@@ -53,6 +53,8 @@ model SalesInvoice {
   convertedFromQuotation SalesQuotation? // back-relation of SalesQuotation.convertedToInvoiceId
   salesReturns           SalesReturn[] // returns of this invoice
   vehicleDayDeliveries   VehicleDayDelivery[] // توصيلات يوميات العربيات (Week 7)
+  maintenanceOrders      MaintenanceOrder[]   @relation("MaintenanceSalesInvoice") // أوامر صيانة لأصناف الفاتورة (Week 8)
+  maintenanceCharge      MaintenanceOrder?    @relation("MaintenanceChargeInvoice") // أمر الصيانة اللي دي فاتورة أجرته (Week 8)
 
   @@index([customerId])
   @@index([branchId])

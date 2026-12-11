@@ -45,7 +45,7 @@ interface Known {
 interface DocRow {
   id: string;
   code: string;
-  date: Date; // invoiceDate / returnDate / transferDate / countDate / voucherDate / expenseDate / dayDate
+  date: Date; // invoiceDate / returnDate / transferDate / countDate / voucherDate / expenseDate / dayDate (a cash transfer: transferDate)
   status: DocumentStatus;
   createdBy: string;
   createdDate: Date;
@@ -87,9 +87,10 @@ const cancelSelect = { cancelledBy: true, cancelledDate: true };
  *      movement's day in Cairo. old value = balanceAfter x avgCostAfter of the
  *      previous movement of the same product + warehouse (none -> 0), new
  *      value = the same for the movement itself
- *   3. every active POSTED / CANCELLED PI PR SI SR ST SC RV PV VX VD ->
+ *   3. every active POSTED / CANCELLED PI PR SI SR ST SC RV PV VX VD CT ->
  *      recordDocument (dated the document date; RV / PV = the vouchers of
- *      Task 7, VX / VD = the vehicle expenses / days of Week 7, which always get
+ *      Task 7, VX / VD = the vehicle expenses / days of Week 7, CT = the cash
+ *      transfers of Week 8, which always get
  *      their entry at posting: the backfill only writes one if it went
  *      missing, and leaves the document's journalEntryId alone)
  *   4. every CANCELLED one of them -> reverseDocument, after the original
@@ -345,7 +346,7 @@ export class JournalBackfillService {
   /** Every active POSTED / CANCELLED document, + a reversal for CANCELLED ones. */
   private async documentSources(): Promise<Source[]> {
     const select = { ...docSelect, ...cancelSelect };
-    const [pi, pr, si, sr, st, sc, vouchers, vx, vd] = await Promise.all([
+    const [pi, pr, si, sr, st, sc, vouchers, vx, vd, ct] = await Promise.all([
       this.prisma.purchaseInvoice.findMany({
         where: docWhere,
         select: { ...select, invoiceDate: true },
@@ -382,6 +383,10 @@ export class JournalBackfillService {
         where: docWhere,
         select: { ...select, dayDate: true },
       }),
+      this.prisma.cashTransfer.findMany({
+        where: docWhere,
+        select: { ...select, transferDate: true },
+      }),
     ]);
     const docs: TypedDoc[] = [
       ...pi.map((d): TypedDoc => ['PI', { ...d, date: d.invoiceDate }]),
@@ -396,6 +401,7 @@ export class JournalBackfillService {
       ]),
       ...vx.map((d): TypedDoc => ['VX', { ...d, date: d.expenseDate }]),
       ...vd.map((d): TypedDoc => ['VD', { ...d, date: d.dayDate }]),
+      ...ct.map((d): TypedDoc => ['CT', { ...d, date: d.transferDate }]),
     ];
     return docs.flatMap(([type, doc]) => this.docSources(type, doc));
   }

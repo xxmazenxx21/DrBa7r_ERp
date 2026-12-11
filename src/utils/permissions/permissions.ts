@@ -2,13 +2,13 @@
  * Week 5: THE list of permissions (الصلاحيات) and the 6 default roles.
  *
  * - A permission is a fixed string key in code (62 in Week 5, 68 since Week 6 Task 1, 79 since
- *   Week 7 Task 1). A role
+ *   Week 7 Task 1, 92 since Week 8 Task 1). A role
  *   (AppRole table) is a set of keys, edited from the roles screen; there are no per-user
  *   exceptions (decision 3).
  * - Never write a permission string by hand outside this file: always `P.X`.
  * - The migration `week5_setup` INSERTs the Week 5 roles, then `week6_permissions` appends the
- *   6 Week 6 keys and `week7_fleet` the 11 Week 7 keys (only where missing): together they give
- *   exactly `DEFAULT_ROLES`;
+ *   6 Week 6 keys, `week7_fleet` the 11 Week 7 keys and `week8_service` the 13 Week 8 keys (only
+ *   where missing): together they give exactly `DEFAULT_ROLES`;
  *   `permissions.spec.ts` checks that the SQL and this file agree.
  * - `role-superadmin` has `isSuperAdmin: true` and passes every check, so its `permissions` stay [].
  */
@@ -26,9 +26,13 @@ export const P = {
   EMPLOYEES_MANAGE: 'employees.manage',
   CURRENCIES_MANAGE: 'currencies.manage',
 
-  // المخزن (2)
+  // المخزن (6: 2 + the 4 of Week 8 Task 1)
   STOCK_VIEW: 'stock.view',
   STOCK_ADJUST: 'stock.adjust',
+  SCRAP_NOTES_VIEW: 'scrap-notes.view',
+  SCRAP_NOTES_CREATE: 'scrap-notes.create',
+  SCRAP_NOTES_POST: 'scrap-notes.post',
+  SCRAP_NOTES_CANCEL: 'scrap-notes.cancel',
 
   // المشتريات (10)
   PURCHASE_QUOTATIONS_VIEW: 'purchase-quotations.view',
@@ -63,7 +67,7 @@ export const P = {
   STOCK_COUNTS_CREATE: 'stock-counts.create',
   STOCK_COUNTS_POST: 'stock-counts.post',
 
-  // الحسابات (15)
+  // الحسابات (19: 15 + the 4 of Week 8 Task 1)
   ACCOUNTS_VIEW: 'accounts.view',
   ACCOUNTS_MANAGE: 'accounts.manage',
   JOURNAL_ENTRIES_VIEW: 'journal-entries.view',
@@ -79,13 +83,18 @@ export const P = {
   PAYMENT_VOUCHERS_POST: 'payment-vouchers.post',
   PAYMENT_VOUCHERS_CANCEL: 'payment-vouchers.cancel',
   REPORTS_ACCOUNTS: 'reports.accounts',
+  CASH_TRANSFERS_VIEW: 'cash-transfers.view',
+  CASH_TRANSFERS_CREATE: 'cash-transfers.create',
+  CASH_TRANSFERS_POST: 'cash-transfers.post',
+  CASH_TRANSFERS_CANCEL: 'cash-transfers.cancel',
 
-  // التقارير (5, Week 6 Task 1)
+  // التقارير (6: 5 of Week 6 Task 1 + reports.service of Week 8 Task 1)
   REPORTS_DAILY: 'reports.daily',
   REPORTS_SALES: 'reports.sales',
   REPORTS_PURCHASES: 'reports.purchases',
   REPORTS_STOCK: 'reports.stock',
   DASHBOARD_VIEW: 'dashboard.view',
+  REPORTS_SERVICE: 'reports.service',
 
   // الأسطول (11, Week 7 Task 1)
   VEHICLES_VIEW: 'vehicles.view',
@@ -99,6 +108,12 @@ export const P = {
   VEHICLE_DAYS_POST: 'vehicle-days.post',
   VEHICLE_DAYS_CANCEL: 'vehicle-days.cancel',
   REPORTS_FLEET: 'reports.fleet',
+
+  // الصيانة (4, Week 8 Task 1)
+  MAINTENANCE_VIEW: 'maintenance.view',
+  MAINTENANCE_CREATE: 'maintenance.create',
+  MAINTENANCE_DELIVER: 'maintenance.deliver',
+  MAINTENANCE_CANCEL: 'maintenance.cancel',
 
   // الإدارة (6)
   USERS_MANAGE: 'users.manage',
@@ -130,11 +145,12 @@ const G = {
   ACCOUNTS: 'الحسابات',
   REPORTS: 'التقارير', // Week 6 Task 1
   FLEET: 'الأسطول', // Week 7 Task 1
+  MAINTENANCE: 'الصيانة', // Week 8 Task 1
   ADMIN: 'الإدارة',
   SPECIAL: 'خاصة',
 } as const;
 
-/** The 79 permissions, in display order (GET /permissions groups them in this order). */
+/** The 92 permissions, in display order (GET /permissions groups them in this order). */
 export const PERMISSIONS: PermissionInfo[] = [
   { key: P.BRANCHES_MANAGE, group: G.MASTER, label: 'إدارة الفروع' },
   { key: P.WAREHOUSES_MANAGE, group: G.MASTER, label: 'إدارة المخازن' },
@@ -150,6 +166,11 @@ export const PERMISSIONS: PermissionInfo[] = [
 
   { key: P.STOCK_VIEW, group: G.STOCK, label: 'عرض أرصدة المخزن وكارت الصنف' },
   { key: P.STOCK_ADJUST, group: G.STOCK, label: 'تعديل رصيد المخزن يدويًا' },
+  // Week 8 Task 1: the scrap notes (إذن الهالك)
+  { key: P.SCRAP_NOTES_VIEW, group: G.STOCK, label: 'عرض أذون الهالك' },
+  { key: P.SCRAP_NOTES_CREATE, group: G.STOCK, label: 'إنشاء أذون الهالك' },
+  { key: P.SCRAP_NOTES_POST, group: G.STOCK, label: 'ترحيل أذون الهالك' },
+  { key: P.SCRAP_NOTES_CANCEL, group: G.STOCK, label: 'إلغاء أذون الهالك' },
 
   {
     key: P.PURCHASE_QUOTATIONS_VIEW,
@@ -304,6 +325,27 @@ export const PERMISSIONS: PermissionInfo[] = [
     group: G.ACCOUNTS,
     label: 'التقارير المحاسبية (كشوف الحساب وميزان المراجعة)',
   },
+  // Week 8 Task 1: the cash transfers (تحويل النقدية)
+  {
+    key: P.CASH_TRANSFERS_VIEW,
+    group: G.ACCOUNTS,
+    label: 'عرض تحويلات النقدية',
+  },
+  {
+    key: P.CASH_TRANSFERS_CREATE,
+    group: G.ACCOUNTS,
+    label: 'إنشاء تحويلات النقدية',
+  },
+  {
+    key: P.CASH_TRANSFERS_POST,
+    group: G.ACCOUNTS,
+    label: 'ترحيل تحويلات النقدية',
+  },
+  {
+    key: P.CASH_TRANSFERS_CANCEL,
+    group: G.ACCOUNTS,
+    label: 'إلغاء تحويلات النقدية',
+  },
 
   // Week 6 Task 1: the report permissions (reports.accounts stays in G.ACCOUNTS)
   {
@@ -315,6 +357,12 @@ export const PERMISSIONS: PermissionInfo[] = [
   { key: P.REPORTS_PURCHASES, group: G.REPORTS, label: 'تقارير المشتريات' },
   { key: P.REPORTS_STOCK, group: G.REPORTS, label: 'تقارير المخزن' },
   { key: P.DASHBOARD_VIEW, group: G.REPORTS, label: 'لوحة المؤشرات' },
+  // Week 8 Task 1
+  {
+    key: P.REPORTS_SERVICE,
+    group: G.REPORTS,
+    label: 'تقارير الهالك والصيانة',
+  },
   // Week 7 Task 1: the fleet (الأسطول), right after the reports
   { key: P.VEHICLES_VIEW, group: G.FLEET, label: 'عرض العربيات' },
   {
@@ -359,6 +407,23 @@ export const PERMISSIONS: PermissionInfo[] = [
     label: 'إلغاء يوميات العربيات',
   },
   { key: P.REPORTS_FLEET, group: G.FLEET, label: 'تقارير الأسطول' },
+  // Week 8 Task 1: the maintenance orders (أوامر الصيانة), right after the fleet
+  { key: P.MAINTENANCE_VIEW, group: G.MAINTENANCE, label: 'عرض أوامر الصيانة' },
+  {
+    key: P.MAINTENANCE_CREATE,
+    group: G.MAINTENANCE,
+    label: 'إنشاء أوامر الصيانة',
+  },
+  {
+    key: P.MAINTENANCE_DELIVER,
+    group: G.MAINTENANCE,
+    label: 'تسليم أوامر الصيانة',
+  },
+  {
+    key: P.MAINTENANCE_CANCEL,
+    group: G.MAINTENANCE,
+    label: 'إلغاء أوامر الصيانة',
+  },
 
   { key: P.USERS_MANAGE, group: G.ADMIN, label: 'إدارة المستخدمين' },
   { key: P.ROLES_MANAGE, group: G.ADMIN, label: 'إدارة الأدوار والصلاحيات' },
@@ -384,8 +449,8 @@ export interface DefaultRole {
 
 /**
  * The 6 default roles (fixed ids). The migration `week5_setup` INSERTs them with their Week 5
- * keys; `week6_permissions` appends the Week 6 keys and `week7_fleet` the Week 7 keys (each at
- * the END of its list below, in the order of those migrations, so a new database stores exactly
+ * keys; `week6_permissions` appends the Week 6 keys, `week7_fleet` the Week 7 keys and
+ * `week8_service` the Week 8 keys (each at the END of its list below, in the order of those migrations, so a new database stores exactly
  * these arrays).
  */
 export const DEFAULT_ROLES: DefaultRole[] = [
@@ -397,7 +462,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     permissions: [],
   },
 
-  // مدير: every key except users.manage and roles.manage (Week 5: 60 of 62, Week 6: 66 of 68, Week 7: 77 of 79)
+  // مدير: every key except users.manage and roles.manage (Week 5: 60 of 62, Week 6: 66 of 68, Week 7: 77 of 79, Week 8: 90 of 92)
   {
     id: 'role-admin',
     name: 'مدير',
@@ -408,6 +473,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
   },
 
   // محاسب: 7 + 8 + 2 + 12 + 4 = 33 (Week 5) + 5 report keys (Week 6) + 10 fleet keys (Week 7) = 48
+  // + 11 (Week 8) = 59
   {
     id: 'role-accountant',
     name: 'محاسب',
@@ -464,10 +530,23 @@ export const DEFAULT_ROLES: DefaultRole[] = [
       P.VEHICLE_DAYS_POST,
       P.VEHICLE_DAYS_CANCEL,
       P.REPORTS_FLEET,
+      // Week 8 Task 1
+      P.CASH_TRANSFERS_VIEW,
+      P.CASH_TRANSFERS_CREATE,
+      P.CASH_TRANSFERS_POST,
+      P.CASH_TRANSFERS_CANCEL,
+      P.SCRAP_NOTES_VIEW,
+      P.SCRAP_NOTES_POST,
+      P.SCRAP_NOTES_CANCEL,
+      P.MAINTENANCE_VIEW,
+      P.MAINTENANCE_DELIVER,
+      P.MAINTENANCE_CANCEL,
+      P.REPORTS_SERVICE,
     ],
   },
 
   // بياع: 9 (Week 5) + dashboard.view (Week 6) + vehicles.view (Week 7) = 11
+  // + maintenance.view / create / deliver (Week 8) = 14
   {
     id: 'role-sales',
     name: 'بياع',
@@ -484,11 +563,15 @@ export const DEFAULT_ROLES: DefaultRole[] = [
       P.SALES_INVOICES_POST,
       P.DASHBOARD_VIEW, // Week 6 Task 1
       P.VEHICLES_VIEW, // Week 7 Task 1
+      // Week 8 Task 1
+      P.MAINTENANCE_VIEW,
+      P.MAINTENANCE_CREATE,
+      P.MAINTENANCE_DELIVER,
     ],
   },
 
   // أمين مخزن: 8 (Week 5) + reports.stock + dashboard.view (Week 6) + vehicles.view +
-  // vehicle-days.view (Week 7) = 12
+  // vehicle-days.view (Week 7) = 12 + scrap-notes.view / create + maintenance.view (Week 8) = 15
   {
     id: 'role-storekeeper',
     name: 'أمين مخزن',
@@ -508,10 +591,15 @@ export const DEFAULT_ROLES: DefaultRole[] = [
       // Week 7 Task 1
       P.VEHICLES_VIEW,
       P.VEHICLE_DAYS_VIEW,
+      // Week 8 Task 1
+      P.SCRAP_NOTES_VIEW,
+      P.SCRAP_NOTES_CREATE,
+      P.MAINTENANCE_VIEW,
     ],
   },
 
   // عرض فقط: 6 (Week 5) + dashboard.view (Week 6) + vehicles.view (Week 7) = 8
+  // + cash-transfers.view + scrap-notes.view + maintenance.view (Week 8) = 11
   {
     id: 'role-viewer',
     name: 'عرض فقط',
@@ -525,6 +613,10 @@ export const DEFAULT_ROLES: DefaultRole[] = [
       P.SALES_INVOICES_VIEW,
       P.DASHBOARD_VIEW, // Week 6 Task 1
       P.VEHICLES_VIEW, // Week 7 Task 1
+      // Week 8 Task 1
+      P.CASH_TRANSFERS_VIEW,
+      P.SCRAP_NOTES_VIEW,
+      P.MAINTENANCE_VIEW,
     ],
   },
 ];

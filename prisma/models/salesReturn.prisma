@@ -4,12 +4,19 @@
 // stockUnitCost), CANCELLING takes them out again. Reads the invoice tables,
 // never writes them.
 
+// حالة المرتجع (Week 8; the API uses it from Task 2)
+enum ReturnCondition {
+  SOUND // سليم
+  DAMAGED // تالف
+}
+
 // الرأس
 model SalesReturn {
   id              String            @id @default(cuid())
   code            String            @unique // رقم المرتجع: SR-2026-000001 (NumberingService)
   returnDate      DateTime          @db.Date // تاريخ المرتجع
   status          DocumentStatus    @default(DRAFT) // الحالة
+  condition       ReturnCondition   @default(SOUND) // حالة المرتجع: سليم / تالف (Week 8)
   reason          String?           @db.VarChar(250) // سبب الإرجاع
   salesInvoiceId  String // فاتورة البيع الأصلية (REQUIRED, must be POSTED)
   salesInvoice    SalesInvoice      @relation(fields: [salesInvoiceId], references: [id])

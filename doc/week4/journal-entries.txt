@@ -152,6 +152,7 @@ sourceType labels (JournalSource)
   OPENING_STOCK = رصيد افتتاحي لصنف                     STOCK_ADJUSTMENT = تسوية مخزن يدوي
   CUSTOMER_OPENING = رصيد افتتاحي لعميل                 SUPPLIER_OPENING = رصيد افتتاحي لمورد
   VX = مصروف عربية (Week 7 Task 2)                      VD = يومية عربية (Week 7 Task 3)
+  CT = تحويل نقدية (Week 8 Task 1); SW = إذن هالك, MO = أمر صيانة (Week 8 Tasks 2 - 3)
   (The first 13 values are written: MANUAL by this API, the others automatically
   by the documents, product-inventory, customers / suppliers and vouchers.)
 
@@ -290,7 +291,7 @@ JOURNAL ENTRY APIs
    Example: /journal-entries?sourceType=MANUAL&accountId=acc-1101&dateFrom=2026-11-01&dateTo=2026-11-30
    Response (200):
    { "message": "Journal entries returned successfully", "data": { "items": [ { ...header, "branch": null, "_count": { "lines": 3 } } ], "meta": { "page": 1, "pageSize": 20, "total": 1, "totalPages": 1 } } }
-   Error (400): { "statusCode": 400, "message": ["sourceType must be one of the following values: PI, PR, SI, SR, ST, SC, RV, PV, MANUAL, OPENING_STOCK, STOCK_ADJUSTMENT, CUSTOMER_OPENING, SUPPLIER_OPENING, VX, VD"], "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "sourceType" }
+   Error (400): { "statusCode": 400, "message": ["sourceType must be one of the following values: PI, PR, SI, SR, ST, SC, RV, PV, MANUAL, OPENING_STOCK, STOCK_ADJUSTMENT, CUSTOMER_OPENING, SUPPLIER_OPENING, VX, VD, CT, SW, MO"], "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "sourceType" }
 
 3) Get one
    Method: GET

@@ -18,6 +18,7 @@ import type { AuthUser } from '../guards/auth.guard';
 import { warehouseWhere } from '../utils/permissions/branch-scope';
 import { AuditService } from '../audit/audit.service';
 import { auditChanges } from '../audit/audit-changes';
+import { imageSelect, withImage } from './product-image';
 import { AuditAction } from '../../generated/prisma/enums.js';
 
 @Injectable()
@@ -77,7 +78,8 @@ export class ProductsService {
       });
       return created;
     });
-    return ok('Product created successfully', product);
+    // a new product has no image yet (Week 8)
+    return ok('Product created successfully', { ...product, image: null });
   }
 
   /**
@@ -112,6 +114,7 @@ export class ProductsService {
         hasExpiryDate: dto.hasExpiryDate,
         etaCodeType: dto.etaCodeType,
         etaItemCode: dto.etaItemCode,
+        warrantyMonths: dto.warrantyMonths,
       },
     });
   }
@@ -119,10 +122,14 @@ export class ProductsService {
   async findAll() {
     const products = await this.prisma.product.findMany({
       where: { deletedAt: null },
-      include: { category: true, primaryItemUnit: true },
+      include: {
+        category: true,
+        primaryItemUnit: true,
+        image: { select: imageSelect },
+      },
       orderBy: { createdAt: 'desc' },
     });
-    return ok('Products fetched successfully', products);
+    return ok('Products fetched successfully', products.map(withImage));
   }
 
   /**
@@ -141,7 +148,9 @@ export class ProductsService {
       retailPrice: true,
       wholesalePrice: true,
       bulkWholesalePrice: true,
+      warrantyMonths: true,
       primaryItemUnit: { select: { id: true, name: true } },
+      image: { select: imageSelect },
     } as const;
     const product = await this.prisma.product.findFirst({
       where: { barcode, deletedAt: null },
@@ -149,7 +158,7 @@ export class ProductsService {
     });
     if (product) {
       return ok('Product returned successfully', {
-        product,
+        product: withImage(product),
         unit: null,
         factor: '1',
       });
@@ -168,7 +177,7 @@ export class ProductsService {
     });
     if (!unit) throw new NotFoundException('Barcode not found');
     return ok('Product returned successfully', {
-      product: unit.product,
+      product: withImage(unit.product),
       unit: {
         productUnitId: unit.id,
         itemUnitId: unit.itemUnitId,
@@ -192,6 +201,7 @@ export class ProductsService {
       include: {
         category: true,
         primaryItemUnit: true,
+        image: { select: imageSelect },
         productInventories: {
           where: {
             deletedAt: null,
@@ -210,7 +220,7 @@ export class ProductsService {
     if (!product) {
       throw new NotFoundException(`Product with ID ${id} not found`);
     }
-    return ok('Product fetched successfully', product);
+    return ok('Product fetched successfully', withImage(product));
   }
 
   async update(id: string, dto: UpdateProductDto, user: AuthUser) {
@@ -264,7 +274,9 @@ export class ProductsService {
           hasExpiryDate: dto.hasExpiryDate,
           etaCodeType: dto.etaCodeType,
           etaItemCode: dto.etaItemCode,
+          warrantyMonths: dto.warrantyMonths,
         },
+        include: { image: { select: imageSelect } },
       });
       await this.audit.log(tx, {
         user,
@@ -276,7 +288,7 @@ export class ProductsService {
       });
       return after;
     });
-    return ok('Product updated successfully', product);
+    return ok('Product updated successfully', withImage(product));
   }
 
   /**

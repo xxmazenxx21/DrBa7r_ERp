@@ -1,0 +1,39 @@
+// Week 8 Task 1: تحويل النقدية (CT): money from one cash account (خزنة / بنك)
+// to another, with an optional bank fee. DRAFT -> POSTED -> CANCELLED like a
+// voucher. Posting writes the journal entry (JournalService.recordDocument
+// 'CT'); cancelling reverses it. Base currency only.
+
+// تحويل نقدية: DRAFT -> POSTED -> CANCELLED
+model CashTransfer {
+  id              String         @id @default(cuid())
+  code            String         @unique // رقم التحويل: CT-2026-000001 (NumberingService, transferDate)
+  transferDate    DateTime       @db.Date // تاريخ التحويل
+  status          DocumentStatus @default(DRAFT) // الحالة
+  branchId        String // الفرع (scope)
+  branch          Branch         @relation(fields: [branchId], references: [id])
+  fromAccountId   String // من (isCash leaf, not a vehicle custody)
+  fromAccount     Account        @relation("CashTransferFrom", fields: [fromAccountId], references: [id])
+  toAccountId     String // إلى (isCash leaf, not a vehicle custody, != from)
+  toAccount       Account        @relation("CashTransferTo", fields: [toAccountId], references: [id])
+  amount          Decimal        @db.Decimal(18, 2) // المبلغ (> 0)
+  feeAmount       Decimal        @default(0) @db.Decimal(18, 2) // رسوم بنكية (>= 0, paid by "from")
+  reference       String?        @db.VarChar(100) // رقم الإيصال / التحويل
+  notes           String?        @db.VarChar(500) // ملاحظات
+  journalEntryId  String?        @unique // القيد (set on post; stays on cancel = the original entry)
+  journalEntry    JournalEntry?  @relation(fields: [journalEntryId], references: [id])
+  postedDate      DateTime? // تاريخ الترحيل
+  postedBy        String? // رحّله
+  postedByUser    User?          @relation("PostedCashTransfers", fields: [postedBy], references: [id])
+  cancelledDate   DateTime? // تاريخ الإلغاء
+  cancelledBy     String? // ألغاه
+  cancelledByUser User?          @relation("CancelledCashTransfers", fields: [cancelledBy], references: [id])
+  createdBy       String // أنشأه (from the token)
+  createdByUser   User           @relation("CreatedCashTransfers", fields: [createdBy], references: [id])
+  createdDate     DateTime       @default(now()) // تاريخ الإنشاء
+  modifiedBy      String? // عدّله
+  modifiedByUser  User?          @relation("ModifiedCashTransfers", fields: [modifiedBy], references: [id])
+  modifiedDate    DateTime?      @updatedAt // تاريخ التعديل
+  deletedAt       DateTime? // تاريخ المسح (DRAFT only)
+
+  @@index([transferDate])
+}

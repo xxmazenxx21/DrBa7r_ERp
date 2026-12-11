@@ -547,6 +547,10 @@ account the automatic entries use; system accounts are never deleted.
   FLEET_MAINTENANCE, FLEET_LICENSES, FLEET_OTHER, CUSTODY_VARIANCE). Their
   codes are the next free code under the parent (1106, 1107, 5202 ... 5206 on
   a fresh chart). See doc/week7/00-overview.txt.
+  Since Week 8 Task 1 (migration week8_service) it has 35, 23 with a
+  systemKey: + acc-5103 الهالك والتالف (SCRAP_EXPENSE), acc-5104 مصروفات الضمان
+  (WARRANTY_EXPENSE), acc-5207 مصروفات بنكية (BANK_CHARGES). See
+  doc/week8/00-overview.txt.
 
 Branch.cashAccountId (new column, optional): the cash box of the branch.
 null = acc-1101. GET /branch returns it; PATCH /branch/:id sets it (an active

@@ -20,44 +20,51 @@ enum JournalSource {
   // Week 7
   VX // مصروف عربية
   VD // يومية عربية
+  // Week 8
+  CT // تحويل نقدية
+  SW // إذن هالك
+  MO // أمر صيانة
 }
 
 // الرأس
 model JournalEntry {
-  id              String          @id @default(cuid())
-  code            String          @unique // رقم القيد: JE-2026-000001 (NumberingService, entryDate)
-  entryDate       DateTime        @db.Date // تاريخ القيد (= the document date)
-  description     String          @db.VarChar(500) // البيان
-  status          DocumentStatus  @default(DRAFT) // الحالة. Automatic entries are created POSTED
-  sourceType      JournalSource // نوع المصدر
-  sourceId        String? // document / movement / customer / supplier id
-  sourceCode      String? // رقم المستند: SI-2026-000001
-  sourceKey       String?         @unique // "SI:<id>" / "SI:<id>:REVERSAL": one entry per source (idempotent)
-  isReversal      Boolean         @default(false) // قيد عكسي؟
-  reversalOfId    String?         @unique // عكس قيد رقم (one reversal per entry)
-  reversalOf      JournalEntry?   @relation("Reversal", fields: [reversalOfId], references: [id])
-  reversedBy      JournalEntry?   @relation("Reversal")
-  branchId        String? // الفرع
-  branch          Branch?         @relation(fields: [branchId], references: [id])
-  totalDebit      Decimal         @default(0) @db.Decimal(18, 2) // إجمالي المدين
-  totalCredit     Decimal         @default(0) @db.Decimal(18, 2) // إجمالي الدائن (always = totalDebit)
-  postedDate      DateTime? // تاريخ الترحيل
-  postedBy        String? // رحّله
-  postedByUser    User?           @relation("PostedJournalEntries", fields: [postedBy], references: [id])
-  cancelledDate   DateTime? // تاريخ الإلغاء
-  cancelledBy     String? // ألغاه
-  cancelledByUser User?           @relation("CancelledJournalEntries", fields: [cancelledBy], references: [id])
-  createdBy       String // أنشأه (from the token)
-  createdByUser   User            @relation("CreatedJournalEntries", fields: [createdBy], references: [id])
-  createdDate     DateTime        @default(now()) // تاريخ الإنشاء
-  modifiedBy      String? // عدّله
-  modifiedByUser  User?           @relation("ModifiedJournalEntries", fields: [modifiedBy], references: [id])
-  modifiedDate    DateTime?       @updatedAt // تاريخ التعديل
-  deletedAt       DateTime? // تاريخ المسح: only a MANUAL DRAFT can be deleted
-  lines           JournalLine[]
-  voucher         Voucher? // السند اللي القيد ده بتاعه (Voucher.journalEntryId)
-  vehicleExpense  VehicleExpense? // مصروف العربية (Week 7, VehicleExpense.journalEntryId)
-  vehicleDay      VehicleDay? // يومية العربية (Week 7, VehicleDay.journalEntryId)
+  id               String            @id @default(cuid())
+  code             String            @unique // رقم القيد: JE-2026-000001 (NumberingService, entryDate)
+  entryDate        DateTime          @db.Date // تاريخ القيد (= the document date)
+  description      String            @db.VarChar(500) // البيان
+  status           DocumentStatus    @default(DRAFT) // الحالة. Automatic entries are created POSTED
+  sourceType       JournalSource // نوع المصدر
+  sourceId         String? // document / movement / customer / supplier id
+  sourceCode       String? // رقم المستند: SI-2026-000001
+  sourceKey        String?           @unique // "SI:<id>" / "SI:<id>:REVERSAL": one entry per source (idempotent)
+  isReversal       Boolean           @default(false) // قيد عكسي؟
+  reversalOfId     String?           @unique // عكس قيد رقم (one reversal per entry)
+  reversalOf       JournalEntry?     @relation("Reversal", fields: [reversalOfId], references: [id])
+  reversedBy       JournalEntry?     @relation("Reversal")
+  branchId         String? // الفرع
+  branch           Branch?           @relation(fields: [branchId], references: [id])
+  totalDebit       Decimal           @default(0) @db.Decimal(18, 2) // إجمالي المدين
+  totalCredit      Decimal           @default(0) @db.Decimal(18, 2) // إجمالي الدائن (always = totalDebit)
+  postedDate       DateTime? // تاريخ الترحيل
+  postedBy         String? // رحّله
+  postedByUser     User?             @relation("PostedJournalEntries", fields: [postedBy], references: [id])
+  cancelledDate    DateTime? // تاريخ الإلغاء
+  cancelledBy      String? // ألغاه
+  cancelledByUser  User?             @relation("CancelledJournalEntries", fields: [cancelledBy], references: [id])
+  createdBy        String // أنشأه (from the token)
+  createdByUser    User              @relation("CreatedJournalEntries", fields: [createdBy], references: [id])
+  createdDate      DateTime          @default(now()) // تاريخ الإنشاء
+  modifiedBy       String? // عدّله
+  modifiedByUser   User?             @relation("ModifiedJournalEntries", fields: [modifiedBy], references: [id])
+  modifiedDate     DateTime?         @updatedAt // تاريخ التعديل
+  deletedAt        DateTime? // تاريخ المسح: only a MANUAL DRAFT can be deleted
+  lines            JournalLine[]
+  voucher          Voucher? // السند اللي القيد ده بتاعه (Voucher.journalEntryId)
+  vehicleExpense   VehicleExpense? // مصروف العربية (Week 7, VehicleExpense.journalEntryId)
+  vehicleDay       VehicleDay? // يومية العربية (Week 7, VehicleDay.journalEntryId)
+  cashTransfer     CashTransfer? // تحويل النقدية (Week 8)
+  scrapNote        ScrapNote? // إذن الهالك (Week 8)
+  maintenanceOrder MaintenanceOrder? // أمر الصيانة (Week 8)
 
   @@index([entryDate])
   @@index([sourceType, sourceId])

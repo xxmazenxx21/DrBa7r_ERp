@@ -1,0 +1,182 @@
+CASH TRANSFERS (تحويل النقدية, CT) - Week 8 Task 1
+=================================================
+
+Access (Week 5 permissions, see doc/week5/permissions.txt):
+  GET /cash-transfers, GET /cash-transfers/:id             : cash-transfers.view
+  POST /cash-transfers, PATCH / DELETE /cash-transfers/:id : cash-transfers.create
+  POST /cash-transfers/:id/post                            : cash-transfers.post
+  POST /cash-transfers/:id/cancel                          : cash-transfers.cancel
+  - the four keys: مدير and محاسب (and the system administrator); عرض فقط has
+    cash-transfers.view only.
+  - branch scope (like a voucher), by the transfer's branchId: a user without
+    branches.all sees only his branch's transfers (?branchId of another branch
+    -> an empty list); another branch's transfer -> 404 on every route; POST,
+    or PATCH, with another branchId -> 403 FORBIDDEN field branchId "You can
+    only work on your own branch".
+
+All answers are { message, data }; errors { statusCode, message, error, code, field }.
+Unknown body / query fields -> 400 "property X should not exist".
+
+What is it?
+-----------
+Money that moves from one of OUR cash accounts to another: from the cash box to
+the bank (إيداع), from the bank to the cash box (سحب), from a bank to a bank. A
+document like a voucher, numbers CT-2026-000001 (by transferDate's year),
+DRAFT -> POSTED -> CANCELLED:
+  - DRAFT     (مسودة): no effect. Edit and delete only here.
+  - POSTED    (مرحّل): the journal entry is written.
+  - CANCELLED (ملغي): the entry is reversed (same date). Never edited again.
+The bank may take a fee (رسوم بنكية): feeAmount, paid by the "from" account on
+top of the amount; it goes to the expense account 5207 مصروفات بنكية.
+
+A bank = a cash account under 1102 البنك (there is no "banks" screen):
+  POST /accounts { "name": "بنك مصر", "parentId": "acc-1102", "isCash": true }
+  -> code 110201. The first bank turns 1102 itself into a group (رئيسي): it is
+  not in GET /accounts/cash any more, its banks are. (If 1102 already has
+  entries on it, the answer is 400: see doc/week4/accounts.txt.)
+
+Fields (Arabic label = what the screen shows)
+---------------------------------------------
+  id               string
+  code             string                      رقم التحويل: CT-2026-000001 (server)
+  transferDate     "2026-12-07T00:00:00.000Z"  التاريخ (send "2026-12-07")
+  status           DRAFT | POSTED | CANCELLED  الحالة
+  branchId         string                      الفرع
+  fromAccountId    string                      من (خزنة / بنك)
+  toAccountId      string                      إلى (خزنة / بنك)
+  amount           "500"                       المبلغ (> 0, max 2 decimals): what reaches "to"
+  feeAmount        "5"                         رسوم بنكية (>= 0, max 2 decimals, default 0)
+  reference        string | null               رقم الإيصال / العملية (max 100)
+  notes            string | null               ملاحظات (max 500)
+  journalEntryId   string | null               القيد (set on post; stays the original entry after cancel)
+  postedDate / postedBy, cancelledDate / cancelledBy, createdDate / createdBy,
+  modifiedDate / modifiedBy, deletedAt (null)
+  + objects: branch, fromAccount, toAccount { id, code, name }, journalEntry
+    { id, code } | null.
+  GET /:id and the create / update / post / cancel answers also have
+  createdByUser / modifiedByUser / postedByUser / cancelledByUser { id, username } | null.
+
+The rules (create, update, and the accounts AGAIN when posting)
+--------------------------------------------------------------
+  - branchId: required, an active branch (400 DOES_NOT_EXIST field branchId) of
+    the user's scope (403).
+  - fromAccountId / toAccountId: required, from GET /accounts/cash.
+      missing or deleted -> 400 DOES_NOT_EXIST field fromAccountId / toAccountId
+        "toAccountId does not exist"
+      not a cash account, or a group (1102 once it has banks) -> 400 BAD_REQUEST
+        "toAccountId must be a cash account (a leaf account with isCash)"
+        Arabic: اختار خزنة أو بنك
+      a vehicle's custody (عهدة عربية, 1106..): GET /accounts/cash lists it, but
+        here -> 400 BAD_REQUEST "A vehicle custody moves through vouchers and vehicle days"
+        Arabic: عهدة العربية بتتحرك بسندات القبض والصرف ويومية العربية بس
+        (leave the accounts under 1106 out of the two dropdowns)
+  - the two accounts must differ -> 400 BAD_REQUEST field toAccountId
+    "toAccountId must be different from fromAccountId"
+    Arabic: لازم «إلى» تكون غير «من»
+  - base currency only. The balance of the "from" account is NOT checked: a cash
+    box may go below zero (Week 4 decision), so warn on the screen if you like.
+
+The journal entry (written by POST /:id/post, in the same transaction)
+-----------------------------------------------------------------------
+  1  toAccountId              debit   amount
+  2  5207 مصروفات بنكية        debit   feeAmount            only when feeAmount > 0
+  3  fromAccountId            credit  amount + feeAmount
+  entryDate = transferDate, branch (entry and lines) = the transfer's,
+  sourceType CT, sourceCode = its code, description "تحويل نقدية CT-2026-000002 من
+  بنك مصر إلى الخزنة الرئيسية".
+  Example (W8-4): 500 from the bank to the cash box, fee 5: 1101 debit 500,
+  5207 debit 5, 110201 credit 505 -> the bank loses 505, the cash box gets 500.
+  Cancel: a reversing entry (debit <-> credit, same date): every balance is back.
+
+---------------------------------------------------------
+CASH TRANSFERS APIs
+---------------------------------------------------------
+
+1) POST /cash-transfers                         -> 201 a new DRAFT
+   Body: transferDate*, branchId*, fromAccountId*, toAccountId*, amount*,
+   feeAmount, reference, notes. Do NOT send code / status.
+   A deposit (W8-3a of the big test):
+   {
+     "transferDate": "2026-12-07", "branchId": "<فرع المعادي>",
+     "fromAccountId": "acc-1101", "toAccountId": "<بنك مصر>", "amount": 5000
+   }
+   A withdrawal with a fee (W8-4a):
+   {
+     "transferDate": "2026-12-07", "branchId": "<فرع المعادي>",
+     "fromAccountId": "<بنك مصر>", "toAccountId": "acc-1101",
+     "amount": 500, "feeAmount": 5, "reference": "سحب"
+   }
+   Response 201: { "message": "Cash transfer created successfully", "data": { ...the transfer, status "DRAFT" } }
+   Errors: the rules above, and 400 VALIDATION_FAILED on a body field (amount 0,
+   1.234 or not a number; feeAmount -1 or null ...).
+
+2) GET /cash-transfers                          -> 200 paginated list
+   Query (all optional): page, pageSize (1-100, default 20), status, branchId,
+   accountId (the transfers FROM or TO this account), dateFrom, dateTo
+   (transferDate, inclusive), search (part of code / reference / notes, any case).
+   Order: transferDate newest first, then created newest first.
+   data = { "items": [ <transfer, no user objects> ], "meta": { page, pageSize, total, totalPages } }
+   message "Cash transfers returned successfully".
+
+3) GET /cash-transfers/:id                      -> 200 the transfer (all objects)
+   Example (the withdrawal of W8-4, posted):
+   {
+     "message": "Cash transfer returned successfully",
+     "data": {
+       "id": "cmxieiwyd0004hmijgkn9m38p",
+       "code": "CT-2026-000002",
+       "transferDate": "2026-12-07T00:00:00.000Z",
+       "status": "POSTED",
+       "branchId": "cmxie51220003kjijzog700w6",
+       "fromAccountId": "cmxieiwwm0001hmijbwt2cg3o",
+       "toAccountId": "acc-1101",
+       "amount": "500",
+       "feeAmount": "5",
+       "reference": "سحب",
+       "notes": null,
+       "journalEntryId": "cmxieix2s0008hmij9xcoa1lw",
+       "postedDate": "2026-12-07T08:00:25.620Z", "postedBy": "<user id>",
+       "cancelledDate": null, "cancelledBy": null,
+       "createdBy": "<user id>", "createdDate": "2026-12-07T08:00:25.509Z",
+       "modifiedBy": null, "modifiedDate": "2026-12-07T08:00:25.620Z",
+       "deletedAt": null,
+       "branch": { "id": "cmxie51220003kjijzog700w6", "code": "branch-907373", "name": "فرع المعادي" },
+       "fromAccount": { "id": "cmxieiwwm0001hmijbwt2cg3o", "code": "110201", "name": "بنك مصر" },
+       "toAccount": { "id": "acc-1101", "code": "1101", "name": "الخزنة الرئيسية" },
+       "journalEntry": { "id": "cmxieix2s0008hmij9xcoa1lw", "code": "JE-2026-000031" },
+       "createdByUser": { "id": "<user id>", "username": "admin" },
+       "modifiedByUser": null,
+       "postedByUser": { "id": "<user id>", "username": "admin" },
+       "cancelledByUser": null
+     }
+   }
+   404 (missing, deleted, or of another branch):
+   { "statusCode": 404, "message": "Cash transfer with id <id> not found", "error": "Not Found", "code": "NOT_FOUND", "field": null }
+
+4) PATCH /cash-transfers/:id                    -> 200 (DRAFT only)
+   Any of the POST fields; what you don't send stays. null clears reference /
+   notes; null on another field -> 400.
+   Not DRAFT -> 409 INVALID_STATUS field status
+   "This cash transfer is POSTED: only a DRAFT cash transfer can be edited"
+
+5) DELETE /cash-transfers/:id                   -> 200 { data: null } (DRAFT only; 409 "... can be deleted")
+
+6) POST /cash-transfers/:id/post                -> 201 POSTED, journalEntry { id, code }
+   Not DRAFT (or pressed twice) -> 409 "This cash transfer is POSTED: only a DRAFT cash transfer can be posted"
+   Arabic: التحويل ده اترحّل قبل كده
+   An account deleted, or no longer cash, since the save -> 400 on its field;
+   the transfer stays DRAFT.
+
+7) POST /cash-transfers/:id/cancel              -> 201 CANCELLED
+   Not POSTED -> 409 "This cash transfer is DRAFT: only a POSTED cash transfer can be cancelled"
+   Arabic: التحويل لازم يكون مرحّل عشان يتلغي
+
+Where else it shows
+-------------------
+  - the account's ledger (GET /accounts/:id/ledger) of both accounts = كشف حساب
+    البنك; the cash part of the daily report; the trial balance.
+  - GET /journal-entries?sourceType=CT. The entry itself can't be cancelled
+    there: cancel the transfer.
+  - the audit log: entityType CashTransfer (تحويل نقدية).
+
+The big test: W8-2 ... W8-4b (requests.http "WEEK 8 - THE BIG TEST").

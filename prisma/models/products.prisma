@@ -33,6 +33,7 @@ model Product {
   hasExpiryDate          Boolean                 @default(false)
   etaCodeType            EtaCodeType? // نوع كود الصنف (المصلحة)
   etaItemCode            String?                 @db.VarChar(100) // كود الصنف عند المصلحة
+  warrantyMonths         Int? // مدة الضمان بالشهور (0..120، null = مفيش) (Week 8)
   createdAt              DateTime                @default(now())
   updatedAt              DateTime                @updatedAt
   deletedAt              DateTime?
@@ -47,6 +48,10 @@ model Product {
   salesReturnLines       SalesReturnLine[]
   stockTransferLines     StockTransferLine[]
   stockCountLines        StockCountLine[]
+  image                  ProductImage? // صورة الصنف (Week 8)
+  scrapNoteLines         ScrapNoteLine[] // بنود الهالك (Week 8)
+  maintenanceOrders      MaintenanceOrder[] // أوامر صيانة الصنف ده (Week 8)
+  maintenanceParts       MaintenancePart[] // اتصرف قطعة غيار (Week 8)
 }
 
 model ProductInventory {

@@ -116,7 +116,10 @@ One line:
   SalesInvoice, PurchaseReturn, SalesReturn, StockTransfer, StockCount,
   JournalEntry (manual entries only), Voucher (receipt and payment),
   CompanySetting (the company settings, Task 7), Vehicle, VehicleDocument
-  (Week 7 Task 1), VehicleExpense (Week 7 Task 2), VehicleDay (Week 7 Task 3).
+  (Week 7 Task 1), VehicleExpense (Week 7 Task 2), VehicleDay (Week 7 Task 3),
+  CashTransfer (Week 8 Task 1). A product's image (Week 8 Task 1) is an UPDATE
+  of Product with changes { "image": "added" | "removed", "mimeType",
+  "sizeBytes" } (plain values, never the image itself).
 
   entityCode: the document number (SI-2026-000004, RV-2026-000001,
   JE-2026-000010 ...), the master-data code (PRD-..., CUS-..., SUP-...,

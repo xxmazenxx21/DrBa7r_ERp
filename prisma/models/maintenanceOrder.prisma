@@ -1,0 +1,86 @@
+// Week 8: أمر صيانة (MO). The API comes in Task 3; the tables are made in
+// Task 1 with the rest of the week's schema (migration week8_service).
+
+// حالة أمر الصيانة
+enum MaintenanceStatus {
+  RECEIVED // اتستلم
+  IN_REPAIR // تحت الصيانة
+  READY // جاهز للتسليم
+  DELIVERED // اتسلّم (القيد والمخزن هنا بس)
+  CANCELLED // ملغي
+}
+
+// نتيجة الصيانة
+enum MaintenanceResult {
+  REPAIRED // اتصلّح
+  REPLACED // اتغيّر بجديد
+  SCRAPPED // هالك (مالوش حل)
+  RETURNED_TO_SUPPLIER // رجع للمورد
+  NO_FAULT // مفيهوش عطل
+}
+
+model MaintenanceOrder {
+  id              String             @id @default(cuid())
+  code            String             @unique // رقم الأمر: MO-2026-000001 (numbered by receivedDate)
+  status          MaintenanceStatus  @default(RECEIVED) // الحالة
+  result          MaintenanceResult? // النتيجة (required before READY)
+  branchId        String // الفرع
+  branch          Branch             @relation(fields: [branchId], references: [id])
+  customerId      String // العميل
+  customer        Customer           @relation(fields: [customerId], references: [id])
+  productId       String // الجهاز / الصنف
+  product         Product            @relation(fields: [productId], references: [id])
+  serialNumber    String?            @db.VarChar(100) // الرقم التسلسلي (اختياري، للمعلومة)
+  salesInvoiceId  String? // فاتورة البيع (عشان الضمان)
+  salesInvoice    SalesInvoice?      @relation("MaintenanceSalesInvoice", fields: [salesInvoiceId], references: [id])
+  underWarranty   Boolean            @default(false) // في الضمان؟ (server)
+  warrantyUntil   DateTime?          @db.Date // الضمان لحد إمتى (server)
+  receivedDate    DateTime           @db.Date // تاريخ الاستلام
+  expectedDate    DateTime?          @db.Date // ميعاد التسليم المتوقع
+  deliveredDate   DateTime?          @db.Date // تاريخ التسليم (server at deliver)
+  complaint       String             @db.VarChar(500) // العطل (كلام العميل)
+  diagnosis       String?            @db.VarChar(500) // تشخيص الفني
+  technicianId    String? // الفني (Employee)
+  technician      Employee?          @relation("MaintenanceTechnician", fields: [technicianId], references: [id])
+  chargeInvoiceId String?            @unique // فاتورة الأجرة (out of warranty)
+  chargeInvoice   SalesInvoice?      @relation("MaintenanceChargeInvoice", fields: [chargeInvoiceId], references: [id])
+  notes           String?            @db.VarChar(500) // ملاحظات
+  journalEntryId  String?            @unique // قيد قطع غيار الضمان
+  journalEntry    JournalEntry?      @relation(fields: [journalEntryId], references: [id])
+  deliveredBy     String? // سلّمه
+  deliveredByUser User?              @relation("DeliveredMaintenanceOrders", fields: [deliveredBy], references: [id])
+  cancelledDate   DateTime? // تاريخ الإلغاء
+  cancelledBy     String? // ألغاه
+  cancelledByUser User?              @relation("CancelledMaintenanceOrders", fields: [cancelledBy], references: [id])
+  createdBy       String // أنشأه (from the token)
+  createdByUser   User               @relation("CreatedMaintenanceOrders", fields: [createdBy], references: [id])
+  createdDate     DateTime           @default(now()) // تاريخ الإنشاء
+  modifiedBy      String? // عدّله
+  modifiedByUser  User?              @relation("ModifiedMaintenanceOrders", fields: [modifiedBy], references: [id])
+  modifiedDate    DateTime?          @updatedAt // تاريخ التعديل
+  deletedAt       DateTime? // تاريخ المسح
+  parts           MaintenancePart[]
+
+  @@index([customerId])
+  @@index([productId])
+  @@index([status])
+}
+
+// قطع غيار الضمان (no deletedAt: the parts are replaced on edit)
+model MaintenancePart {
+  id                 String           @id @default(cuid())
+  maintenanceOrderId String
+  maintenanceOrder   MaintenanceOrder @relation(fields: [maintenanceOrderId], references: [id], onDelete: Cascade)
+  productId          String // الصنف (STOCK)
+  product            Product          @relation(fields: [productId], references: [id])
+  itemUnitId         String // الوحدة
+  itemUnit           ItemUnit         @relation(fields: [itemUnitId], references: [id])
+  quantity           Decimal          @db.Decimal(18, 4) // الكمية بالوحدة
+  baseQuantity       Decimal          @db.Decimal(18, 4) // بالوحدة الأساسية (server)
+  warehouseId        String // من مخزن (same branch, not damaged)
+  warehouse          Inventory        @relation(fields: [warehouseId], references: [id])
+  unitCost           Decimal?         @db.Decimal(18, 4) // server at deliver (hidden)
+  totalCost          Decimal?         @db.Decimal(18, 2) // server at deliver (hidden)
+
+  @@index([maintenanceOrderId])
+}

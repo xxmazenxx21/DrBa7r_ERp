@@ -29,6 +29,7 @@ Inventory object (what "data" contains)
   "name": "مخزن القاهره",
   "branchId": "cm4branch123",
   "address": "القاهره، المنطقة الصناعية",
+  "isDamaged": false,                <-- Week 8 Task 1: مخزن التالف؟ (always false before Week 8 Task 2; don't send it)
   "createdAt": "2026-08-07T00:00:00.000Z",
   "updatedAt": "2026-08-07T00:00:00.000Z",
   "deletedAt": null

@@ -25,6 +25,9 @@ model Branch {
   vehicles           Vehicle[] // العربيات (Week 7)
   vehicleExpenses    VehicleExpense[] // مصروفات العربيات (Week 7)
   vehicleDays        VehicleDay[] // يوميات العربيات (Week 7)
+  cashTransfers      CashTransfer[] // تحويلات النقدية (Week 8)
+  scrapNotes         ScrapNote[] // أذون الهالك (Week 8)
+  maintenanceOrders  MaintenanceOrder[] // أوامر الصيانة (Week 8)
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   deletedAt          DateTime?

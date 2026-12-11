@@ -1,0 +1,64 @@
+// Week 8: إذن هالك (SW). The API comes in Task 2; the tables are made in
+// Task 1 with the rest of the week's schema (migration week8_service).
+
+// سبب الهالك
+enum ScrapReason {
+  BROKEN // كسر
+  EXPIRED // انتهاء صلاحية
+  DEFECT // عيب صناعة
+  LOST // فقد
+  OTHER // أخرى
+}
+
+// إذن هالك: DRAFT -> POSTED -> CANCELLED
+model ScrapNote {
+  id              String          @id @default(cuid())
+  code            String          @unique // رقم الإذن: SW-2026-000001
+  scrapDate       DateTime        @db.Date // تاريخ الهالك
+  status          DocumentStatus  @default(DRAFT) // الحالة
+  branchId        String // الفرع (= the warehouse's)
+  branch          Branch          @relation(fields: [branchId], references: [id])
+  warehouseId     String // المخزن (any, the damaged one included)
+  warehouse       Inventory       @relation(fields: [warehouseId], references: [id])
+  notes           String?         @db.VarChar(500) // ملاحظات
+  journalEntryId  String?         @unique // القيد
+  journalEntry    JournalEntry?   @relation(fields: [journalEntryId], references: [id])
+  postedDate      DateTime? // تاريخ الترحيل
+  postedBy        String? // رحّله
+  postedByUser    User?           @relation("PostedScrapNotes", fields: [postedBy], references: [id])
+  cancelledDate   DateTime? // تاريخ الإلغاء
+  cancelledBy     String? // ألغاه
+  cancelledByUser User?           @relation("CancelledScrapNotes", fields: [cancelledBy], references: [id])
+  createdBy       String // أنشأه (from the token)
+  createdByUser   User            @relation("CreatedScrapNotes", fields: [createdBy], references: [id])
+  createdDate     DateTime        @default(now()) // تاريخ الإنشاء
+  modifiedBy      String? // عدّله
+  modifiedByUser  User?           @relation("ModifiedScrapNotes", fields: [modifiedBy], references: [id])
+  modifiedDate    DateTime?       @updatedAt // تاريخ التعديل
+  deletedAt       DateTime? // تاريخ المسح (DRAFT only)
+  lines           ScrapNoteLine[]
+
+  @@index([scrapDate])
+}
+
+// البنود (no deletedAt: a DRAFT's lines are replaced on edit)
+model ScrapNoteLine {
+  id           String      @id @default(cuid())
+  scrapNoteId  String
+  scrapNote    ScrapNote   @relation(fields: [scrapNoteId], references: [id], onDelete: Cascade)
+  productId    String // الصنف (STOCK only)
+  product      Product     @relation(fields: [productId], references: [id])
+  itemUnitId   String // الوحدة
+  itemUnit     ItemUnit    @relation(fields: [itemUnitId], references: [id])
+  quantity     Decimal     @db.Decimal(18, 4) // الكمية بالوحدة (> 0)
+  baseQuantity Decimal     @db.Decimal(18, 4) // بالوحدة الأساسية (server)
+  reason       ScrapReason // السبب
+  supplierId   String? // المورد المسؤول (اختياري، للتقارير)
+  supplier     Supplier?   @relation(fields: [supplierId], references: [id])
+  unitCost     Decimal?    @db.Decimal(18, 4) // server at post (hidden cost key)
+  totalCost    Decimal?    @db.Decimal(18, 2) // server at post (hidden cost key)
+  notes        String?     @db.VarChar(250) // ملاحظات
+
+  @@index([scrapNoteId])
+  @@index([productId])
+}

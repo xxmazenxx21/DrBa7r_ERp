@@ -34,6 +34,7 @@ const ORDER = [
   'item-unit',
   'currency',
   'products',
+  'product-image', // Week 8 Task 1 (/products/:id/image)
   'product-units',
   'product-inventory',
   'stock-movements',
@@ -65,6 +66,7 @@ const ORDER = [
   'vehicle-documents', // Week 7 Task 1
   'vehicle-expenses', // Week 7 Task 2
   'vehicle-days', // Week 7 Task 3
+  'cash-transfers', // Week 8 Task 1
 ];
 
 function controllerFiles(dir) {

@@ -308,7 +308,7 @@ Success Response (201):
       "username": "admin",
       "branchId": null,
       "role": { "id": "role-superadmin", "name": "مدير النظام", "isSuperAdmin": true },
-      "permissions": [ "accounts.manage", "accounts.view", ... all 68 keys, sorted ... ]
+      "permissions": [ "accounts.manage", "accounts.view", ... all 92 keys, sorted ... ]
     }
   }
 }

@@ -43,6 +43,13 @@ export interface Answer {
 /** The import files of Week 5 (made by scripts/make-import-fixtures.ts). */
 export const FIXTURES = join(__dirname, '..', 'fixtures', 'week5');
 
+/** An answer that is a file, not JSON (Week 8: the product image). */
+export interface FileAnswer {
+  status: number;
+  headers: Record<string, string>;
+  bytes: Buffer;
+}
+
 /**
  * The requests of requests.http, with a token: api.post(path, body, token).
  * Every call returns { status, body } and never throws on a 4xx / 5xx.
@@ -97,6 +104,44 @@ export class Api {
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });
     return { status: res.status, body: res.body as Json };
+  }
+
+  /** multipart/form-data: field "file" = these bytes under this name (Week 8: the product image). */
+  async uploadBytes(
+    path: string,
+    bytes: Buffer,
+    filename: string,
+    contentType: string,
+    token: string,
+  ): Promise<Answer> {
+    const res = await request(this.server)
+      .post(path)
+      .set('Authorization', `Bearer ${token}`)
+      .attach('file', bytes, { filename, contentType });
+    return { status: res.status, body: res.body as Json };
+  }
+
+  /** GET of a file: the raw bytes of the answer + its headers. */
+  async getFile(
+    path: string,
+    token: string,
+    headers: Record<string, string> = {},
+  ): Promise<FileAnswer> {
+    const res = await request(this.server)
+      .get(path)
+      .set('Authorization', `Bearer ${token}`)
+      .set(headers)
+      .buffer(true)
+      .parse((stream, done) => {
+        const chunks: Buffer[] = [];
+        stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+        stream.on('end', () => done(null, Buffer.concat(chunks)));
+      });
+    return {
+      status: res.status,
+      headers: res.headers as unknown as Record<string, string>,
+      bytes: res.body as Buffer,
+    };
   }
 }
 

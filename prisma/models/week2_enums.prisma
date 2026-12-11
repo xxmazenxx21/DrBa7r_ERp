@@ -39,6 +39,10 @@ enum DocumentType {
   // Week 7
   VX // مصروف عربية    (Vehicle Expense)
   VD // يومية عربية    (Vehicle Day)
+  // Week 8
+  CT // تحويل نقدية    (Cash Transfer)
+  SW // إذن هالك       (Scrap Note)
+  MO // أمر صيانة      (Maintenance Order)
 }
 
 // One stock movement line = one entry in the item card (كارت الصنف)
@@ -58,4 +62,9 @@ enum StockMovementType {
   TRANSFER_IN // تحويل وارد        (+) into the destination warehouse
   TRANSFER_OUT_CANCEL // إلغاء تحويل صادر  (+) back into the source
   TRANSFER_IN_CANCEL // إلغاء تحويل وارد  (-) out of the destination
+  // Week 8
+  SCRAP // هالك             (-)
+  SCRAP_CANCEL // إلغاء هالك       (+)
+  MAINTENANCE // صرف صيانة        (-)
+  MAINTENANCE_CANCEL // إلغاء صرف صيانة  (+)
 }

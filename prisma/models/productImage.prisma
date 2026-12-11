@@ -1,0 +1,15 @@
+// Week 8 Task 1: صورة الصنف (واحدة بس، مسح نهائي). The bytes live ONLY here
+// (Week 8 rule 1): never in a product answer, the audit log or the app logs.
+// In the database, so the backup takes them too. No edit: a change = DELETE
+// (the row is really deleted) then POST.
+model ProductImage {
+  id            String   @id @default(cuid())
+  productId     String   @unique // الصنف (one image per product)
+  product       Product  @relation(fields: [productId], references: [id])
+  mimeType      String   @db.VarChar(20) // image/png | image/jpeg | image/webp (from the bytes)
+  sizeBytes     Int // الحجم بالبايت (<= 1,048,576)
+  data          Bytes // الصورة نفسها (never in any JSON answer)
+  createdAt     DateTime @default(now())
+  createdBy     String // اللي رفعها (User)
+  createdByUser User     @relation("CreatedProductImages", fields: [createdBy], references: [id])
+}

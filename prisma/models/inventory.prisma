@@ -4,6 +4,9 @@ model Inventory {
   branchId           String
   branch             Branch              @relation(fields: [branchId], references: [id])
   address            String
+  // مخزن التالف (Week 8): at most ONE active per branch = the partial unique
+  // index "Inventory_branchId_damaged_key" (SQL only, migration week8_service)
+  isDamaged          Boolean             @default(false)
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   deletedAt          DateTime?
@@ -20,4 +23,6 @@ model Inventory {
   stockCounts        StockCount[]
   journalLines       JournalLine[]
   vehicle            Vehicle? // العربية اللي ده مخزنها (Week 7)
+  scrapNotes         ScrapNote[] // أذون الهالك (Week 8)
+  maintenanceParts   MaintenancePart[] // قطع غيار اتصرفت منه (Week 8)
 }

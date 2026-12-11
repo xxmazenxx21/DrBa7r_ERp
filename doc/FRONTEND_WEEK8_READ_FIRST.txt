@@ -1,0 +1,192 @@
+FRONTEND - READ THIS FIRST (Week 8 backend changes: after-sales service)
+======================================================================
+
+>>> Check the "Last update" line below after every pull.
+
+Last update: Week 8 Task 1 (setup + the product image + the cash transfers):
+10 new endpoints (PART 1). The roles screen gets 92 permissions in 11 groups
+(a new group "الصيانة"), the chart of accounts gets 3 accounts, every product
+answer has image + warrantyMonths: PART 0 entries 0.1 - 0.5.
+
+Changes to screens you already built (Weeks 1 - 7): PART 0 - check it first.
+The product image + the cash transfers: PART 1. (The damaged goods + scrap
+notes = Task 2, the maintenance orders = Task 3, the reports = Task 4: not yet.)
+The whole Week 8 plan (the story, the 18 decisions, the 7 rules, the 3 new
+accounts, the 13 new permissions): doc/week8/00-overview.txt.
+The APIs in detail: doc/week8/product-image.txt, doc/week8/cash-transfers.txt.
+Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks).
+Week 7 stays in doc/FRONTEND_WEEK7_READ_FIRST.txt.
+
+
+=====================================================================
+PART 0 - CHANGES TO SCREENS YOU ALREADY BUILT (Week 1 - 7)
+=====================================================================
+Every Week 8 task that changes an OLD behavior adds ONE entry here, numbered
+0.N, newest last: the screen, the request, BEFORE / AFTER with the exact
+body, what you must do and a suggested Arabic message.
+
+0.1 Login / session user - more permission keys (Task 1)
+    Requests: POST /auth/login (and POST /users/login), GET /auth/me
+    BEFORE: the system administrator got all 79 keys; بياع 11, محاسب 48.
+    AFTER:  the system administrator gets all 92 keys, sorted A-Z; the 13 new
+            ones: "cash-transfers.cancel", "cash-transfers.create",
+            "cash-transfers.post", "cash-transfers.view", "maintenance.cancel",
+            "maintenance.create", "maintenance.deliver", "maintenance.view",
+            "reports.service", "scrap-notes.cancel", "scrap-notes.create",
+            "scrap-notes.post", "scrap-notes.view". A بياع user now has 14, a
+            محاسب 59 (0.2).
+    You must: nothing if you show / hide with "is the key in
+            user.permissions?". Don't hard-code a count. Show the menu item
+            "تحويل النقدية" for cash-transfers.view (PART 1). The screens of
+            scrap-notes.*, maintenance.* and reports.service come with
+            Tasks 2 - 4: no menu item for them yet.
+
+0.2 Roles screen - 92 permissions in 11 groups, a new group "الصيانة" (Task 1)
+    Request: GET /permissions
+    BEFORE: 79 keys in 10 groups.
+    AFTER:  92 keys in 11 groups, in this order:
+              البيانات الأساسية (11), المخزن (6), المشتريات (10), المبيعات (10),
+              حركة المخزن (7), الحسابات (19), التقارير (6), الأسطول (11),
+              الصيانة (4), الإدارة (6), خاصة (2)
+            New, at the END of their group:
+              المخزن:   scrap-notes.view "عرض أذون الهالك", scrap-notes.create
+                        "إنشاء أذون الهالك", scrap-notes.post "ترحيل أذون الهالك",
+                        scrap-notes.cancel "إلغاء أذون الهالك"
+              الحسابات: cash-transfers.view "عرض تحويلات النقدية",
+                        cash-transfers.create "إنشاء تحويلات النقدية",
+                        cash-transfers.post "ترحيل تحويلات النقدية",
+                        cash-transfers.cancel "إلغاء تحويلات النقدية"
+              التقارير: reports.service "تقارير الهالك والصيانة"
+            The new group (right after الأسطول):
+              { "group": "الصيانة", "items": [
+                  { "key": "maintenance.view",    "label": "عرض أوامر الصيانة" },
+                  { "key": "maintenance.create",  "label": "إنشاء أوامر الصيانة" },
+                  { "key": "maintenance.deliver", "label": "تسليم أوامر الصيانة" },
+                  { "key": "maintenance.cancel",  "label": "إلغاء أوامر الصيانة" } ] }
+    Request: GET /roles (and GET /roles/:id)
+    BEFORE: the default roles had 77 / 48 / 11 / 12 / 8 keys.
+    AFTER:  مدير 90, محاسب 59, بياع 14, أمين مخزن 15, عرض فقط 11. New keys at
+            the END of the arrays; a role edited on the screen kept its edit.
+    You must: build the checkboxes from the answer (don't hard-code 10 groups).
+
+0.3 Chart of accounts - 3 new accounts (Task 1)
+    Requests: GET /accounts (tree and ?flat=true)
+    BEFORE: 32 default accounts.
+    AFTER:  35: under 51 تكلفة المبيعات: 5103 الهالك والتالف (systemKey
+            "SCRAP_EXPENSE"), 5104 مصروفات الضمان ("WARRANTY_EXPENSE"); under 52
+            مصروفات التشغيل: 5207 مصروفات بنكية ("BANK_CHARGES"). Ids fixed:
+            acc-5103, acc-5104, acc-5207 (the codes may differ on a database
+            where a code was taken: use the ids). System accounts: they can be
+            renamed, not deleted.
+    You must: nothing.
+
+0.4 Products screens - image + warrantyMonths (Task 1)
+    Requests: GET /products, GET /products/:id, GET /products/barcode/:barcode
+            (inside data.product), the answers of POST and PATCH /products
+    BEFORE: no such keys.
+    AFTER:  two more keys:
+              "warrantyMonths": 12,            (or null)
+              "image": { "mimeType": "image/jpeg", "sizeBytes": 48213,
+                         "updatedAt": "2026-12-07T08:00:25.293Z" }   (or null)
+            POST / PATCH /products accept warrantyMonths (a whole number 0 -
+            120, null clears); another value -> 400:
+              { "statusCode": 400, "message": ["warrantyMonths must not be greater than 120"],
+                "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "warrantyMonths" }
+            "image" is NOT accepted there (400): it has its own endpoints (PART 1).
+    You must: add the optional field "مدة الضمان (شهور)" to the product form,
+            and the image to the product's card (PART 1).
+    Suggested Arabic: "مدة الضمان لازم تكون من 0 لـ 120 شهر".
+
+0.5 Small new keys you will see (Task 1)
+    - GET /inventory ... (warehouses): "isDamaged": false. (Task 2 uses it.)
+    - sales returns: "condition": "SOUND". (Task 2 uses it. Don't send it yet:
+      400.)
+    - a product inside another answer (a document's line ...) may have
+      "warrantyMonths", never "image".
+    - GET /journal-entries: sourceType can be CT (تحويل نقدية); SW and MO are
+      accepted by the filter, no entry has them yet. GET /audit-logs: entityType
+      CashTransfer (تحويل نقدية); a product's line may have changes { "image":
+      "added" | "removed", "mimeType", "sizeBytes" }: these are plain values,
+      not { from, to }.
+    You must: add the label "CT" = "تحويل نقدية" to the sourceType labels, and
+            let the audit screen show a plain value in changes.
+
+
+=====================================================================
+PART 1 - THE PRODUCT IMAGE (صورة الصنف) + THE CASH TRANSFERS (تحويل النقدية) (Task 1)
+=====================================================================
+Details, every field and every error: doc/week8/product-image.txt and
+doc/week8/cash-transfers.txt.
+
+A) THE PRODUCT IMAGE
+--------------------
+  POST   /products/:id/image   products.manage   multipart, field "file" -> 201 { mimeType, sizeBytes, updatedAt }
+  GET    /products/:id/image   products.view     the bytes (not JSON)
+  DELETE /products/:id/image   products.manage   -> 200, data null (مسح نهائي)
+
+1. One image per product: PNG, JPEG or WebP, less than 1 MB. Shrink it in the
+   browser first (a canvas, 800 px wide): faster, and never too big.
+2. SHOW it. <img src="/products/x/image"> does NOT send the token (401), so:
+     if (product.image) {
+       const res = await api.get(`/products/${product.id}/image`, { responseType: 'blob' });
+       setSrc(URL.createObjectURL(res.data));      // <img src={src} />
+     }
+   and URL.revokeObjectURL(src) when the component goes away. product.image
+   null -> a placeholder, no request. In the products LIST load the images
+   lazily (only the rows on the screen).
+3. UPLOAD:
+     const form = new FormData();
+     form.append('file', file);
+     await api.post(`/products/${product.id}/image`, form);
+4. CHANGE = DELETE then POST. Posting on top of one ->
+     409 ALREADY_EXISTS field file "The product already has an image: delete it first"
+     Arabic: الصنف له صورة بالفعل: امسحها الأول
+5. Errors to show (all on the field "file"):
+     400 "The image must be a PNG, JPEG or WebP"   الصورة لازم تكون PNG أو JPEG أو WebP
+     400 "The image must be at most 1MB"           حجم الصورة لازم يكون أقل من 1 ميجا
+     400 "file is required"                        اختار صورة الأول
+     404 "The product has no image"                الصنف ملوش صورة
+   A GET that fails with responseType 'blob' has its JSON error inside the
+   blob: use the status code (404).
+
+B) THE CASH TRANSFERS (a new screen under الحسابات)
+--------------------------------------------------
+Exactly the shape of the voucher screens (list + form + post + cancel).
+  POST   /cash-transfers               cash-transfers.create
+  GET    /cash-transfers               cash-transfers.view     (paginated)
+  GET    /cash-transfers/:id           cash-transfers.view
+  PATCH  /cash-transfers/:id           cash-transfers.create   (DRAFT)
+  DELETE /cash-transfers/:id           cash-transfers.create   (DRAFT)
+  POST   /cash-transfers/:id/post      cash-transfers.post
+  POST   /cash-transfers/:id/cancel    cash-transfers.cancel
+
+1. THE FORM: التاريخ transferDate, الفرع branchId, من fromAccountId, إلى
+   toAccountId, المبلغ amount, رسوم بنكية feeAmount (optional), رقم العملية
+   reference, ملاحظات notes. The two dropdowns = GET /accounts/cash WITHOUT the
+   vehicles' custodies (the accounts whose parentId is "acc-1106"): the server
+   refuses them.
+   Show under the form: "هيتخصم من <من>: amount + feeAmount".
+     { "transferDate": "2026-12-07", "branchId": "...", "fromAccountId": "<بنك مصر>",
+       "toAccountId": "acc-1101", "amount": 500, "feeAmount": 5, "reference": "سحب" }
+2. THE LIST: filters status, branchId, accountId (from OR to), dateFrom, dateTo,
+   search. Columns: code, transferDate, fromAccount.name, toAccount.name,
+   amount, feeAmount, status.
+3. POST (ترحيل) writes the entry: "إلى" debit amount, 5207 مصروفات بنكية debit
+   feeAmount, "من" credit amount + feeAmount; show the link to
+   journalEntry.code. CANCEL (إلغاء) reverses it.
+4. THE BANKS: no new screen. A bank = a cash account under 1102, from the
+   chart of accounts screen: POST /accounts { "name": "بنك مصر", "parentId":
+   "acc-1102", "isCash": true }. The first bank turns 1102 into a group: it
+   leaves GET /accounts/cash and the banks come in. The bank's statement = the
+   ledger of its account (GET /accounts/:id/ledger).
+5. Errors to show:
+     400 field toAccountId "toAccountId must be different from fromAccountId"
+         لازم «إلى» تكون غير «من»
+     400 field fromAccountId / toAccountId "A vehicle custody moves through vouchers and vehicle days"
+         عهدة العربية بتتحرك بسندات القبض والصرف ويومية العربية بس
+     400 "... must be a cash account (a leaf account with isCash)"
+         اختار خزنة أو بنك
+     409 INVALID_STATUS "This cash transfer is POSTED: only a DRAFT cash transfer can be edited"
+         التحويل ده اترحّل: مينفعش يتعدّل
+   The balance is not checked: a cash box may go below zero (as in the
+   vouchers).

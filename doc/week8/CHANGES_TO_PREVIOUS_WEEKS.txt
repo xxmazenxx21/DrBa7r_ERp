@@ -1,0 +1,166 @@
+WEEK 8 - CHANGES TO PREVIOUS WEEKS (Week 1 / 2 / 3 / 4 / 5 / 6 / 7)
+====================================================================
+
+What this file is
+-----------------
+While we work on Week 8, EVERY change to something that belongs to an earlier
+week is logged here: the docs of doc/week1 ... doc/week7, requests.http,
+README.md, CLAUDE.md, an old module's code, an old Prisma model or enum, an
+old rule or response, an old test. New Week 8 things (new modules, new doc
+files) are NOT listed here.
+
+One section per task. Each entry says:
+  - File / module : the path that changed
+  - Week          : the week it belongs to
+  - Change        : BEFORE / AFTER in one or two lines
+  - Why           : the reason
+  - Frontend      : affected or not. If the frontend's BEHAVIOR changes, the
+                    entry also exists in doc/FRONTEND_WEEK8_READ_FIRST.txt
+                    PART 0 ("see PART 0 entry 0.N"): this file does not
+                    replace PART 0.
+
+Every Week 8 task updates this file in the same commit. The files of Weeks 4 -
+7 stay as they are.
+
+Last update: Week 8 Task 1 (setup + the product image + the cash transfers).
+
+
+=====================================================================
+Task 1 - setup: service schema, accounts, permissions, product image, cash transfers
+=====================================================================
+(Weeks 2 - 7 of the big test end with the SAME numbers. The only old expected
+numbers that changed: the permission counts and the size of the default chart,
+see 1.11.)
+
+1.1 File / module : prisma/models/*.prisma (account, branch, customer,
+                    employee, inventory, itemUnit, journalEntry, products,
+                    salesInvoice, salesReturn, supplier, user, week2_enums) +
+                    migration prisma/migrations/20261211025506_week8_service
+    Week          : Weeks 1 - 7
+    Change        : ADD only (no DROP, no RENAME, no type change):
+                    Product.warrantyMonths (nullable), Inventory.isDamaged
+                    (default false) + a partial unique index (one active
+                    damaged warehouse per branch), SalesReturn.condition (new
+                    enum ReturnCondition, default SOUND); enum values
+                    StockMovementType SCRAP / SCRAP_CANCEL / MAINTENANCE /
+                    MAINTENANCE_CANCEL, DocumentType and JournalSource CT /
+                    SW / MO; back-relations.
+    Why           : Week 8 Task 1 = the whole schema of the week at once.
+    Frontend      : yes, new keys in old answers: see PART 0 entries 0.4, 0.5.
+
+1.2 File / module : src/utils/permissions/permissions.ts (+ permissions.spec.ts)
+    Week          : Weeks 5 - 7
+    Change        : BEFORE: 79 keys in 10 groups; DEFAULT_ROLES 77 / 48 / 11 /
+                    12 / 8.
+                    AFTER: 92 keys: + 4 in المخزن (scrap-notes.*), + 4 in
+                    الحسابات (cash-transfers.*), + 1 in التقارير
+                    (reports.service), + 4 in the new group G.MAINTENANCE
+                    'الصيانة' (after الأسطول); 11 groups; DEFAULT_ROLES 90 / 59 /
+                    14 / 15 / 11 (new keys at the END). The spec also checks
+                    week5_setup + ... + week8_service = DEFAULT_ROLES.
+    Why           : decision 17.
+    Frontend      : see PART 0 entries 0.1, 0.2.
+
+1.3 File / module : the AppRole and Account rows (data), migration
+                    week8_service; src/utils/accounting/system-accounts.ts
+    Week          : Weeks 4, 5
+    Change        : the 13 keys appended to the default roles where missing.
+                    BEFORE: 32 default accounts, 20 system keys.
+                    AFTER: 35 / 23: + acc-5103 الهالك والتالف (SCRAP_EXPENSE),
+                    acc-5104 مصروفات الضمان (WARRANTY_EXPENSE), acc-5207
+                    مصروفات بنكية (BANK_CHARGES); code = the next free one.
+    Why           : decisions 16, 17.
+    Frontend      : see PART 0 entries 0.2, 0.3.
+
+1.4 File / module : src/products (service, create-product.dto, module)
+    Week          : Week 1 (+ Week 5 Task 8: the barcode)
+    Change        : POST / PATCH accept warrantyMonths (0 - 120, null clears);
+                    the answers of GET list / one / barcode, POST and PATCH
+                    have warrantyMonths and image (a summary or null). New
+                    controller + service for /products/:id/image. The Excel
+                    import is unchanged.
+    Why           : decisions 2, 3.
+    Frontend      : see PART 0 entry 0.4.
+
+1.5 File / module : src/import/import.controller.ts
+    Week          : Week 5 (Task 9)
+    Change        : its private FileTooLargeFilter moved to
+                    src/filters/file-too-large.filter.ts (the message is now
+                    its argument), so the product image uses the same one. The
+                    import answers exactly the same 400.
+    Why           : no copy of the same filter.
+    Frontend      : no.
+
+1.6 File / module : src/journal/journal.service.ts, journal-backfill.service.ts
+    Week          : Week 4 (Tasks 4 - 6), Week 7
+    Change        : recordDocument / reverseDocument / buildDocumentEntry also
+                    take 'CT' (a sourceKey type); the backfill reads the cash
+                    transfers too. No old entry changes.
+    Why           : the cash transfers' entries.
+    Frontend      : GET /journal-entries: sourceType CT, see PART 0 entry 0.5.
+
+1.7 File / module : src/accounts/account-reports.service.ts (GET /accounts/integrity)
+    Week          : Week 4 (Task 8)
+    Change        : DOCUMENTS_HAVE_ENTRIES also checks the cash transfers.
+    Why           : a posted CT must have its entry.
+    Frontend      : no (the same keys; the numbers count CT too).
+
+1.8 File / module : src/accounts/accounts.service.ts (assertCashAccount)
+    Week          : Week 4 (Task 2)
+    Change        : an optional `field` argument (default cashAccountId: the
+                    same messages as before), because a transfer has
+                    fromAccountId and toAccountId.
+    Why           : one function for "is it a cash account?".
+    Frontend      : no.
+
+1.9 File / module : src/app.module.ts, scripts/list-permissions.js,
+                    doc/week5/permissions.txt
+    Week          : Weeks 1, 5
+    Change        : + CashTransfersModule; the generated list: 213 -> 223
+                    endpoints (@Permissions 197).
+    Why           : the new endpoints.
+    Frontend      : no.
+
+1.10 File / module : test/e2e (app.ts, context.ts, big-test.e2e-spec.ts)
+     Week          : Week 6 (Task 2)
+     Change        : Api + uploadBytes() / getFile() (files that are not .xlsx);
+                     ctx + w8token, w8bank, w8ct1, w8ct2; the describe of
+                     Week 8.
+     Why           : the steps W8-0 ... W8-4.
+     Frontend      : no.
+
+1.11 File / module : test/e2e/steps/week4.ts ... week7.ts, requests.http
+     Week          : Weeks 4 - 7
+     Change        : ONLY the counts, each with a comment "<old> before Week 8
+                     Task 1": W4-1 the default chart 32 -> 35; the permissions
+                     of admin 79 -> 92 (W5-0, W6-0, W7-0), karim (بياع) 11 -> 14
+                     (W5-5), mona (محاسب) 48 -> 59 (W5-12a), sara (بياع) 11 ->
+                     14 (W6-3). requests.http: the same comments, the roles
+                     screen and the chart samples of MORE EXAMPLES (35 accounts;
+                     the sample account إيجار gets the code 5208, not 5207,
+                     because مصروفات بنكية has 5207), and a note: the MORE
+                     EXAMPLES run after W7-30, before Week 8.
+     Why           : the 13 keys and the 3 accounts (decision 18).
+     Frontend      : no.
+
+1.12 File / module : doc/week1/products.txt, inventory.txt, auth.txt, users.txt,
+                     00-overview.txt; doc/week4/00-overview.txt,
+                     journal-entries.txt, statements.txt; doc/week5/roles.txt,
+                     audit.txt
+     Week          : Weeks 1, 4, 5
+     Change        : products: warrantyMonths + image; inventory: isDamaged;
+                     the number of permissions (they still said 68) -> 92 in 11
+                     groups; the chart 35; sourceType CT / SW / MO; the audit's
+                     entityType CashTransfer.
+     Why           : the docs describe the real behavior.
+     Frontend      : see PART 0.
+
+1.13 File / module : README.md, CLAUDE.md, doc/ARCHITECTURE.md,
+                     doc/PROJECT_HISTORY.md
+     Week          : all
+     Change        : Week 8 = the current week (links, modules, counts).
+                     ARCHITECTURE: products, accounts, roles, journal, models;
+                     new 3.5.38 cash-transfers. CLAUDE.md: the same in short +
+                     "Week 8 progress".
+     Why           : the project rules.
+     Frontend      : no.

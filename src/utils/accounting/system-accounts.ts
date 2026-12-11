@@ -14,6 +14,10 @@
  * fleet (الأسطول), 20 in all. Their ids are fixed; their CODES are the next
  * free code under the parent on each database (1106 / 1107 / 5202 … 5206 on
  * the default chart), because the accountant may have added a child there.
+ *
+ * Week 8 Task 1 (migration `week8_service`): 3 more (the scrap, the warranty,
+ * the bank charges), 23 in all; the same rule for their codes (5103 / 5104 /
+ * 5207 on the default chart).
  */
 export const SystemAccount = {
   CASH: 'CASH', // 1101 الخزنة الرئيسية (also the cash box of a branch without cashAccountId)
@@ -37,6 +41,10 @@ export const SystemAccount = {
   FLEET_LICENSES: 'FLEET_LICENSES', // 5204 رخص وتأمين العربيات
   FLEET_OTHER: 'FLEET_OTHER', // 5205 مصروفات عربيات أخرى
   CUSTODY_VARIANCE: 'CUSTODY_VARIANCE', // 5206 فروق العهد
+  // Week 8 Task 1: after-sales service
+  SCRAP_EXPENSE: 'SCRAP_EXPENSE', // 5103 الهالك والتالف
+  WARRANTY_EXPENSE: 'WARRANTY_EXPENSE', // 5104 مصروفات الضمان
+  BANK_CHARGES: 'BANK_CHARGES', // 5207 مصروفات بنكية (the fee of a cash transfer)
 } as const;
 export type SystemAccount = (typeof SystemAccount)[keyof typeof SystemAccount];
 
@@ -62,6 +70,9 @@ export const SYSTEM_ACCOUNT_IDS: Readonly<Record<SystemAccount, string>> = {
   FLEET_LICENSES: 'acc-5204',
   FLEET_OTHER: 'acc-5205',
   CUSTODY_VARIANCE: 'acc-5206',
+  SCRAP_EXPENSE: 'acc-5103',
+  WARRANTY_EXPENSE: 'acc-5104',
+  BANK_CHARGES: 'acc-5207',
 };
 
 /**

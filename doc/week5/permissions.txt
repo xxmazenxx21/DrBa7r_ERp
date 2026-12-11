@@ -19,7 +19,7 @@ Last column = which DEFAULT role passes (a role edited later on the roles screen
 may differ): A = role-admin (مدير), C = role-accountant (محاسب),
 S = role-sales (بياع), K = role-storekeeper (أمين مخزن), V = role-viewer (عرض فقط).
 
-Endpoints: 213 (@Permissions 187, @PermissionsAny 8, @AnyUser 15, @Public 3)
+Endpoints: 223 (@Permissions 197, @PermissionsAny 8, @AnyUser 15, @Public 3)
 
 AppController   (src/app.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
@@ -80,6 +80,12 @@ ProductsController   (src/products/products.controller.ts)
   GET     /products/:id                                products.view                                                              A C S K V
   PATCH   /products/:id                                products.manage                                                            A . . . .
   DELETE  /products/:id                                products.manage                                                            A . . . .
+
+ProductImageController   (src/products/product-image.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /products/:id/image                          products.manage                                                            A . . . .
+  GET     /products/:id/image                          products.view                                                              A C S K V
+  DELETE  /products/:id/image                          products.manage                                                            A . . . .
 
 ProductUnitsController   (src/product-units/product-units.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
@@ -350,3 +356,13 @@ VehicleDaysController   (src/vehicle-days/vehicle-days.controller.ts)
   PUT     /vehicle-days/:id/deliveries                 vehicle-days.create                                                        A C . . .
   POST    /vehicle-days/:id/post                       vehicle-days.post                                                          A C . . .
   POST    /vehicle-days/:id/cancel                     vehicle-days.cancel                                                        A C . . .
+
+CashTransfersController   (src/cash-transfers/cash-transfers.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /cash-transfers                              cash-transfers.create                                                      A C . . .
+  GET     /cash-transfers                              cash-transfers.view                                                        A C . . V
+  GET     /cash-transfers/:id                          cash-transfers.view                                                        A C . . V
+  PATCH   /cash-transfers/:id                          cash-transfers.create                                                      A C . . .
+  DELETE  /cash-transfers/:id                          cash-transfers.create                                                      A C . . .
+  POST    /cash-transfers/:id/post                     cash-transfers.post                                                        A C . . .
+  POST    /cash-transfers/:id/cancel                   cash-transfers.cancel                                                      A C . . .
