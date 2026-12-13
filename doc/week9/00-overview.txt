@@ -1,0 +1,215 @@
+ERP API - Week 9 Overview (Tax per item: الضريبة لكل صنف)
+=========================================================
+
+>>> Frontend: read doc/FRONTEND_WEEK9_READ_FIRST.txt first (everything new or
+>>> changed in Week 9), then this file.
+>>> Every change to an earlier week's module / doc is logged in
+>>> doc/week9/CHANGES_TO_PREVIOUS_WEEKS.txt.
+
+The Week 9 files:
+  doc/FRONTEND_WEEK9_READ_FIRST.txt         what changed (PART 0) and the new screens
+  doc/week9/00-overview.txt                 this file: why, the 12 decisions, the story,
+                                            the tasks
+  doc/week9/tax-per-line.txt                the rules of the tax per line + the calculator
+                                            (calcDocumentTotals) with the worked examples
+  doc/week9/CHANGES_TO_PREVIOUS_WEEKS.txt   every change to Weeks 1 - 8
+  doc/week1/products.txt                    the product's taxPercent + PATCH /products/tax-percent
+  doc/week5/permissions.txt                 who may call EVERY endpoint (generated from the
+                                            code; it stays in doc/week5 and lists all weeks)
+
+The task list is doc/week9/Week_9_Tasks.pdf (5 tasks, one per request).
+Week 6 Tasks 10 and 11 stay postponed: the owner decides when.
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+
+Why this week
+-------------
+The client asked: «ليه مقدرش أحط ضريبة على صنف وصنف لأ في عرض السعر؟». Until
+now the tax is ONE rate on the whole document (since Weeks 2 and 3). He sells
+products with tax and products that are exempt, so every product needs its
+own rate.
+
+The idea
+--------
+No new module. The rate moves from the document header to the PRODUCT
+(Product.taxPercent) and is copied onto every document LINE (line.taxPercent).
+The totals are computed by ONE function, calcDocumentTotals
+(src/utils/document/document-tax.ts). Everything that reads a document's
+total (the entries, the credit limit, the cash box, the daily report, the
+Dashboard, the statements, the cost) does not change at all.
+
+  today                                    after Week 9
+  ---------------------------------------  -----------------------------------------
+  where is the rate?  ONE box on the       on the product (Product.taxPercent),
+                      header (taxPercent)  copied onto every line of the document
+  an exempt product?  only with a separate a product with rate 0, or a line sent 0
+                      document
+  the formula         m2((subTotal -       the same formula, per rate; the tax =
+                      discount) x rate)    the sum of the groups
+  the default rate    settings -> the      settings -> the frontend fills the
+                      frontend fills the   NEW PRODUCT's box
+                      document's box
+  the entries         2102 / 1105 = the    exactly the same
+                      document's tax
+
+  the product (14 or 0) -> the line takes the product's rate (or the one sent
+  on it) -> the lines are grouped by rate -> the net after the discount is
+  spread over the groups -> the tax of each rate, and the total = their sum.
+
+THE most important decision: NO old number changes. A document whose lines
+all have the same rate gives EXACTLY the old numbers (proved by a property
+test on 20,000 random documents, src/utils/document/document-tax.spec.ts).
+No new permission (92), no new account (35).
+
+
+The worked example (the quotation of W9-3)
+------------------------------------------
+صيدلية الأمل (a new customer) asks for: a carton of brushes (180) at 14%, 4
+paste x 35 = 140 at 14%, an electric brush 650 exempt (0%), and a repair fee
+150 written 0% on its line. 5% discount on the whole quotation.
+
+  subTotal          180 + 140 + 650 + 150                       1,120.00
+  discount 5%       1,120 x 5%                                     56.00
+  net               1,120 - 56                                  1,064.00
+  0% group          its lines 650 + 150 = 800 -> its share
+                    1,064 x 800 / 1,120 = 760                      760.00
+  14% group (last)  its lines 180 + 140 = 320 -> the rest
+                    1,064 - 760                                   304.00
+  tax               304 x 14% (the 0% group has no tax)            42.56
+  netTotal          1,064 + 42.56                               1,106.56
+
+The old formula would put 14% on the whole 1,064 (148.96) or 0 on all. With
+every line at 14% there is one group, the net is all its share, and the
+number is the old formula exactly.
+
+
+The story (continues after W8-23; every document dated 2026-12-07)
+------------------------------------------------------------------
+  1. the owner gives 14% to the brush, the paste and the repair fee in one
+     go (the bulk edit); the electric brush stays 0% (exempt).        <- Task 1 (W9-0, W9-1)
+  2. a new customer «صيدلية الأمل» -> quotation SQ-2026-000002 with the
+     example above -> accepted and converted to the credit invoice
+     SI-2026-000008, posted.
+  3. الأمل returns 2 paste and the electric brush: SR-2026-000003, each
+     line with its invoice line's rate.
+  4. an old screen still sends ONE rate on the document (14%): the draft
+     SI-2026-000009 gives exactly the old number; after a PATCH with 0% on
+     the electric brush, deleted.                                     <- Task 2 (W9-2 ... W9-6)
+  5. a new supplier «شركة النيل للأدوات» -> purchase invoice PI-2026-000002
+     (paste 14% + electric 0%), and a draft purchase return made and
+     deleted.                                                         <- Task 3 (W9-7, W9-8)
+  6. the sales by product report and the VAT report show the exempt part;
+     the trial balance and the books are fine.                        <- Task 4 (W9-9 ... W9-11)
+Final numbers: SI-8 1,106.56 (tax 42.56) · SR-3 693.31 (tax 9.31) · الأمل
+413.25 · PI-2 1,033.60 (tax 33.60) · trial balance 22,002.65 = 22,002.65.
+
+
+The 12 decisions (taken by the owner; nobody changes them without asking)
+-------------------------------------------------------------------------
+ 1. The product's rate: Product.taxPercent 0 - 100, 2 decimals, default 0
+    (no tax / exempt). ONE rate for selling and buying.
+ 2. Every line keeps its rate: taxPercent on the lines of the 6 documents
+    (sales quotation, invoice, return; purchase quotation, invoice,
+    return). A snapshot taken when the document is written: if the
+    product's rate changes later, the old documents don't move.
+ 3. Who decides a line's rate, in this order: the rate sent on the line ->
+    if none: the header's rate if it is sent in the same request (the old
+    screens) -> if none: the product's rate.
+ 4. The header's rate is computed: the rate shared by all the lines, or
+    null when they differ. It is still accepted in a request (decision 3),
+    so the old screens keep working.
+ 5. The formula: the net (subTotal - discount) is spread over the rate
+    groups by the sum of each group's line totals; the rates ascending,
+    each share rounded to 2 decimals, the LAST group (the highest rate)
+    takes the rest. A group's tax = m2(share x rate / 100); the document's
+    tax = their sum. ONE rate = exactly the old formula.
+ 6. Returns: each line takes its invoice line's rate; the return's share of
+    the invoice discount stays as it is. A purchase return without an
+    invoice follows decision 3 like an invoice.
+ 7. Converting a quotation to an invoice: the invoice lines take the
+    quotation LINES' rates, never the header's (so they are not
+    overwritten).
+ 8. The entries don't change: 2102 (sales) and 1105 (purchases) = the
+    document's taxValue, as before.
+ 9. The reports: the sales / purchases by product report gives the tax
+    only to the lines that have it; the VAT report adds the exempt part and
+    a breakdown per rate.
+10. The default rate in the settings now means: the rate the frontend puts
+    in the box of a NEW product. The server never reads it (except the
+    migration, once).
+11. The migration: the products that exist get the default rate of the
+    settings (0 if there are no settings); every old line gets its
+    document's rate, so every old number stays as it is.
+12. The bulk edit: PATCH /products/tax-percent: one rate for a list of
+    products or a whole category, with products.manage. So the owner
+    doesn't edit 500 products one by one.
+
+What does NOT change
+--------------------
+The entries, the credit limit, the cash box, the money paid back to a
+customer, the daily report, the Dashboard, the account statements, the
+cost: all of them read the document's total as it is. Permissions stay 92,
+accounts 35.
+
+Postponed (not in Week 9)
+-------------------------
+  - a price that includes the tax (the client types the price after tax and
+    the system takes the tax out of it);
+  - more than one tax on the same line (like the table tax);
+  - a fully exempt customer (use 0% lines for now);
+  - the e-invoice (ETA) tax fields: the tax type and its code per line.
+
+
+The tasks
+---------
+  #  task                                 what                                       e2e
+  1  setup + the calculator + the         ONE migration week9_line_tax, the          W9-0, W9-1
+     products' rate                       calculator calcDocumentTotals (+ the
+                                          property test: one rate = the old
+                                          numbers), the product's rate, the bulk
+                                          edit
+  2  sales (the most dangerous)           sales quotation, invoice (+ convert        W9-2 ... W9-6
+                                          from a quotation), return: a rate per
+                                          line
+  3  purchases                            the same for purchase quotation,           W9-7, W9-8
+                                          invoice, return (linked or not)
+  4  reports                              sales / purchases by product, the VAT      W9-9 ... W9-11
+                                          report (the exempt part, per rate)
+  5  docs + week9flow + the big test      no new feature: docs, the story file,      all twice
+                                          the MORE EXAMPLES, a check on a copy of
+                                          the data
+Endpoints: 241 -> 242 (the bulk edit only). Permissions 92 and accounts 35 as
+they are. e2e: 202 + 12 new steps = 214 passed + 1 skipped (W6-20).
+
+
+Task 1 (done) - what exists now
+-------------------------------
+  - Migration prisma/migrations/20261213100000_week9_line_tax (the whole
+    schema of the week; Tasks 2 - 5 have none):
+      Product.taxPercent Decimal(5,2) NOT NULL DEFAULT 0 (existing products:
+        CompanySetting.defaultTaxPercent, 0 without a settings row);
+      taxPercent Decimal(5,2) NOT NULL (no default) on SalesQuotationLine,
+        SalesInvoiceLine, SalesReturnLine, PurchaseQuotationLine,
+        PurchaseInvoiceLine, PurchaseReturnLine (existing lines: their
+        document's taxPercent);
+      the 6 headers' taxPercent became NULLABLE (no data change; the default
+        0 stays).
+    Only ADD COLUMN / UPDATE / SET NOT NULL on the new columns / DROP NOT
+    NULL: nothing dropped or renamed. Checked on a copy of the W2 ... W8
+    data: every old column of every row identical, every line's rate = its
+    header's, products 14 (that copy's defaultTaxPercent).
+  - Until Tasks 2 and 3, every place that writes document lines (create,
+    update, convert, the returns) gives each line the header's rate (0 when
+    none); a PATCH that changes only the header's rate gives it to the
+    stored lines too. The totals are still computed by calcTotals: no number
+    changes.
+  - The calculator src/utils/document/document-tax.ts (pure, no database):
+    lineTaxPercent, taxBreakdown, calcDocumentTotals. Its rules and examples:
+    doc/week9/tax-per-line.txt.
+  - Products: taxPercent in POST / PATCH /products and in every product
+    answer (GET list / one / barcode); PATCH /products/tax-percent (the bulk
+    edit, products.manage). The Excel import of products has an optional
+    LAST column «الضريبة %» (empty = 0).

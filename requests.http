@@ -297,9 +297,10 @@ Authorization: Bearer {{token}}
 # "WEEK 3 - THE BIG TEST" (W3-0 ... W3-22), "WEEK 4 - THE BIG TEST"
 # (W4-0 ... W4-24), "WEEK 5 - THE BIG TEST" (W5-0 ... W5-24), "WEEK 6 -
 # THE BIG TEST" (W6-0 ...), "WEEK 7 - THE BIG TEST" (W7-0 ... W7-30) and
-# "WEEK 8 - THE BIG TEST" (W8-0 ... W8-23) come right after it and continue
-# on the same data; the MORE EXAMPLES sections (Weeks 2 - 8) run after W8-23,
-# in order, to the end of the file (see their first note).
+# "WEEK 8 - THE BIG TEST" (W8-0 ... W8-23) and "WEEK 9 - THE BIG TEST"
+# (W9-0 ...) come right after it and continue on the same data; the MORE
+# EXAMPLES sections (Weeks 2 - 8) run after the last big-test step, in order,
+# to the end of the file (see their first note).
 # (Self-contained: it does not use the Week 1 requests above.)
 
 ### W2-0 Login (admin / admin123 is created on an empty database)
@@ -3011,12 +3012,118 @@ GET {{baseUrl}}/stock-movements/item-card?productId={{w8electric.response.body.$
 Authorization: Bearer {{w8token}}
 
 ### =====================================================================
+### WEEK 9 - THE BIG TEST (the tax per product and per document line)
+### =====================================================================
+# Runs RIGHT AFTER "WEEK 8 - THE BIG TEST" above (W8-23), on the same database
+# (empty before W2-0: docker compose down -v; docker compose up -d --build).
+# The same steps, in the same order and with the same names, are checked by
+# npm run test:e2e (test/e2e/steps/week9.ts, one it() per "W9-N" step).
+# The idea: the tax rate moves from the document header to the PRODUCT and to
+# every document LINE (doc/week9/00-overview.txt, doc/week9/tax-per-line.txt).
+# A document whose lines all have ONE rate gives EXACTLY the old numbers.
+# Task 1: W9-0, W9-1 (the rate of the products); Tasks 2 - 4 add W9-2 ... W9-11.
+
+### W9-0 Login as admin -> 201, data.access_token (@w9token)
+# @name w9login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin123"
+}
+
+###
+@w9token = {{w9login.response.body.$.data.access_token}}
+
+### W9-0 The VAT report of 2026-12-07 BEFORE Week 9 (W9-10 compares with it) -> 200: outputTax "211.40", inputTax "0.00", netVat "211.40", taxableSales "1510.00", taxablePurchases "0.00", matchesLedger true; documents SI-2026-000005 710.00 / 99.40, SI-2026-000006 1300.00 / 182.00, SI-2026-000007 150.00 / 21.00, SR-2026-000002 -650.00 / -91.00
+# @name w9vatBefore
+GET {{baseUrl}}/reports/vat?dateFrom=2026-12-07&dateTo=2026-12-07
+Authorization: Bearer {{w9token}}
+
+### W9-0 The electric brush -> 200, taxPercent "0" (a product made after the migration without a rate)
+GET {{baseUrl}}/products/{{w8electric.response.body.$.data.id}}
+Authorization: Bearer {{w9token}}
+
+### W9-0 SI-2026-000006 (W8-7) -> 200, header taxPercent "14", lines[0].taxPercent "14" (every line keeps its header's rate: the migration for old lines, the services since Week 9 Task 1)
+GET {{baseUrl}}/sales-invoices/{{w8si6.response.body.$.data.id}}
+Authorization: Bearer {{w9token}}
+
+### W9-1 One rate for 3 products: the brush, the paste and the service -> 200 "Products tax updated successfully", data { "updated": 3 }; 3 audit lines UPDATE Product { "taxPercent": { "from": "0", "to": "14" } }; the electric brush stays "0" (decision 12)
+PATCH {{baseUrl}}/products/tax-percent
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{
+  "productIds": [
+    "{{w2brush.response.body.$.data.id}}",
+    "{{w7paste.response.body.$.data.product.id}}",
+    "{{w8fee.response.body.$.data.id}}"
+  ],
+  "taxPercent": 14
+}
+
+### W9-1 (read) The audit lines -> 200, the newest 3: UPDATE Product, changes { "taxPercent": { "from": "0", "to": "14" } }
+GET {{baseUrl}}/audit-logs?entityType=Product&action=UPDATE&pageSize=3
+Authorization: Bearer {{w9token}}
+
+### W9-1 Neither productIds nor categoryId -> 400 VALIDATION_FAILED, field productIds (nothing changes)
+PATCH {{baseUrl}}/products/tax-percent
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{ "taxPercent": 5 }
+
+### W9-1 Both -> 400 VALIDATION_FAILED, field productIds
+PATCH {{baseUrl}}/products/tax-percent
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{
+  "productIds": ["{{w2brush.response.body.$.data.id}}"],
+  "categoryId": "{{w2category.response.body.$.data.id}}",
+  "taxPercent": 5
+}
+
+### W9-1 An unknown id among them -> 400 DOES_NOT_EXIST, field productIds (the brush stays "14": nothing changes)
+PATCH {{baseUrl}}/products/tax-percent
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{
+  "productIds": ["{{w2brush.response.body.$.data.id}}", "no-such-product"],
+  "taxPercent": 5
+}
+
+### W9-1 An unknown categoryId -> 400 DOES_NOT_EXIST, field categoryId
+PATCH {{baseUrl}}/products/tax-percent
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{ "categoryId": "no-such-category", "taxPercent": 5 }
+
+### W9-1 taxPercent 100.5 -> 400 VALIDATION_FAILED, field taxPercent
+PATCH {{baseUrl}}/products/tax-percent
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{ "productIds": ["{{w2brush.response.body.$.data.id}}"], "taxPercent": 100.5 }
+
+### W9-1 sara (بياع: products.view, no products.manage) -> 403 FORBIDDEN
+PATCH {{baseUrl}}/products/tax-percent
+Content-Type: application/json
+Authorization: Bearer {{w6sara}}
+
+{ "productIds": ["{{w2brush.response.body.$.data.id}}"], "taxPercent": 5 }
+
+### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after all the big tests; same data)
 ### =====================================================================
 # Every MORE EXAMPLES section (Weeks 2 - 8) runs AFTER all the big tests
-# (W2-0 ... W8-23 on an empty database), from here to the end of the file, in
-# order, on the same data. The numbers in the comments are the ones of that
-# run, checked on 2026-12-07 (the fixed clock of the e2e): trial balance
+# (W2-0 ... W8-23 on an empty database, then W9-0 ... ; W9-0 / W9-1 make no
+# document and no entry, they only give the brush, the paste and the service
+# the rate 14), from here to the end of the file, in order, on the same data.
+# The numbers in the comments are the ones of that run, checked on 2026-12-07 (the fixed clock of the e2e): trial balance
 # 19,871.80, cash 1101 4,742.56, بنك مصر 110201 4,495.00, Maadi فرشة 46,
 # الشفاء 559.52, النور 1,050.40, the next new document JE-2026-000039,
 # SI-2026-000008, SR-2026-000003, ST-2026-000004, SC-2026-000003,

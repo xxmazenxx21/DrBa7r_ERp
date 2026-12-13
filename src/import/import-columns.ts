@@ -134,6 +134,15 @@ export const IMPORT_COLUMNS: Record<ImportType, ImportColumn[]> = {
       'نص لحد 100 حرف',
       'EG-123-456',
     ),
+    // Week 9 Task 1: optional, the LAST column (an old file without it still works)
+    col(
+      'الضريبة %',
+      'taxPercent',
+      false,
+      false,
+      'رقم من 0 لـ 100، لحد رقمين عشريين (فاضي = 0، يعني معفي)',
+      14,
+    ),
   ],
   customers: [
     col('الاسم', 'name', true, true, 'نص', 'صيدلية النور'),

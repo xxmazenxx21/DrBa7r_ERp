@@ -13,9 +13,13 @@ invoices, the suggested tax percent and the ETA activity code. There is no
 POST and no DELETE: the row always exists, it is only read and changed
 (Week 5 decision 13).
 
-defaultTaxPercent is ONLY a suggestion for the frontend (the tax box of a new
-invoice / quotation). No document reads it on the server: an invoice sent
-without taxPercent still has tax 0 (checked: defaultTaxPercent 14, a new
+defaultTaxPercent is ONLY a suggestion for the frontend. Since Week 9 Task 1
+it is the default rate of a NEW product: the frontend fills the product
+form's taxPercent with it (doc/week1/products.txt). The server never reads it
+(the only exception: the migration week9_line_tax gave the products that
+existed then this rate, once). Before Week 9 it was the suggested tax box of
+a new invoice / quotation; no document reads it on the server: an invoice
+sent without taxPercent still has tax 0 (checked: defaultTaxPercent 14, a new
 sales invoice without taxPercent -> taxPercent "0", taxValue "0").
 
 Authentication & access

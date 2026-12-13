@@ -73,6 +73,7 @@ It DROPS and re-creates the `_test` database every run; the clock is fixed at 20
 - `src/utils/clock.ts` (`now()`, `cairoDate()`, `todayDate()`): the ONLY source of "today" for a business date.
 - `ProductImage.data` (the image bytes) is read ONLY in `ProductImageService.find()` (`src/products`); product answers use `imageSelect` + `withImage()`: never the bytes in an answer, the audit log or the logs.
 - An import uses the services' `createWith` / `openWith`, never its own copy of a rule.
+- **Tax per line (Week 9):** only `calcDocumentTotals` (`src/utils/document/document-tax.ts`) computes a document's totals; every line keeps its own `taxPercent` (a snapshot), the header's = the common rate or null; ONE rate = exactly the old numbers (until Tasks 2 / 3: `calcTotals` + `line.taxPercent = header ?? 0`).
 
 **Week 2 (the 4 rules):** 1. Stock is always counted in the primary unit (`getUnitFactor`). 2. Only `StockService` writes stock. 3. The server computes every total (`document-totals.ts`); the client sends quantities, prices, percents only. 4. A posted document is never edited or deleted, only cancelled (an opposite movement).
 
@@ -146,7 +147,7 @@ It DROPS and re-creates the `_test` database every run; the clock is fixed at 20
 
 ## Modules (one line each; details: `doc/ARCHITECTURE.md` §3.5.N)
 
-Permission groups (`src/utils/permissions/permissions.ts`): البيانات الأساسية · المخزن · المشتريات · المبيعات · حركة المخزن · الحسابات · التقارير · الأسطول · الصيانة · الإدارة · خاصة (92 keys, 11 groups). Dropdown GETs (branch, inventory, categories, item-unit, currency, settings) are `@AnyUser()`. Who may call what: `doc/week5/permissions.txt` (241 endpoints).
+Permission groups (`src/utils/permissions/permissions.ts`): البيانات الأساسية · المخزن · المشتريات · المبيعات · حركة المخزن · الحسابات · التقارير · الأسطول · الصيانة · الإدارة · خاصة (92 keys, 11 groups). Dropdown GETs (branch, inventory, categories, item-unit, currency, settings) are `@AnyUser()`. Who may call what: `doc/week5/permissions.txt` (242 endpoints).
 
 | § | Module | Route prefix | Permissions (group) |
 |---|---|---|---|
@@ -154,7 +155,7 @@ Permission groups (`src/utils/permissions/permissions.ts`): البيانات ا�
 | 3.5.2 | `inventory` (warehouses) | `/inventory` | `warehouses.manage` (البيانات الأساسية) |
 | 3.5.3 | `categories` | `/categories` | `products.manage` (البيانات الأساسية) |
 | 3.5.4 | `item-unit` | `/item-unit` | `products.manage` (البيانات الأساسية) |
-| 3.5.5 | `products` | `/products` (+ `/:id/image`, Week 8) | `products.view / manage` (البيانات الأساسية) |
+| 3.5.5 | `products` | `/products` (+ `/:id/image`, Week 8; `PATCH /tax-percent`, Week 9) | `products.view / manage` (البيانات الأساسية) |
 | 3.5.6 | `product-inventory` | `/product-inventory` | `stock.view / stock.adjust` (المخزن) |
 | 3.5.7 | `customer` | `/customer` | `customers.view / manage` (البيانات الأساسية) |
 | 3.5.8 | `supplier` | `/supplier` | `suppliers.view / manage` (البيانات الأساسية) |
@@ -194,9 +195,9 @@ Special keys (خاصة): `cost.view` (sees the cost keys), `branches.all` (no br
 
 ## Frontend change files + Changes to previous weeks (full text: `doc/ARCHITECTURE.md` §5.14, §7, §8)
 
-- Every task that changes something the frontend sees updates the current FRONTEND file in the same commit: now `doc/FRONTEND_WEEK8_READ_FIRST.txt` (bump its "Last update" line; the Week 3 - 7 files stay as they are, don't add to them; the Week 1 / 2 ones were deleted on purpose, don't recreate them).
+- Every task that changes something the frontend sees updates the current FRONTEND file in the same commit: now `doc/FRONTEND_WEEK9_READ_FIRST.txt` (bump its "Last update" line; the Week 3 - 8 files stay as they are, don't add to them; the Week 1 / 2 ones were deleted on purpose, don't recreate them).
 - Every change of OLD behavior (an endpoint / rule / response of an earlier week) = ONE entry `0.N` in PART 0 of that file (screen, request, BEFORE / AFTER with the exact body, what the frontend must do, a suggested Arabic message).
-- Every change to something of an EARLIER week (docs of older weeks, README, CLAUDE.md, an old module, model, enum, test) = an entry in `doc/week8/CHANGES_TO_PREVIOUS_WEEKS.txt` (section "Task N", or "Task N: none"; bump its "Last update"); it does not replace PART 0.
+- Every change to something of an EARLIER week (docs of older weeks, README, CLAUDE.md, an old module, model, enum, test) = an entry in `doc/week9/CHANGES_TO_PREVIOUS_WEEKS.txt` (section "Task N", or "Task N: none"; bump its "Last update"); it does not replace PART 0.
 - A new week starts a new FRONTEND file + a new `doc/weekN/CHANGES_TO_PREVIOUS_WEEKS.txt`, linked from `README.md` and `doc/weekN/00-overview.txt`.
 
 ## Current status
@@ -204,17 +205,24 @@ Special keys (خاصة): `cost.view` (sees the cost keys), `branches.all` (no br
 **Weeks 1 - 5:** finished and merged into `main` (logs: `doc/PROJECT_HISTORY.md`). The four big tests end at: brush 218 @ 10.6818 (W2-16), Maadi 145 / Nasr City 24 (W3), trial balance 12,730.52 (W4-22), 15,050.40 = 15,050.40 and Maadi 73 (W5-23), integrity ok (W5-24).
 
 **Week 6 (reports, dashboard, delivery; `doc/week6/Week_6_Tasks.pdf`):** Tasks 1 - 9 done on `dev` (setup, e2e, daily, sales / purchases, stock, financial statements + VAT, aging + Dashboard, backup + `/health`, Windows install). **Task 9 fix** (first real install, after Week 7 Task 5): `install.ps1` wrote `.env` inside its comment line (in PowerShell the comma binds tighter than `+`: every array element built with an operator goes in `( )`); now `install.ps1` checks `.env` with `scripts/check-env.js` (bundled node.exe + the app's dotenv, key names only) before creating the service; a failure after `.env` → finish by hand, `doc/INSTALL_AR.md` §9 (ARCHITECTURE §2, week6 CHANGES "Task 9 fix"). **Tasks 10 (update with one command) and 11 (docs + the big test) were postponed for the fleet: they start when the owner asks, after Week 7 is merged; until then don't touch the installer.** The 20 decisions and 7 rules of Week 6: `doc/week6/00-overview.txt` (and `doc/PROJECT_HISTORY.md`).
+## Week 9 progress
+
+- The task list is `doc/week9/Week_9_Tasks.pdf` (5 tasks: the tax per product and per document line, الضريبة لكل صنف). **ONE task per request**: read section 0, section 1 and that task only; if something is unclear or conflicts with the code, STOP and ask. Task 2 (sales) is the most dangerous (the owner reviews it before Task 3). **Week 6 Tasks 10 and 11 stay postponed; don't touch the installer.**
+- The idea: the rate moves from the document header to `Product.taxPercent` and to every document LINE (`line.taxPercent`, a snapshot); the header's rate = the common rate or null; the totals = `calcDocumentTotals` (net spread over the rates ascending, the last takes the rest). **NO old number changes, not even a count** (permissions 92, accounts 35). The 12 decisions + the story: `doc/week9/00-overview.txt`; the rules + the examples: `doc/week9/tax-per-line.txt`.
+- Tasks: 1 setup (the whole schema in ONE migration `week9_line_tax`) + the calculator + the product's rate + `PATCH /products/tax-percent` (W9-0, W9-1); 2 sales (W9-2 … W9-6); 3 purchases (W9-7, W9-8); 4 reports (W9-9 … W9-11); 5 docs + `week9flow.txt` + the big test. Tasks 2 - 5 have NO migration. 241 → 242 endpoints. Story end: SI-8 1,106.56 · SR-3 693.31 · الأمل 413.25 · PI-2 1,033.60 · trial balance 22,002.65.
+- **Task 1 done** (on `dev`, waiting for the owner's review): e2e 204 + 1 skipped, `npm test` 221; the 6 services still use `calcTotals` and write `line.taxPercent = header ?? 0`. Log: `doc/PROJECT_HISTORY.md` "Week 9 progress".
+
 ## Week 8 progress
 
 - The task list is `doc/week8/Week_8_Tasks.pdf` (5 tasks: after-sales service; all done). **ONE task per request**: read section 0, section 1 and that task only. If something is unclear or conflicts with the code, STOP and ask. Tasks 2 and 3 are the most dangerous (the owner reviews each before the next). **Week 6 Tasks 10 and 11 stay postponed: the owner decides when; don't touch the installer.**
 - The idea: nothing is a separate system. A damaged-goods warehouse = a normal `Inventory` (`isDamaged`), a bank = a cash account under acc-1102, an out-of-warranty repair = a normal sales invoice. New documents: CT (cash transfer), SW (scrap note), MO (maintenance order). The 18 decisions, the story and the accounts: `doc/week8/00-overview.txt`.
 - Tasks: 1 setup (the whole schema in ONE migration `week8_service`, 3 accounts, 13 permissions) + product image + `cash-transfers` (W8-0 … W8-4); 2 damaged goods: damaged warehouse, `SalesReturn.condition`, `scrap-notes` (no steps of its own); 3 `maintenance-orders` (W8-5 … W8-18); 4 scrap rate + maintenance reports (W8-19 … W8-23); 5 docs + `week8flow.txt` + the big test. Tasks 2 - 4 have NO migration. 28 new endpoints (213 → 241). Story end: بنك مصر 4,495.00 · cash 4,742.56 · النور 1,050.40 · scrap 421.36 · warranty 400.00 · trial balance 19,871.80.
-- **Done** (on `dev`): all 5 tasks + the fix after Task 4. 241 endpoints, 92 permissions, 35 default accounts; e2e 202 + 1 skipped; story end as above (W8-23: the inventory difference Maadi 0.02, total 0.01). Owner decisions: NO customerId on the 5104 line (customerId on 1103 only); the reports' past ids = `assertHistoryId`; `?supplierId` of the scrap rate = only that supplier's scrapped products; another branch's invoice can't be linked to an order (403); the scrap rate = STOCK products only; `DELETE /inventory/:id` refused while the warehouse has stock (400 field id). The corrections to the PDF: `doc/week8/00-overview.txt`; the story: `doc/week8/week8flow.txt`. **Next: the owner's review, then merge `dev` into `main`; what comes after is the owner's decision.** Log: `doc/PROJECT_HISTORY.md` "Week 8 progress".
+- **Done**: all 5 tasks + the fix after Task 4. 241 endpoints at the end of Week 8, 92 permissions, 35 default accounts; e2e 202 + 1 skipped; story end as above (W8-23: the inventory difference Maadi 0.02, total 0.01). Owner decisions: NO customerId on the 5104 line (customerId on 1103 only); the reports' past ids = `assertHistoryId`; `?supplierId` of the scrap rate = only that supplier's scrapped products; another branch's invoice can't be linked to an order (403); the scrap rate = STOCK products only; `DELETE /inventory/:id` refused while the warehouse has stock (400 field id). The corrections to the PDF: `doc/week8/00-overview.txt`; the story: `doc/week8/week8flow.txt`. Merged into `main`. Log: `doc/PROJECT_HISTORY.md` "Week 8 progress".
 - Accounts by id, never by code: acc-5103 الهالك والتالف (SCRAP_EXPENSE), acc-5104 مصروفات الضمان (WARRANTY_EXPENSE), acc-5207 مصروفات بنكية (BANK_CHARGES).
 
 ## Week 7 progress
 
-(Finished; the current week is Week 8, above.)
+(Finished; the current week is Week 9, above.)
 
 - The task list is `doc/week7/Week_7_Tasks.pdf` (5 tasks: the fleet, الأسطول = العربيات). Do **ONE task per request**: read section 0, section 1 and that task only (in Arabic; each task ends with the exact prompt). If something is unclear or conflicts with the code, ask before guessing. Tasks 2 (the new entry links + `JournalService.assertLines` + the sales-invoice cash box: touches every entry) and 3 (the vehicle day + the settlement with the driver) are the most important: the owner reviews them line by line. **Week 6 Tasks 10 (update) and 11 (docs + big test) come after Week 7 is reviewed and merged: until then don't do them, don't touch the installer.**
 - **The most important idea:** the fleet is NOT a separate system. A vehicle = an `Inventory` (its warehouse) + an `Account` (its custody, a cash leaf under 1106). Loading = a stock transfer, selling = a sales invoice from the van's warehouse, collecting = a receipt voucher on the custody, the count = a stock count. New: the vehicles register (Task 1), the vehicle expense VX (Task 2), the vehicle day VD (Task 3), the reports (Task 4). Stock and entries only through `StockService` / `JournalService`.
@@ -272,6 +280,7 @@ This is the only list of known gaps / planned work. Don't add these notes anywhe
 - Not in Week 3 (decided): sales returns without an invoice; two-step transfers (in transit); cancelling a stock count; price levels per customer.
 - Not in Week 7 (decided, don't open them): GPS; a driver mobile app; depreciation of vehicles; spare parts from the company's stock to a vehicle; vehicle rent contracts; input VAT on vehicle expenses; a fleet part in the Dashboard; a custody per driver instead of per vehicle; linking the sales invoice itself to a vehicle; more than 99 vehicles (2-digit custody code under 1106).
 - Not in Week 8 (decided, don't open them): the broken unit into stock on a replacement; SMS; serial numbers in stock; technician commission; supplier warranty claims; a workshop for anyone; cheques; bank reconciliation; more than one image per product; thumbnails.
+- Not in Week 9 (decided, don't open them): a price that includes the tax; more than one tax on a line (table tax); a fully exempt customer (use 0% lines); the ETA tax type / code per line.
 - Week 6 Tasks 10 (update with one command) and 11 (docs + the whole big test): postponed; the owner decides when.
 
 **Design decisions (not bugs, keep them)**
@@ -282,9 +291,9 @@ This is the only list of known gaps / planned work. Don't add these notes anywhe
 ## Where to read more
 
 - `doc/ARCHITECTURE.md`: every module's routes, rules, messages, helpers, formulas; the long Architecture / Conventions / Database text; Run details, the Windows install, the e2e harness (table of contents at the top).
-- `doc/PROJECT_HISTORY.md`: the task-by-task logs of Weeks 2 - 7 (what each task changed, the test numbers, commit notes) and the original decisions / rules of Weeks 2 - 6.
-- `doc/weekN/00-overview.txt`: the decisions, rules, modules and story of each week (`doc/week7/00-overview.txt` = the fleet, `doc/week8/00-overview.txt` = after-sales service).
+- `doc/PROJECT_HISTORY.md`: the task-by-task logs of Weeks 2 - 9 (what each task changed, the test numbers, commit notes) and the original decisions / rules of Weeks 2 - 6.
+- `doc/weekN/00-overview.txt`: the decisions, rules, modules and story of each week (`doc/week7/00-overview.txt` = the fleet, `doc/week8/00-overview.txt` = after-sales service, `doc/week9/00-overview.txt` = the tax per line).
 - `doc/weekN/*.txt`: the module docs for the frontend (exact requests, answers, errors); `doc/weekN/weekNflow.txt`: each finished week's big test step by step (`doc/week7/week7flow.txt` = the fleet, the newest).
-- `doc/FRONTEND_WEEK8_READ_FIRST.txt`: what changed for the frontend this week (PART 0 first); `doc/week8/CHANGES_TO_PREVIOUS_WEEKS.txt`: every change to an earlier week.
+- `doc/FRONTEND_WEEK9_READ_FIRST.txt`: what changed for the frontend this week (PART 0 first); `doc/week9/CHANGES_TO_PREVIOUS_WEEKS.txt`: every change to an earlier week.
 - `doc/week5/permissions.txt`: the permission of every endpoint (generated); `doc/INSTALL_AR.md`: the client install guide; `README.md`: how to run.
-- Task lists (Arabic; one task per request): `doc/week2/Week 2 Tasks.pdf`, `doc/week3/Week 3 Tasks.pdf`, `doc/week6/Week_6_Tasks.pdf`, `doc/week7/Week_7_Tasks.pdf`, `doc/week8/Week_8_Tasks.pdf` in the repo; the Week 4 / Week 5 PDFs (`doc/week4/Week 4 Tasks.pdf`, `doc/week5/Week 5 Tasks.pdf`) are not committed.
+- Task lists (Arabic; one task per request): `doc/week2/Week 2 Tasks.pdf`, `doc/week3/Week 3 Tasks.pdf`, `doc/week6/Week_6_Tasks.pdf`, `doc/week7/Week_7_Tasks.pdf`, `doc/week8/Week_8_Tasks.pdf`, `doc/week9/Week_9_Tasks.pdf` in the repo; the Week 4 / Week 5 PDFs (`doc/week4/Week 4 Tasks.pdf`, `doc/week5/Week 5 Tasks.pdf`) are not committed.

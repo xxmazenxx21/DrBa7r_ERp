@@ -6,7 +6,7 @@
  * first line of that response (w2post.response.body.$.data.lines[0].id ->
  * ctx.w2postLine).
  */
-import type { Api } from './app';
+import type { Api, Json } from './app';
 
 export interface Context {
   // WEEK 2 - THE BIG TEST
@@ -94,6 +94,9 @@ export interface Context {
   w8damaged: string; // the damaged warehouse «تالف - فرع المعادي» (W8-16)
   w8sw1: string; // the scrap note SW-2026-000001 (W8-17)
   w8sw2: string; // the scrap note SW-2026-000002 (W8-18)
+  // WEEK 9 - THE BIG TEST
+  w9token: string;
+  w9vatBefore: Json; // the whole VAT report of 2026-12-07 before Week 9 (W9-0; W9-10 compares with it)
 }
 
 export const ctx = {} as Context;

@@ -1,0 +1,113 @@
+Tax per line (الضريبة لكل صنف) - the rules and the calculator (Week 9)
+=====================================================================
+
+The plan, the 12 decisions and the story: doc/week9/00-overview.txt.
+The product's rate and the bulk edit: doc/week1/products.txt.
+
+Where the rate lives
+--------------------
+  Product.taxPercent      Decimal(5,2), NOT NULL, default 0 (0 = معفي). ONE rate
+                          for selling and buying (decision 1).
+  <document>Line.taxPercent
+                          Decimal(5,2), NOT NULL, on the lines of the 6 documents:
+                          SalesQuotationLine, SalesInvoiceLine, SalesReturnLine,
+                          PurchaseQuotationLine, PurchaseInvoiceLine,
+                          PurchaseReturnLine. A SNAPSHOT: written with the line,
+                          never changed when the product's rate changes later
+                          (decision 2).
+  <document>.taxPercent   Decimal(5,2), NULLABLE since Week 9: the rate shared
+                          by ALL the lines, or null when they differ (decision 4).
+  CompanySetting.defaultTaxPercent
+                          the rate the frontend puts in a NEW product's form;
+                          the server never reads it (decision 10; the migration
+                          read it once).
+
+The rate of a line (decision 3)
+-------------------------------
+The first one that is not missing (undefined / null) of:
+  1. the rate sent ON THE LINE (lines[i].taxPercent);
+  2. the header's rate sent IN THE SAME REQUEST (taxPercent: the old screens);
+  3. the product's rate (Product.taxPercent).
+A return line takes its invoice line's rate (decision 6); an invoice made from
+a quotation takes the quotation lines' rates (decision 7).
+
+  Status after Task 1: the documents still compute with ONE rate (calcTotals)
+  and every line gets the header's rate (0 when none). Task 2 (sales) and
+  Task 3 (purchases) switch to the rule above and to calcDocumentTotals.
+
+The formula (decision 5)
+------------------------
+  lineTotal     = qty x price - line discount                  (4 decimals, as before)
+  subTotal      = m2(sum of the line totals)
+  discountValue = m2(subTotal x discountPercent / 100), or the value sent
+                  (a percent wins; percent 0 - 100, value 0 - subTotal)
+  net           = subTotal - discountValue
+  groups        = the distinct line rates, ASCENDING (14, "14", 14.00 = one group)
+  weight        = the sum of the group's line totals
+  taxableAmount = m2(net x weight / sum of the weights) for every group but the
+                  LAST one; the last (highest rate) takes the rest, so the
+                  groups always add up to net. All weights 0 -> every group 0.
+  group tax     = m2(taxableAmount x rate / 100)
+  taxValue      = the sum of the groups' tax
+  netTotal      = net + taxValue
+  taxPercent    = the rate when there is ONE group, else null
+m2 = 2 decimals, half up (Prisma.Decimal, never JS numbers).
+
+With ONE rate there is one group, its taxableAmount is the whole net, and
+taxValue = m2(net x rate / 100): exactly the old calcTotals. Proved by the
+property test (20,000 random documents: 1 - 8 lines with 0 - 4 decimals and
+line discounts; a header discount percent, value or none; rates 14, 15, 5, 0,
+12.5, 7.25): subTotal, discountValue, taxValue and netTotal are identical,
+taxPercent = the rate, one group.
+
+The worked examples (the story of Week 9; all in the unit tests)
+----------------------------------------------------------------
+1. SQ-2026-000002 / SI-2026-000008: brush 180 @14, paste 140 @14, electric
+   650 @0, fee 150 @0, discount 5%
+     subTotal 1,120.00 · discount 56.00 · net 1,064.00
+     0%:  weight 800 -> m2(1,064 x 800 / 1,120) = 760.00 -> tax 0.00
+     14%: the rest 1,064 - 760 = 304.00                 -> tax 42.56
+     taxValue 42.56 · netTotal 1,106.56 · taxPercent null
+     taxes [{ 0, 760.00, 0.00 }, { 14, 304.00, 42.56 }]
+2. SR-2026-000003: paste 2 x 35 = 70 @14, electric 650 @0; the return's share
+   of the invoice discount = m2(720 x 56 / 1,120) = 36.00
+     subTotal 720.00 · discount 36.00 · net 684.00
+     0%:  m2(684 x 650 / 720) = 617.50 -> 0.00
+     14%: 684 - 617.50 = 66.50        -> 9.31
+     taxValue 9.31 · netTotal 693.31
+3. SI-2026-000009 (an old screen): brush 180 + electric 650, header 14 sent
+     every line 14 -> ONE group: 830 x 14% = 116.20 · netTotal 946.20 (the old
+     number); after a PATCH with brush 14 + electric 0: 0% 650 / 14% 180 ->
+     tax 25.20 · netTotal 855.20
+4. PI-2026-000002: paste 12 x 20 = 240 @14 + electric 2 x 380 = 760 @0
+     subTotal 1,000.00 · 0% 760.00 / 14% 240.00 -> tax 33.60 · netTotal 1,033.60
+
+The calculator (src/utils/document/document-tax.ts, PURE: no database)
+---------------------------------------------------------------------
+  lineTaxPercent(sentOnLine, sentOnHeader, productTaxPercent) -> Decimal
+      decision 3: the first one that is not undefined / null.
+  taxBreakdown(lines: { lineTotal, taxPercent }[], subTotal, discountValue)
+      -> [{ taxPercent, taxableAmount, taxValue }], one row per distinct rate
+      (0 included), ascending. No checks (also used on STORED lines: the
+      `taxes` of a document's answer are computed with it when it is read,
+      never stored; Task 2).
+  calcDocumentTotals(lines, discountPercent?, discountValue?)
+      -> { subTotal, discountValue, taxValue, netTotal, taxPercent (or null),
+           taxes }
+      the same rounding and the same 400 errors as calcTotals:
+        discountPercent outside 0 - 100 -> 400 BAD_REQUEST field discountPercent
+          "discountPercent must be between 0 and 100"
+        discountValue < 0 or > subTotal -> 400 BAD_REQUEST field discountValue
+          "discountValue must be between 0 and the amount it is taken from"
+      plus a line rate outside 0 - 100 -> 400 BAD_REQUEST field
+          "lines.N.taxPercent" "taxPercent must be between 0 and 100"
+          (N = the line's index, from 0).
+  calcTotals (document-totals.ts) stays for the one-rate code until Tasks 2
+  and 3 stop using it. **Rule of Week 9: only calcDocumentTotals computes a
+  document's totals** (once Tasks 2 and 3 are done).
+
+What does NOT change (decision 8)
+---------------------------------
+The entries (2102 / 1105 = the document's taxValue), the credit limit, the
+cash box, the refunds, the daily report, the Dashboard, the statements, the
+cost: they read the document's stored totals as before.

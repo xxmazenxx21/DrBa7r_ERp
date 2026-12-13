@@ -20,7 +20,7 @@ model PurchaseReturn {
   subTotal          Decimal              @default(0) @db.Decimal(18, 2) // الإجمالي
   discountPercent   Decimal              @default(0) @db.Decimal(5, 2) // نسبة الخصم % (linked: from the invoice)
   discountValue     Decimal              @default(0) @db.Decimal(18, 2) // قيمة الخصم
-  taxPercent        Decimal              @default(0) @db.Decimal(5, 2) // نسبة الضريبة % (linked: from the invoice)
+  taxPercent        Decimal?             @default(0) @db.Decimal(5, 2) // نسبة الضريبة % (linked: from the invoice); Week 9: the rate shared by all the lines, null when they differ
   taxValue          Decimal              @default(0) @db.Decimal(18, 2) // قيمة الضريبة
   netTotal          Decimal              @default(0) @db.Decimal(18, 2) // الصافي
   refundAmount      Decimal              @default(0) @db.Decimal(18, 2) // المبلغ المسترد (cash back from the supplier, <= netTotal)
@@ -61,6 +61,7 @@ model PurchaseReturnLine {
   baseQuantity          Decimal              @db.Decimal(18, 4) // الكمية بالقطعة
   unitCost              Decimal              @db.Decimal(18, 4) // سعر الوحدة (linked: invoice lineTotal / quantity)
   lineTotal             Decimal              @db.Decimal(18, 4) // إجمالي البند
+  taxPercent            Decimal              @db.Decimal(5, 2) // نسبة ضريبة البند % (Week 9: a snapshot of the line's rate)
   notes                 String?              @db.VarChar(250) // ملاحظات
 
   @@index([purchaseReturnId])

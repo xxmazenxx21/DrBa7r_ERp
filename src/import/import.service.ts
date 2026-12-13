@@ -103,6 +103,7 @@ const PRODUCT_FIELDS: Record<string, string> = {
   hasExpiryDate: 'hasExpiryDate',
   etaCodeType: 'etaCodeType',
   etaItemCode: 'etaItemCode',
+  taxPercent: 'taxPercent',
 };
 const UNIT_FIELDS: Record<string, string> = {
   itemUnitId: 'extraUnit',
@@ -469,6 +470,7 @@ export class ImportService {
       hasExpiryDate,
       etaCodeType: asText(v.etaCodeType),
       etaItemCode: asText(v.etaItemCode),
+      taxPercent: v.taxPercent,
     });
     // barcodes are checked from the cell, whatever else is wrong in the row,
     // so a later row repeating it is reported too

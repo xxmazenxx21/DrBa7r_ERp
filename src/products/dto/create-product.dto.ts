@@ -95,4 +95,14 @@ export class CreateProductDto {
   @Min(0)
   @Max(120)
   warrantyMonths?: number | null;
+
+  // نسبة الضريبة % (Week 9 Task 1): 0..100, 2 decimals, default 0 (= معفي).
+  // The rate of the product's sales / purchase lines (decision 1).
+  @IsOptionalNotNull()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  @MaxDecimalPlaces(2)
+  taxPercent?: number;
 }

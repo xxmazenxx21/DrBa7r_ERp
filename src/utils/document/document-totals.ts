@@ -42,9 +42,10 @@ const badRequest = (message: string, field: string) =>
 /**
  * The discount on `base`: percent of it if a percent is given, otherwise the
  * fixed value (or 0). Throws 400 if the percent is outside 0-100 or the value
- * is negative / bigger than `base`.
+ * is negative / bigger than `base`. Not rounded (the caller rounds).
+ * Exported for calcDocumentTotals (document-tax.ts, Week 9): the same checks.
  */
-function discountOf(
+export function discountOf(
   base: Prisma.Decimal,
   discountPercent?: DecimalInput | null,
   discountValue?: DecimalInput | null,

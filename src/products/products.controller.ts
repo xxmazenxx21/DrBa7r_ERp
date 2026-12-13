@@ -10,6 +10,7 @@ import {
 import { ProductsService } from './products.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
+import { UpdateProductsTaxDto } from './dto/update-products-tax.dto';
 import { Permissions } from '../decorators/permissions.decorator';
 import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
@@ -45,6 +46,16 @@ export class ProductsController {
   @Permissions(P.PRODUCTS_VIEW)
   findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.productsService.findOne(id, user);
+  }
+
+  // Week 9 Task 1: one tax rate for many products. Declared BEFORE ':id'.
+  @Patch('tax-percent')
+  @Permissions(P.PRODUCTS_MANAGE)
+  updateTaxPercent(
+    @Body() dto: UpdateProductsTaxDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.productsService.updateTaxPercent(dto, user);
   }
 
   @Patch(':id')

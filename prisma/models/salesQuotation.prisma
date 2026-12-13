@@ -17,7 +17,7 @@ model SalesQuotation {
   subTotal             Decimal              @default(0) @db.Decimal(18, 2) // الإجمالي
   discountPercent      Decimal              @default(0) @db.Decimal(5, 2) // نسبة الخصم %
   discountValue        Decimal              @default(0) @db.Decimal(18, 2) // قيمة الخصم
-  taxPercent           Decimal              @default(0) @db.Decimal(5, 2) // نسبة الضريبة %
+  taxPercent           Decimal?             @default(0) @db.Decimal(5, 2) // نسبة الضريبة %; Week 9: the rate shared by all the lines, null when they differ
   taxValue             Decimal              @default(0) @db.Decimal(18, 2) // قيمة الضريبة
   netTotal             Decimal              @default(0) @db.Decimal(18, 2) // الصافي
   convertedToInvoiceId String?              @unique // الفاتورة الناتجة (set by convert-to-invoice)
@@ -53,6 +53,7 @@ model SalesQuotationLine {
   discountPercent  Decimal?       @db.Decimal(5, 2) // نسبة خصم البند % (one of the two)
   discountValue    Decimal?       @db.Decimal(18, 4) // قيمة خصم البند
   lineTotal        Decimal        @db.Decimal(18, 4) // إجمالي البند (calcLine)
+  taxPercent       Decimal        @db.Decimal(5, 2) // نسبة ضريبة البند % (Week 9: a snapshot of the line's rate)
   notes            String?        @db.VarChar(250) // ملاحظات
 
   @@index([salesQuotationId])

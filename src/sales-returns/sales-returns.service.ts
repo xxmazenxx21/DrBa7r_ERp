@@ -334,6 +334,9 @@ export class SalesReturnsService {
               baseQuantity: q4(quantity.mul(source.unitFactor)),
               unitPrice,
               lineTotal: calcLine(quantity, unitPrice),
+              // Week 9 Task 1: the header's (= the invoice's) rate; Task 2
+              // gives each line its invoice line's rate.
+              taxPercent: invoice.taxPercent ?? 0,
               stockUnitCost: source.stockUnitCost,
               notes: line.notes ?? null,
             };

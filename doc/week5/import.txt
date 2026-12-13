@@ -191,6 +191,10 @@ products:
     كود الصنف عند المصلحة
         نص لحد 100 حرف
         مثال: EG-123-456
+    الضريبة %                      (Week 9 Task 1: optional, the LAST column; a file
+                                   without it is read as before: every product 0)
+        رقم من 0 لـ 100، لحد رقمين عشريين (فاضي = 0، يعني معفي)
+        مثال: 14
 
 customers:
     الاسم *

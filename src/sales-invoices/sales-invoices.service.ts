@@ -66,7 +66,7 @@ export interface QuotationForInvoice {
   warehouseId: string | null;
   discountPercent: Prisma.Decimal;
   discountValue: Prisma.Decimal;
-  taxPercent: Prisma.Decimal;
+  taxPercent: Prisma.Decimal | null; // Week 9: null when the lines differ
   notes: string | null;
   lines: {
     productId: string;
@@ -215,7 +215,15 @@ export class SalesInvoicesService {
     return withGrossProfit(invoice);
   }
 
-  private lineRows(lines: SalesInvoiceLineInput[], resolved: ResolvedLine[]) {
+  /**
+   * The rows to save for the lines. taxPercent = the header's rate (Week 9
+   * Task 1: every line keeps its own rate; until Tasks 2 / 3 the header's).
+   */
+  private lineRows(
+    lines: SalesInvoiceLineInput[],
+    resolved: ResolvedLine[],
+    taxPercent: DecimalInput,
+  ) {
     return lines.map((l, i) => ({
       productId: l.productId,
       itemUnitId: l.itemUnitId,
@@ -226,6 +234,7 @@ export class SalesInvoicesService {
       discountPercent: l.discountPercent ?? null,
       discountValue: l.discountValue ?? null,
       lineTotal: resolved[i].lineTotal,
+      taxPercent,
       notes: l.notes ?? null,
       // stockUnitCost / lineCost stay 0 until the invoice is posted
     }));
@@ -317,7 +326,7 @@ export class SalesInvoicesService {
         ...totals,
         notes: input.notes,
       },
-      lineRows: this.lineRows(input.lines, resolved),
+      lineRows: this.lineRows(input.lines, resolved, totals.taxPercent),
     };
   }
 
@@ -583,13 +592,22 @@ export class SalesInvoicesService {
           ...currency,
           ...totals,
           notes: dto.notes,
-          ...(dto.lines &&
-            resolved && {
-              lines: {
-                deleteMany: {},
-                create: this.lineRows(dto.lines, resolved),
-              },
-            }),
+          ...(dto.lines && resolved
+            ? {
+                lines: {
+                  deleteMany: {},
+                  create: this.lineRows(dto.lines, resolved, totals.taxPercent),
+                },
+              }
+            : // a new header rate without lines: the lines take it too
+              dto.taxPercent !== undefined && {
+                lines: {
+                  updateMany: {
+                    where: {},
+                    data: { taxPercent: totals.taxPercent },
+                  },
+                },
+              }),
         },
       });
       await this.audit.log(tx, {

@@ -313,6 +313,11 @@ export class PurchaseReturnsService {
     await assertExists(this.prisma.branch, 'branchId', branchId!);
     await assertWarehouseInBranch(this.prisma, warehouseId!, branchId!);
 
+    // Week 9 Task 1: every line keeps the header's rate (linked: the
+    // invoice's, else the one sent); Task 3 gives each line its own.
+    const lineTaxPercent: DecimalInput = invoice
+      ? (invoice.taxPercent ?? 0)
+      : (input.taxPercent ?? 0);
     let lineRows: Prisma.PurchaseReturnLineCreateWithoutPurchaseReturnInput[];
     if (invoice) {
       lineRows = await Promise.all(
@@ -348,6 +353,7 @@ export class PurchaseReturnsService {
               baseQuantity: q4(quantity.mul(source.unitFactor)),
               unitCost,
               lineTotal: calcLine(quantity, unitCost),
+              taxPercent: lineTaxPercent,
               notes: line.notes ?? null,
             };
           }),
@@ -400,6 +406,7 @@ export class PurchaseReturnsService {
         baseQuantity: resolved[i].baseQuantity,
         unitCost: l.unitCost!,
         lineTotal: resolved[i].lineTotal,
+        taxPercent: lineTaxPercent,
         notes: l.notes ?? null,
       }));
     }
@@ -422,7 +429,7 @@ export class PurchaseReturnsService {
         invoice.taxPercent,
       );
       discountPercent = invoice.discountPercent;
-      taxPercent = invoice.taxPercent;
+      taxPercent = invoice.taxPercent ?? 0;
     } else {
       const discount = headerDiscount(
         input.discountPercent,

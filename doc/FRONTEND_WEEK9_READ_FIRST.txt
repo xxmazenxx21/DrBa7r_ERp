@@ -1,0 +1,121 @@
+FRONTEND - READ THIS FIRST (Week 9 backend changes: the tax per product and per line)
+=====================================================================================
+
+>>> Check the "Last update" line below after every pull.
+
+Last update: Week 9 Task 1 (setup + the calculator + the products' rate):
+the product has a tax rate (PART 1: the product form + a new bulk-edit
+screen, 1 new endpoint); every document line now has a taxPercent key
+(PART 0 entries 0.1 - 0.4). No document number changes yet: Tasks 2 (sales)
+and 3 (purchases) make the documents use the line rates.
+
+HOW TO READ WEEK 9 (in this order):
+  1. PART 0 below: the changes to the screens you already built (Weeks 1 - 8).
+  2. doc/week9/00-overview.txt: why, the 12 decisions, the worked example
+     (the 1,106.56 quotation), the story.
+  3. doc/week9/tax-per-line.txt: how a line's rate is chosen and how the
+     totals are computed (with the examples you can check your preview with).
+  4. PART 1 below: the product's rate and the bulk edit.
+  5. requests.http "WEEK 9 - THE BIG TEST" (the same steps as the e2e).
+
+The APIs in detail: doc/week1/products.txt (the product's taxPercent + 7)
+PATCH /products/tax-percent).
+Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks).
+Week 8 stays in doc/FRONTEND_WEEK8_READ_FIRST.txt.
+
+
+=====================================================================
+PART 0 - CHANGES TO SCREENS YOU ALREADY BUILT (Week 1 - 8)
+=====================================================================
+Every Week 9 task that changes an OLD behavior adds ONE entry here, numbered
+0.N, newest last: the screen, the request, BEFORE / AFTER with the exact
+body, what you must do and a suggested Arabic message.
+
+0.1 Products screens - a new key taxPercent (Task 1)
+    Requests: GET /products, GET /products/:id, GET /products/barcode/:barcode
+              (in data.product), POST /products, PATCH /products/:id
+    BEFORE: no tax on the product.
+    AFTER:  every product answer has "taxPercent": "14" (a string, like the
+            prices; "0" = معفي; never null). POST / PATCH accept
+            "taxPercent": 0 - 100 with up to 2 decimals (default 0; null ->
+            400 VALIDATION_FAILED field taxPercent).
+    You must: add the field to the product form (PART 1). An old form that
+            doesn't send it still works: a new product gets 0.
+    Arabic: «نسبة الضريبة %» ; 0 = «معفي».
+
+0.2 Document screens - every line has its own taxPercent (Task 1)
+    Requests: GET /:id, POST, PATCH (and convert-to-invoice, post, cancel) of
+              /sales-quotations, /sales-invoices, /sales-returns,
+              /purchase-quotations, /purchase-invoices, /purchase-returns
+    BEFORE: lines[] had no rate; the rate was the header's taxPercent only.
+    AFTER:  every line has "taxPercent" (a string, e.g. "14"). For now (until
+            Tasks 2 / 3) it is ALWAYS the header's taxPercent: no number
+            changes, the requests are the same. A PATCH that changes only the
+            header's taxPercent changes every stored line's rate too.
+    You must: nothing yet. Coming in Tasks 2 / 3 (a new PART 0 entry each):
+            a rate per line in the requests, the header's taxPercent may be
+            null (the lines differ), and a "taxes" breakdown per rate.
+
+0.3 Excel import of products - an optional last column (Task 1)
+    Request: GET /import/templates/products, POST /import/products
+    BEFORE: 15 columns, the last one «كود الصنف عند المصلحة».
+    AFTER:  16: a new optional LAST column «الضريبة %» (a number 0 - 100, up
+            to 2 decimals; empty = 0 = معفي). A file WITHOUT the column is
+            read as before (every product 0). A wrong value -> a row error
+            { column "الضريبة %", code VALIDATION_FAILED, message e.g.
+            "taxPercent must not be greater than 100" }.
+    You must: nothing (the template comes from the server).
+
+0.4 Company settings - the meaning of defaultTaxPercent (Task 1)
+    Request: GET /settings, PATCH /settings (no change in the API)
+    BEFORE: the suggested tax box of a new invoice / quotation.
+    AFTER:  the default rate of a NEW PRODUCT: fill the product form's
+            taxPercent with it (PART 1). The server never reads it. (Until
+            Tasks 2 / 3 the document screens still have their tax box.)
+    You must: on "new product", put GET /settings data.defaultTaxPercent in
+            the taxPercent field (the user can change it).
+    Arabic label: «الضريبة الافتراضية للصنف الجديد %».
+
+
+=====================================================================
+PART 1 - PRODUCTS: THE TAX RATE (نسبة الضريبة) + THE BULK EDIT (Task 1)
+=====================================================================
+A) The product form (doc/week1/products.txt 1) and 4))
+   - A field «نسبة الضريبة %» = taxPercent: a number 0 - 100, up to 2
+     decimals. A new product starts with GET /settings defaultTaxPercent
+     (0.4); 0 = «معفي» (show the word next to 0 if you like).
+   - Show it in the products list too (a column "الضريبة %").
+   - Errors (field taxPercent, VALIDATION_FAILED):
+       "taxPercent must not be greater than 100"   -> «النسبة لازم تكون من 0 لـ 100»
+       "taxPercent must not be less than 0"        -> same message
+       "taxPercent must have at most 2 decimal places" -> «رقمين عشريين بالكتير»
+   - Changing a product's rate does NOT change its old documents: each line
+     keeps the rate it was saved with. Say it in a hint under the field:
+     «تغيير النسبة بيأثر على المستندات الجديدة بس».
+   - The audit log shows the change: UPDATE Product
+     { "taxPercent": { "from": "0", "to": "14" } }.
+
+B) The bulk edit screen «تعديل الضريبة لمجموعة أصناف» (products.manage)
+   PATCH /products/tax-percent (doc/week1/products.txt 7))
+   Two modes (send exactly ONE of them):
+     - chosen products: a multi-select of products (1 - 500) ->
+         { "productIds": ["...", "..."], "taxPercent": 14 }
+     - a whole category: a category dropdown (only that category's active
+       products, not its sub-categories) ->
+         { "categoryId": "...", "taxPercent": 0 }
+   -> 200 { "message": "Products tax updated successfully",
+            "data": { "updated": 3 } }
+      updated = how many products REALLY changed (a product that already
+      had the rate is not counted; 0 is possible). Show «اتعدّلت نسبة N صنف».
+   All or nothing: any error -> nothing changed.
+   Errors:
+     400 VALIDATION_FAILED field productIds ["send productIds or categoryId
+         (exactly one of the two)"]           -> «اختار أصناف أو قسم (واحد بس)»
+     400 DOES_NOT_EXIST field productIds "productIds does not exist"
+                                              -> «صنف من المختارين مش موجود أو اتمسح»
+     400 DOES_NOT_EXIST field categoryId "categoryId does not exist"
+                                              -> «القسم مش موجود أو اتمسح»
+     400 VALIDATION_FAILED field productIds: empty, more than 500, an id twice
+     400 VALIDATION_FAILED field taxPercent: missing, outside 0 - 100, 3 decimals
+     403 FORBIDDEN without products.manage (hide the screen without it)
+   Show the button «تعديل الضريبة» in the products list for products.manage.

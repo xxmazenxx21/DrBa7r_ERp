@@ -206,6 +206,11 @@ The service runs `scripts/start.js`: it loads the env file and does what the Doc
 ## API documentation (for the frontend)
 
 > **Frontend, read in this order:**
+> 0000. Week 9 (the tax per product and per document line; in progress: Task 1 done):
+>    [`doc/FRONTEND_WEEK9_READ_FIRST.txt`](doc/FRONTEND_WEEK9_READ_FIRST.txt): what is new / changed in Week 9 (PART 0 = changes to screens you already built; its top says the reading order)
+>    [`doc/week9/00-overview.txt`](doc/week9/00-overview.txt): the Week 9 plan: why, the 12 decisions, the worked example, the story, the tasks
+>    ([`doc/week9/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week9/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 9 makes to Week 1–8 modules and docs, task by task)
+>    [`doc/week9/tax-per-line.txt`](doc/week9/tax-per-line.txt): how a line's rate is chosen and how the totals are computed, with the examples; the product's rate and the bulk edit: [`doc/week1/products.txt`](doc/week1/products.txt)
 > 000. Week 8 (after-sales service: the product image, cash transfers; then damaged goods + scrap, maintenance + warranty):
 >    [`doc/FRONTEND_WEEK8_READ_FIRST.txt`](doc/FRONTEND_WEEK8_READ_FIRST.txt): what is new / changed in Week 8 (Week 8 is done; PART 0 = changes to screens you already built; its top says the reading order)
 >    [`doc/week8/00-overview.txt`](doc/week8/00-overview.txt): the Week 8 plan: the story, the 18 decisions, the 7 rules, modules by task, the 3 new accounts, the 13 new permissions (92 in all) and the default roles
@@ -245,8 +250,9 @@ The docs are in [`doc/`](doc/), organized by week, with one `.txt` file per modu
 [`doc/week4/00-overview.txt`](doc/week4/00-overview.txt) (Week 4, accounting),
 [`doc/week5/00-overview.txt`](doc/week5/00-overview.txt) (Week 5, permissions / audit log / settings / import),
 [`doc/week6/00-overview.txt`](doc/week6/00-overview.txt) (Week 6, reports / dashboard / delivery),
-[`doc/week7/00-overview.txt`](doc/week7/00-overview.txt) (Week 7, the fleet), and
-[`doc/week8/00-overview.txt`](doc/week8/00-overview.txt) (Week 8, after-sales service).
+[`doc/week7/00-overview.txt`](doc/week7/00-overview.txt) (Week 7, the fleet),
+[`doc/week8/00-overview.txt`](doc/week8/00-overview.txt) (Week 8, after-sales service), and
+[`doc/week9/00-overview.txt`](doc/week9/00-overview.txt) (Week 9, the tax per product and per line).
 
 Every error response has a stable `code` (e.g. `ALREADY_EXISTS`, `NOT_FOUND`) and a `field`. The frontend translates errors with these, not with the English `message`.
 

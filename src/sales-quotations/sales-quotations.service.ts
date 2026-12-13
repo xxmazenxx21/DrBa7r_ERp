@@ -116,8 +116,15 @@ export class SalesQuotationsService {
     );
   }
 
-  /** The rows to save for the lines. */
-  private lineRows(lines: SalesQuotationLineDto[], resolved: ResolvedLine[]) {
+  /**
+   * The rows to save for the lines. taxPercent = the header's rate (Week 9
+   * Task 1: every line keeps its own rate; until Task 2 it is the header's).
+   */
+  private lineRows(
+    lines: SalesQuotationLineDto[],
+    resolved: ResolvedLine[],
+    taxPercent: DecimalInput,
+  ) {
     return lines.map((l, i) => ({
       productId: l.productId,
       itemUnitId: l.itemUnitId,
@@ -127,6 +134,7 @@ export class SalesQuotationsService {
       discountPercent: l.discountPercent ?? null,
       discountValue: l.discountValue ?? null,
       lineTotal: resolved[i].lineTotal,
+      taxPercent,
       notes: l.notes ?? null,
     }));
   }
@@ -195,7 +203,9 @@ export class SalesQuotationsService {
           ...totals,
           notes: dto.notes ?? null,
           createdBy: userId,
-          lines: { create: this.lineRows(dto.lines, resolved) },
+          lines: {
+            create: this.lineRows(dto.lines, resolved, totals.taxPercent),
+          },
         },
         select: { id: true, code: true, branchId: true },
       });
@@ -345,13 +355,22 @@ export class SalesQuotationsService {
           warehouseId,
           ...totals,
           notes: dto.notes,
-          ...(dto.lines &&
-            resolved && {
-              lines: {
-                deleteMany: {},
-                create: this.lineRows(dto.lines, resolved),
-              },
-            }),
+          ...(dto.lines && resolved
+            ? {
+                lines: {
+                  deleteMany: {},
+                  create: this.lineRows(dto.lines, resolved, totals.taxPercent),
+                },
+              }
+            : // a new header rate without lines: the lines take it too
+              dto.taxPercent !== undefined && {
+                lines: {
+                  updateMany: {
+                    where: {},
+                    data: { taxPercent: totals.taxPercent },
+                  },
+                },
+              }),
         },
       });
       await this.audit.log(tx, {

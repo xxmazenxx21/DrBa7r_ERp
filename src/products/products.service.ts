@@ -7,11 +7,12 @@ import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { ItemType } from '../utils/enum/enum';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
+import { UpdateProductsTaxDto } from './dto/update-products-tax.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../../generated/prisma/client.js';
 import { generateUniqueCode } from '../utils/code-generator/code.generator';
 import { ok } from '../utils/response/response';
-import { assertExists } from '../utils/exists/assert-exists';
+import { assertExists, doesNotExist } from '../utils/exists/assert-exists';
 import { assertBarcodeFree } from '../utils/unique/barcode';
 import { assertNotUsedByDeleted } from '../utils/unique/deleted-unique';
 import type { AuthUser } from '../guards/auth.guard';
@@ -115,6 +116,7 @@ export class ProductsService {
         etaCodeType: dto.etaCodeType,
         etaItemCode: dto.etaItemCode,
         warrantyMonths: dto.warrantyMonths,
+        taxPercent: dto.taxPercent,
       },
     });
   }
@@ -149,6 +151,7 @@ export class ProductsService {
       wholesalePrice: true,
       bulkWholesalePrice: true,
       warrantyMonths: true,
+      taxPercent: true,
       primaryItemUnit: { select: { id: true, name: true } },
       image: { select: imageSelect },
     } as const;
@@ -275,6 +278,7 @@ export class ProductsService {
           etaCodeType: dto.etaCodeType,
           etaItemCode: dto.etaItemCode,
           warrantyMonths: dto.warrantyMonths,
+          taxPercent: dto.taxPercent,
         },
         include: { image: { select: imageSelect } },
       });
@@ -289,6 +293,74 @@ export class ProductsService {
       return after;
     });
     return ok('Product updated successfully', withImage(product));
+  }
+
+  /**
+   * PATCH /products/tax-percent (Week 9 Task 1, decision 12): ONE rate for a
+   * list of products (productIds) OR every ACTIVE product of a category
+   * (categoryId; not its sub-categories). Exactly one of the two, else 400
+   * VALIDATION_FAILED field productIds. An unknown / deleted id -> 400
+   * DOES_NOT_EXIST (field productIds / categoryId) and nothing changes.
+   * ONE transaction; ONE audit UPDATE line per product whose rate really
+   * changed ({ taxPercent: { from, to } }); `updated` = how many changed (a
+   * product that already has the rate is neither written nor counted).
+   * Old documents keep their lines' rates (a snapshot, decision 2).
+   */
+  async updateTaxPercent(dto: UpdateProductsTaxDto, user: AuthUser) {
+    const byIds = dto.productIds !== undefined;
+    if (byIds === (dto.categoryId !== undefined)) {
+      throw new BadRequestException(
+        errorBody(
+          400,
+          ['send productIds or categoryId (exactly one of the two)'],
+          ErrorCode.VALIDATION_FAILED,
+          'productIds',
+        ),
+      );
+    }
+    const taxPercent = new Prisma.Decimal(dto.taxPercent);
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const select = { id: true, code: true, taxPercent: true } as const;
+      let products: { id: string; code: string; taxPercent: Prisma.Decimal }[];
+      if (byIds) {
+        const ids = dto.productIds!;
+        products = await tx.product.findMany({
+          where: { id: { in: ids }, deletedAt: null },
+          select,
+          orderBy: { code: 'asc' },
+        });
+        if (products.length !== ids.length) throw doesNotExist('productIds');
+      } else {
+        await assertExists(tx.categories, 'categoryId', dto.categoryId!);
+        products = await tx.product.findMany({
+          where: { categoryId: dto.categoryId, deletedAt: null },
+          select,
+          orderBy: { code: 'asc' },
+        });
+      }
+
+      const changed = products.filter((p) => !p.taxPercent.eq(taxPercent));
+      if (changed.length === 0) return 0;
+      await tx.product.updateMany({
+        where: { id: { in: changed.map((p) => p.id) } },
+        data: { taxPercent },
+      });
+      for (const product of changed) {
+        await this.audit.log(tx, {
+          user,
+          action: AuditAction.UPDATE,
+          entityType: 'Product',
+          entityId: product.id,
+          entityCode: product.code,
+          changes: auditChanges(
+            { taxPercent: product.taxPercent },
+            { taxPercent },
+          ),
+        });
+      }
+      return changed.length;
+    });
+    return ok('Products tax updated successfully', { updated });
   }
 
   /**

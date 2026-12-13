@@ -34,6 +34,7 @@ model Product {
   etaCodeType            EtaCodeType? // نوع كود الصنف (المصلحة)
   etaItemCode            String?                 @db.VarChar(100) // كود الصنف عند المصلحة
   warrantyMonths         Int? // مدة الضمان بالشهور (0..120، null = مفيش) (Week 8)
+  taxPercent             Decimal                 @default(0) @db.Decimal(5, 2) // نسبة الضريبة % للبيع والشراء (0..100، 0 = معفي) (Week 9)
   createdAt              DateTime                @default(now())
   updatedAt              DateTime                @updatedAt
   deletedAt              DateTime?
