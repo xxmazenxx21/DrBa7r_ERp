@@ -87,6 +87,37 @@ The brush example (Week 3 story)
      60 brushes come back at 10.6818 -> Maadi 218. (In the story it is NOT
      cancelled: once a return is POSTED, cancel gives 400, see API 7.)
 
+Week 9: the tax per LINE (since Week 9 Task 2; doc/week9/tax-per-line.txt)
+-------------------------------------------------------------------------
+  - Every line has its own taxPercent (0-100, 2 decimals), saved on the line
+    (a snapshot: a later change of the product's rate doesn't touch it).
+  - The rate of a line on create (decision 3): the line's taxPercent if sent
+    (not null) -> else the header taxPercent SENT IN THE SAME REQUEST (old
+    screens) -> else the product's taxPercent (GET /products/:id).
+  - PATCH with "lines": the line's -> the header taxPercent sent now -> the
+    STORED header taxPercent (if not null) -> the product's. PATCH without
+    "lines" but with taxPercent: every current line takes it (the old
+    meaning). PATCH with neither: the stored line rates (e.g. a discount
+    change is computed again with them).
+  - The header taxPercent is SAVED as the rate shared by all the lines, or
+    null when they differ (decision 4).
+  - Totals (calcDocumentTotals): the net (subTotal - discountValue) is spread
+    over the rates (ascending, by the sum of their lines; the last rate takes
+    the rest), each rate's tax = m2(its part x rate / 100), taxValue = the sum.
+    All the lines with ONE rate = exactly the old formula.
+  - The answer of ONE document (create, get one, update, post, cancel, convert) has
+    "taxes": [{ "taxPercent", "taxableAmount", "taxValue" }], one row per rate
+    (0 included), ascending, computed when it is read (never stored). The
+    list has the header taxPercent only.
+    An invoice made from a quotation takes the quotation lines' rates.
+    Nothing else changes: the entry (2102 = taxValue), the credit limit
+    (netTotal), the cash box, paid / remaining read the header as before.
+    Example (SQ-2026-000002 / SI-2026-000008 of Week 9): brush 180 @14, paste
+    140 @14, electric 650 @0, fee 150 @0, 5% off -> 1120 / 56 / 42.56 / 1106.56,
+    taxPercent null, "taxes": [
+      { "taxPercent": "0",  "taxableAmount": "760.00", "taxValue": "0.00" },
+      { "taxPercent": "14", "taxableAmount": "304.00", "taxValue": "42.56" } ]
+
 Payment, currency and cost rules
 --------------------------------
   CASH   -> paidAmount = netTotal (whatever you send), remainingAmount 0
@@ -127,7 +158,9 @@ Header fields (Arabic label = what the screen shows)
   subTotal         الإجمالي                 server
   discountPercent  نسبة الخصم %             user, optional    0-100; above 0 it wins over discountValue
   discountValue    قيمة الخصم               server            (or yours, if you send no discountPercent)
-  taxPercent       نسبة الضريبة %           user, optional    0-100
+  taxPercent       نسبة الضريبة %           user, optional    0-100. Since Week 9 Task 2: OLD screens only (the
+                                                              rate of lines sent without one); SAVED as the
+                                                              lines' common rate, or null (they differ)
   taxValue         قيمة الضريبة             server
   netTotal         الصافي                   server
   paidAmount       المدفوع                  user, optional    see the payment rules (max 2 decimals)
@@ -154,6 +187,8 @@ Line fields (البنود)
   discountPercent  نسبة خصم البند %      user, optional    } send ONE of them, not both
   discountValue    قيمة خصم البند        user, optional    }
   lineTotal        إجمالي البند          server            quantity x unitPrice - line discount
+  taxPercent       نسبة الضريبة %        user, optional    Week 9: 0-100, 2 decimals; not sent / null -> the
+                                                          header's sent, else the product's (see "Week 9" above)
   stockUnitCost    تكلفة القطعة          server            set by POST (10.6818), 0 before
   lineCost         تكلفة البند           server            set by POST (640.91), 0 before
   notes            ملاحظات              user, optional    max 250
@@ -214,6 +249,7 @@ Invoice object (create / update / get one / post / cancel) - real POSTED example
       "discountPercent": null,
       "discountValue": null,
       "lineTotal": "900",
+      "taxPercent": "14",                    <-- Week 9: the line's rate
       "stockUnitCost": "10.6818",
       "lineCost": "640.91",
       "notes": null,
@@ -221,7 +257,8 @@ Invoice object (create / update / get one / post / cancel) - real POSTED example
       "itemUnit": { "id": "cmwym3qs500052fs8pxous1o4", "code": "unit-614380", "name": "كرتونة" }
     }
   ],
-  "grossProfit": "214.09"
+  "grossProfit": "214.09",
+  "taxes": [ { "taxPercent": "14", "taxableAmount": "855.00", "taxValue": "119.70" } ]   <-- Week 9
 }
 The same invoice right after create (DRAFT): status "DRAFT", postedDate /
 postedBy null, totalCost "0", stockUnitCost "0", lineCost "0", grossProfit null.
@@ -312,6 +349,12 @@ SALES INVOICE APIs
                 REPLACES ALL the lines. Totals and paid / remaining are always
                 computed again. null clears dueDate / notes; null on other
                 fields -> 400.
+                The line rates (Week 9 Task 2): with "lines" -> each line's
+                taxPercent, else the header taxPercent sent now, else the
+                STORED header taxPercent (if not null), else the product's;
+                no "lines" but taxPercent -> every current line takes it;
+                neither -> the stored line rates. Header taxPercent null ->
+                400 (don't send it back from the answer).
    Request Example: { "paidAmount": 500 }
    Response (200): { "message": "Sales invoice updated successfully", "data": { ...invoice object } }
    Error (409):

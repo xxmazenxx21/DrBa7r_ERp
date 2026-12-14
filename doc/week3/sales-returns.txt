@@ -70,6 +70,18 @@ What comes from the invoice (anything you send for it is checked or ignored)
               subTotal x invoice.discountValue / invoice.subTotal   (2 decimals)
               discountPercent = the invoice's (shown only)
   tax       = the invoice's taxPercent, on (subTotal - discountValue)
+              Since Week 9 Task 2: every line takes ITS invoice line's
+              taxPercent (you can't send one: 400 VALIDATION_FAILED field
+              lines.N.taxPercent); the totals are computed per rate
+              (doc/week9/tax-per-line.txt; the discount share stays as above);
+              the header taxPercent = the rate shared by the return's lines,
+              or null when they differ. The answer of ONE return has "taxes"
+              [{ taxPercent, taxableAmount, taxValue }] (computed, never
+              stored); the list has the header taxPercent only. ONE rate =
+              exactly the old numbers. Example SR-2026-000003 of Week 9: paste
+              2 x 35 @14 + electric 650 @0 of SI-2026-000008 -> 720 / 36 /
+              9.31 / 693.31, taxPercent null, taxes [{ "0", "617.50", "0.00" },
+              { "14", "66.50", "9.31" }].
   You send: returnDate, salesInvoiceId, lines [{ salesInvoiceLineId, quantity }],
             and optionally reason, refundAmount, notes.
   You never send discount, tax, totals or a cost: they are rejected (400).
@@ -133,7 +145,8 @@ Header fields (Arabic label = what the screen shows)
   subTotal         الإجمالي                 server
   discountPercent  نسبة الخصم %             server            the invoice's (shown only)
   discountValue    قيمة الخصم               server            this return's share of the invoice discount
-  taxPercent       نسبة الضريبة %           server            the invoice's
+  taxPercent       نسبة الضريبة %           server            the invoice's; since Week 9 Task 2 the rate shared by
+                                                               the return's lines, or null when they differ
   taxValue         قيمة الضريبة             server
   netTotal         الصافي                   server
   refundAmount     المبلغ المردود للعميل     user, optional    0 .. netTotal (default 0), max 2 decimals
@@ -157,6 +170,7 @@ Line fields (البنود)
   baseQuantity        الكمية بالقطعة        server            quantity x unitFactor (12)
   unitPrice           سعر الوحدة           server            invoice lineTotal / quantity (180)
   lineTotal           إجمالي البند          server            quantity x unitPrice
+  taxPercent          نسبة الضريبة %        server            the invoice line's (Week 9 Task 2)
   stockUnitCost       تكلفة القطعة          server            the invoice line's stockUnitCost (10.6818)
   lineCost            تكلفة البند           server            set by POST (128.18), 0 before
   notes               ملاحظات              user, optional    max 250
@@ -212,6 +226,7 @@ Return object (create / update / get one / post / cancel) - real POSTED example
       "baseQuantity": "12",
       "unitPrice": "180",
       "lineTotal": "180",
+      "taxPercent": "14",                    <-- Week 9: the invoice line's rate
       "stockUnitCost": "10.6818",
       "lineCost": "128.18",
       "notes": null,
@@ -219,7 +234,8 @@ Return object (create / update / get one / post / cancel) - real POSTED example
       "itemUnit": { "id": "cmwyym3uq009le8ijtmo5m4lv", "code": "unit-286533", "name": "كرتونة" },
       "salesInvoiceLine": { "id": "cmwyym44z00ake8ijuqcjl0c1", "quantity": "5", "unitPrice": "180", "lineTotal": "900", "stockUnitCost": "10.6818" }
     }
-  ]
+  ],
+  "taxes": [ { "taxPercent": "14", "taxableAmount": "171.00", "taxValue": "23.94" } ]   <-- Week 9
 }
 The same return right after create (DRAFT): status "DRAFT", postedDate /
 postedBy null, totalCost "0", lineCost "0" (stockUnitCost is already "10.6818").

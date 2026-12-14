@@ -24,11 +24,8 @@ import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists, doesNotExist } from '../utils/exists/assert-exists';
 import { pageArgs, paginated } from '../utils/pagination/pagination';
-import {
-  calcLine,
-  calcTotals,
-  DecimalInput,
-} from '../utils/document/document-totals';
+import { calcLine, DecimalInput } from '../utils/document/document-totals';
+import { calcDocumentTotals, withTaxes } from '../utils/document/document-tax';
 import {
   assertNotBefore,
   assertWarehouseInBranch,
@@ -163,11 +160,14 @@ export class SalesReturnsService {
     return ret;
   }
 
-  private getDetail(id: string) {
-    return this.prisma.salesReturn.findFirstOrThrow({
-      where: { id, deletedAt: null },
-      include: detailInclude,
-    });
+  /** The answer of ONE return: + taxes (Week 9, never stored). */
+  private async getDetail(id: string) {
+    return withTaxes(
+      await this.prisma.salesReturn.findFirstOrThrow({
+        where: { id, deletedAt: null },
+        include: detailInclude,
+      }),
+    );
   }
 
   /**
@@ -253,9 +253,11 @@ export class SalesReturnsService {
    *       unitPrice     = invoice lineTotal / quantity (line discount included)
    *       stockUnitCost = the invoice line's stockUnitCost (the cost it left with)
    *   - quantities: see assertQuantities
+   *   - every line's taxPercent = its invoice line's (Week 9 decision 6)
    *   - discount = this return's share of the invoice discount
-   *       (subTotal x invoice.discountValue / invoice.subTotal),
-   *     tax = the invoice's taxPercent
+   *       (subTotal x invoice.discountValue / invoice.subTotal), as before;
+   *     totals with calcDocumentTotals (the tax per line rate); the header
+   *     taxPercent = the rate shared by the return's lines, or null
    *   - refundAmount 0..netTotal
    */
   private async build(
@@ -334,9 +336,8 @@ export class SalesReturnsService {
               baseQuantity: q4(quantity.mul(source.unitFactor)),
               unitPrice,
               lineTotal: calcLine(quantity, unitPrice),
-              // Week 9 Task 1: the header's (= the invoice's) rate; Task 2
-              // gives each line its invoice line's rate.
-              taxPercent: invoice.taxPercent ?? 0,
+              // Week 9 decision 6: the invoice line's rate (its snapshot)
+              taxPercent: source.taxPercent,
               stockUnitCost: source.stockUnitCost,
               notes: line.notes ?? null,
             };
@@ -350,18 +351,24 @@ export class SalesReturnsService {
       excludeReturnId,
     );
 
-    // totals: the same share of discount as on the invoice, and the same tax
-    const lineTotals = lineRows.map((l) => l.lineTotal as Prisma.Decimal);
-    const { subTotal } = calcTotals(lineTotals);
+    // totals: the same share of discount as on the invoice, and every line
+    // with its invoice line's rate (calcDocumentTotals, Week 9)
+    const taxLines = lineRows.map((l) => ({
+      lineTotal: l.lineTotal as Prisma.Decimal,
+      taxPercent: l.taxPercent as Prisma.Decimal,
+    }));
+    const { subTotal } = calcDocumentTotals(taxLines);
     const discountValue = invoice.subTotal.gt(0)
       ? m2(subTotal.mul(invoice.discountValue).div(invoice.subTotal))
       : ZERO;
-    const totals = calcTotals(
-      lineTotals,
-      undefined,
-      discountValue,
-      invoice.taxPercent,
-    );
+    const t = calcDocumentTotals(taxLines, undefined, discountValue);
+    const totals = {
+      subTotal: t.subTotal,
+      discountValue: t.discountValue,
+      taxPercent: t.taxPercent,
+      taxValue: t.taxValue,
+      netTotal: t.netTotal,
+    };
     const refundAmount = new Prisma.Decimal(input.refundAmount ?? 0);
     if (refundAmount.gt(totals.netTotal)) {
       throw badRequest(
@@ -382,7 +389,6 @@ export class SalesReturnsService {
         warehouseId: invoice.warehouseId,
         ...totals,
         discountPercent: invoice.discountPercent,
-        taxPercent: invoice.taxPercent,
         refundAmount,
         notes: input.notes,
       },

@@ -213,3 +213,23 @@ Task 1 (done) - what exists now
     answer (GET list / one / barcode); PATCH /products/tax-percent (the bulk
     edit, products.manage). The Excel import of products has an optional
     LAST column «الضريبة %» (empty = 0).
+
+
+Task 2 (done) - the sales documents
+-----------------------------------
+  - Sales quotations, invoices (+ convert-to-invoice) and returns compute
+    with calcDocumentTotals; every line has an optional taxPercent; a line's
+    rate = the line's -> the header sent in the request -> the product's
+    (decision 3). The saved header taxPercent = the common rate or null.
+  - PATCH (the owner's correction during Task 2: the task's first rule
+    changed W4-16): with lines -> the line's -> the header sent now -> the
+    STORED header (if not null) -> the product's; without lines -> the stored
+    line rates (a header rate sent: every line takes it). The same rule for
+    the purchase documents in Task 3.
+  - Convert: the invoice lines take the quotation lines' rates (no header
+    rate). Returns: each line takes its invoice line's rate; the discount
+    share is unchanged.
+  - Every one-document answer has "taxes" [{ taxPercent, taxableAmount,
+    taxValue }] (withTaxes: computed from the stored lines, never stored).
+  - Nothing else changed (entries, credit limit, cash box, refunds, vehicle
+    day, daily report, Dashboard). e2e W9-2 ... W9-6; no old number changed.

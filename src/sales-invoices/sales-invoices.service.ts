@@ -27,7 +27,14 @@ import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists, doesNotExist } from '../utils/exists/assert-exists';
 import { pageArgs, paginated } from '../utils/pagination/pagination';
-import { calcTotals, DecimalInput } from '../utils/document/document-totals';
+import { DecimalInput } from '../utils/document/document-totals';
+import {
+  calcDocumentTotals,
+  lineRates,
+  patchHeaderRate,
+  TaxLine,
+  withTaxes,
+} from '../utils/document/document-tax';
 import {
   assertNotBefore,
   assertWarehouseInBranch,
@@ -66,7 +73,7 @@ export interface QuotationForInvoice {
   warehouseId: string | null;
   discountPercent: Prisma.Decimal;
   discountValue: Prisma.Decimal;
-  taxPercent: Prisma.Decimal | null; // Week 9: null when the lines differ
+  // Week 9 decision 7: no header taxPercent here; every line brings its own.
   notes: string | null;
   lines: {
     productId: string;
@@ -75,6 +82,7 @@ export interface QuotationForInvoice {
     unitPrice: Prisma.Decimal;
     discountPercent: Prisma.Decimal | null;
     discountValue: Prisma.Decimal | null;
+    taxPercent: Prisma.Decimal; // the quotation line's rate (Week 9)
     notes: string | null;
   }[];
 }
@@ -87,6 +95,7 @@ interface SalesInvoiceLineInput {
   unitPrice: DecimalInput;
   discountPercent?: DecimalInput | null;
   discountValue?: DecimalInput | null;
+  taxPercent?: DecimalInput | null; // the line's own rate (Week 9), if any
   notes?: string | null;
 }
 
@@ -102,7 +111,7 @@ interface SalesInvoiceInput {
   exchangeRate?: DecimalInput;
   discountPercent?: DecimalInput | null;
   discountValue?: DecimalInput | null;
-  taxPercent?: DecimalInput | null;
+  taxPercent?: DecimalInput | null; // the header rate SENT (old screens)
   paidAmount?: DecimalInput | null;
   notes: string | null;
   lines: SalesInvoiceLineInput[];
@@ -207,22 +216,24 @@ export class SalesInvoicesService {
     return invoice;
   }
 
+  /** The answer of ONE invoice: + grossProfit + taxes (Week 9, never stored). */
   private async getDetail(id: string) {
     const invoice = await this.prisma.salesInvoice.findFirstOrThrow({
       where: { id, deletedAt: null },
       include: detailInclude,
     });
-    return withGrossProfit(invoice);
+    return withTaxes(withGrossProfit(invoice));
   }
 
   /**
-   * The rows to save for the lines. taxPercent = the header's rate (Week 9
-   * Task 1: every line keeps its own rate; until Tasks 2 / 3 the header's).
+   * The rows to save for the lines. taxPercent = rates[i], the line's own rate
+   * (Week 9 decision 3, see lineRates): a snapshot, kept even if the
+   * product's rate changes later.
    */
   private lineRows(
     lines: SalesInvoiceLineInput[],
     resolved: ResolvedLine[],
-    taxPercent: DecimalInput,
+    rates: DecimalInput[],
   ) {
     return lines.map((l, i) => ({
       productId: l.productId,
@@ -234,33 +245,30 @@ export class SalesInvoicesService {
       discountPercent: l.discountPercent ?? null,
       discountValue: l.discountValue ?? null,
       lineTotal: resolved[i].lineTotal,
-      taxPercent,
+      taxPercent: rates[i],
       notes: l.notes ?? null,
       // stockUnitCost / lineCost stay 0 until the invoice is posted
     }));
   }
 
   /**
-   * Totals (calcTotals) + paid / remaining:
+   * Totals (calcDocumentTotals, Week 9: every line with its own rate) +
+   * paid / remaining:
    *   CASH   -> paidAmount = netTotal
    *   CREDIT -> paidAmount 0..netTotal (default 0)
    *   remainingAmount = netTotal - paidAmount (what the customer still owes)
+   * taxPercent = the rate shared by all the lines, or null when they differ
+   * (decision 4); the breakdown (taxes) is not saved.
    */
   private totals(
-    lineTotals: DecimalInput[],
+    lines: TaxLine[],
     discountPercent: DecimalInput | null | undefined,
     discountValue: DecimalInput | null | undefined,
-    taxPercent: DecimalInput | null | undefined,
     paymentType: PaymentType,
     paidAmount: DecimalInput | null | undefined,
   ) {
     const discount = headerDiscount(discountPercent, discountValue);
-    const t = calcTotals(
-      lineTotals,
-      discount.percent,
-      discount.value,
-      taxPercent,
-    );
+    const t = calcDocumentTotals(lines, discount.percent, discount.value);
     const paid =
       paymentType === PaymentType.CASH
         ? t.netTotal
@@ -273,9 +281,12 @@ export class SalesInvoicesService {
       );
     }
     return {
-      ...t,
+      subTotal: t.subTotal,
       discountPercent: discount.percent ?? 0,
-      taxPercent: taxPercent ?? 0,
+      discountValue: t.discountValue,
+      taxPercent: t.taxPercent,
+      taxValue: t.taxValue,
+      netTotal: t.netTotal,
       paidAmount: paid,
       remainingAmount: t.netTotal.minus(paid),
     };
@@ -306,11 +317,18 @@ export class SalesInvoicesService {
       this.productUnits,
       input.lines.map((l) => ({ ...l, price: l.unitPrice })),
     );
+    const rates = lineRates(
+      input.lines,
+      input.taxPercent,
+      resolved.map((r) => r.product),
+    );
     const totals = this.totals(
-      resolved.map((r) => r.lineTotal),
+      resolved.map((r, i) => ({
+        lineTotal: r.lineTotal,
+        taxPercent: rates[i],
+      })),
       input.discountPercent,
       input.discountValue,
-      input.taxPercent,
       input.paymentType,
       input.paidAmount,
     );
@@ -326,7 +344,7 @@ export class SalesInvoicesService {
         ...totals,
         notes: input.notes,
       },
-      lineRows: this.lineRows(input.lines, resolved, totals.taxPercent),
+      lineRows: this.lineRows(input.lines, resolved, rates),
     };
   }
 
@@ -391,7 +409,8 @@ export class SalesInvoicesService {
   /**
    * Used ONLY by convert-to-invoice (no API here): like create, but the data
    * comes from an ACCEPTED sales quotation (customer, branch, lines,
-   * discounts, tax, notes). Runs in the CALLER's transaction, so the new
+   * discounts, notes; every line with its quotation line's taxPercent, and
+   * NO header rate: Week 9 decision 7). Runs in the CALLER's transaction, so the new
    * invoice and the quotation's CONVERTED status are saved together.
    * Currency = the default one (rate 1). dueDate = none (edit the DRAFT).
    * The warehouse: dto.warehouseId if sent, else the quotation's; none at
@@ -423,7 +442,6 @@ export class SalesInvoicesService {
       warehouseId,
       discountPercent: quotation.discountPercent,
       discountValue: quotation.discountValue,
-      taxPercent: quotation.taxPercent,
       notes: quotation.notes,
       lines: quotation.lines.map((l) => ({
         productId: l.productId,
@@ -432,6 +450,7 @@ export class SalesInvoicesService {
         unitPrice: l.unitPrice,
         discountPercent: l.discountPercent,
         discountValue: l.discountValue,
+        taxPercent: l.taxPercent,
         notes: l.notes,
       })),
     });
@@ -532,6 +551,10 @@ export class SalesInvoicesService {
           )
         : {};
 
+    // The line rates (Week 9): new lines -> the line, the header sent now,
+    // the STORED header (if not null), the product (patchHeaderRate: "the tax
+    // stays", W4-16); no lines but a header rate -> every current line takes
+    // it (the old meaning); neither -> the stored line rates.
     const resolved = dto.lines
       ? await resolveLines(
           this.prisma,
@@ -539,11 +562,26 @@ export class SalesInvoicesService {
           dto.lines.map((l) => ({ ...l, price: l.unitPrice })),
         )
       : null;
+    const rates =
+      dto.lines && resolved
+        ? lineRates(
+            dto.lines,
+            patchHeaderRate(dto.taxPercent, current.taxPercent),
+            resolved.map((r) => r.product),
+          )
+        : null;
     const paymentType = dto.paymentType ?? current.paymentType;
     const totals = this.totals(
-      resolved
-        ? resolved.map((r) => r.lineTotal)
-        : current.lines.map((l) => l.lineTotal),
+      resolved && rates
+        ? resolved.map((r, i) => ({
+            lineTotal: r.lineTotal,
+            taxPercent: rates[i],
+          }))
+        : current.lines.map((l) => ({
+            lineTotal: l.lineTotal,
+            taxPercent:
+              dto.taxPercent !== undefined ? dto.taxPercent : l.taxPercent,
+          })),
       dto.discountPercent !== undefined
         ? dto.discountPercent
         : dto.discountValue !== undefined
@@ -552,7 +590,6 @@ export class SalesInvoicesService {
       dto.discountValue !== undefined
         ? dto.discountValue
         : current.discountValue,
-      dto.taxPercent !== undefined ? dto.taxPercent : current.taxPercent,
       paymentType,
       dto.paidAmount !== undefined
         ? dto.paidAmount
@@ -592,11 +629,11 @@ export class SalesInvoicesService {
           ...currency,
           ...totals,
           notes: dto.notes,
-          ...(dto.lines && resolved
+          ...(dto.lines && resolved && rates
             ? {
                 lines: {
                   deleteMany: {},
-                  create: this.lineRows(dto.lines, resolved, totals.taxPercent),
+                  create: this.lineRows(dto.lines, resolved, rates),
                 },
               }
             : // a new header rate without lines: the lines take it too
@@ -604,7 +641,7 @@ export class SalesInvoicesService {
                 lines: {
                   updateMany: {
                     where: {},
-                    data: { taxPercent: totals.taxPercent },
+                    data: { taxPercent: dto.taxPercent },
                   },
                 },
               }),

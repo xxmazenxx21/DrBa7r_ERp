@@ -29,11 +29,40 @@ The first one that is not missing (undefined / null) of:
   2. the header's rate sent IN THE SAME REQUEST (taxPercent: the old screens);
   3. the product's rate (Product.taxPercent).
 A return line takes its invoice line's rate (decision 6); an invoice made from
-a quotation takes the quotation lines' rates (decision 7).
+a quotation takes the quotation lines' rates (decision 7: the quotation's
+header rate is NOT passed, it would override them).
 
-  Status after Task 1: the documents still compute with ONE rate (calcTotals)
-  and every line gets the header's rate (0 when none). Task 2 (sales) and
-  Task 3 (purchases) switch to the rule above and to calcDocumentTotals.
+PATCH of a DRAFT (corrected in Task 2: the task's first rule "with lines ->
+the same rule as create" changed an old number, W4-16 "discount and tax
+stay": the owner corrected it; it was a mistake in the task, not a decision):
+  - with "lines": the line's rate -> the header taxPercent sent in THIS
+    request -> the STORED header taxPercent (if not null) -> the product's
+    rate (patchHeaderRate + lineRates of document-tax.ts). A document whose
+    lines differ (header null) falls through to the product.
+  - without "lines" but with the header taxPercent: every current line takes
+    it (the old meaning).
+  - with neither: the stored line rates (a discount change is computed again
+    with them).
+  Create and convert have no stored header: the rule above as written.
+  The same PATCH rule for the purchase documents (Task 3).
+
+  Status: Task 2 done for the SALES documents (quotations, invoices + the
+  convert, returns): they compute with calcDocumentTotals and these rules.
+  The purchase documents still compute with ONE rate (calcTotals; every line
+  gets the header's rate, 0 when none) until Task 3.
+
+The answer of ONE document (Task 2: the sales documents)
+-------------------------------------------------------
+GET /:id, create, update, status, post, cancel, convert-to-invoice:
+  lines[].taxPercent  the line's rate ("14", "0")
+  taxPercent          the header: the common rate, or null when the lines differ
+  taxes               [{ "taxPercent": "0", "taxableAmount": "760.00",
+                         "taxValue": "0.00" }, { "taxPercent": "14", ... }]
+                      taxBreakdown(the STORED lines, subTotal, discountValue)
+                      (withTaxes of document-tax.ts): computed on every read,
+                      never stored; one row per rate, ascending; the amounts
+                      with 2 decimals; their taxValue add up to the header's.
+The lists (GET /sales-quotations ...) have the header taxPercent only.
 
 The formula (decision 5)
 ------------------------
@@ -86,6 +115,13 @@ The calculator (src/utils/document/document-tax.ts, PURE: no database)
 ---------------------------------------------------------------------
   lineTaxPercent(sentOnLine, sentOnHeader, productTaxPercent) -> Decimal
       decision 3: the first one that is not undefined / null.
+  lineRates(lines, sentOnHeader, products) -> Decimal[]   (Task 2)
+      lineTaxPercent for every line of a request (products[i] = the product
+      of lines[i], as resolveLines returns it).
+  patchHeaderRate(sent, stored) -> the header rate a PATCH with lines falls
+      back on: the one sent, else the stored one (null -> none).   (Task 2)
+  withTaxes(document) -> the document + "taxes" (its stored lines' breakdown,
+      amounts as 2-decimal strings).                                 (Task 2)
   taxBreakdown(lines: { lineTotal, taxPercent }[], subTotal, discountValue)
       -> [{ taxPercent, taxableAmount, taxValue }], one row per distinct rate
       (0 included), ascending. No checks (also used on STORED lines: the
@@ -102,9 +138,16 @@ The calculator (src/utils/document/document-tax.ts, PURE: no database)
       plus a line rate outside 0 - 100 -> 400 BAD_REQUEST field
           "lines.N.taxPercent" "taxPercent must be between 0 and 100"
           (N = the line's index, from 0).
-  calcTotals (document-totals.ts) stays for the one-rate code until Tasks 2
-  and 3 stop using it. **Rule of Week 9: only calcDocumentTotals computes a
+  calcTotals (document-totals.ts) stays for the purchase documents until
+  Task 3 stops using it (the sales documents stopped in Task 2). **Rule of Week 9: only calcDocumentTotals computes a
   document's totals** (once Tasks 2 and 3 are done).
+
+The sales returns (Task 2)
+-------------------------
+Every return line takes its invoice line's taxPercent (a rate can't be sent
+on a return line: 400 VALIDATION_FAILED field lines.N.taxPercent). The
+discount share stays exactly as before: m2(subTotal x invoice.discountValue /
+invoice.subTotal); then calcDocumentTotals(lines, no percent, that value).
 
 What does NOT change (decision 8)
 ---------------------------------

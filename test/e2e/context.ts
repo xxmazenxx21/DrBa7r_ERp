@@ -97,6 +97,11 @@ export interface Context {
   // WEEK 9 - THE BIG TEST
   w9token: string;
   w9vatBefore: Json; // the whole VAT report of 2026-12-07 before Week 9 (W9-0; W9-10 compares with it)
+  w9customer: string; // صيدلية الأمل (W9-2)
+  w9sq: string; // the quotation SQ-2026-000002 (W9-3)
+  w9si8: string; // its invoice SI-2026-000008 (W9-4)
+  w9si8lines: string[]; // its 4 line ids: brush, paste, electric, fee (W9-4)
+  w9sr3: string; // the return SR-2026-000003 (W9-5)
 }
 
 export const ctx = {} as Context;

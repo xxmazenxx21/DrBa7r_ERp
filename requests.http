@@ -3021,7 +3021,8 @@ Authorization: Bearer {{w8token}}
 # The idea: the tax rate moves from the document header to the PRODUCT and to
 # every document LINE (doc/week9/00-overview.txt, doc/week9/tax-per-line.txt).
 # A document whose lines all have ONE rate gives EXACTLY the old numbers.
-# Task 1: W9-0, W9-1 (the rate of the products); Tasks 2 - 4 add W9-2 ... W9-11.
+# Task 1: W9-0, W9-1 (the rate of the products); Task 2: W9-2 ... W9-6 (the
+# sales documents); Tasks 3 - 4 add W9-7 ... W9-11.
 
 ### W9-0 Login as admin -> 201, data.access_token (@w9token)
 # @name w9login
@@ -3116,13 +3117,185 @@ Authorization: Bearer {{w6sara}}
 
 { "productIds": ["{{w2brush.response.body.$.data.id}}"], "taxPercent": 5 }
 
+### W9-2 A new customer صيدلية الأمل -> 201 (@w9customer)
+# @name w9customer
+POST {{baseUrl}}/customer
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{ "name": "صيدلية الأمل" }
+
+### W9-3 A line rate 101 -> 400 VALIDATION_FAILED, field lines.0.taxPercent (nothing saved, no SQ number used; 14.555 = the same)
+POST {{baseUrl}}/sales-quotations
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{
+  "quotationDate": "2026-12-07",
+  "customerId": "{{w9customer.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "lines": [
+    { "productId": "{{w2brush.response.body.$.data.id}}", "itemUnitId": "{{w2carton.response.body.$.data.id}}", "quantity": 1, "unitPrice": 180, "taxPercent": 101 }
+  ]
+}
+
+### W9-3 The quotation of the example: 5% off, NO header rate; the fee's line sends 0, the others take their product's rate -> 201, SQ-2026-000002 (@w9sq): subTotal 1120, discountValue 56, taxValue 42.56, netTotal 1106.56, header taxPercent null; lines 14 / 14 / 0 / 0; taxes [{ "taxPercent": "0", "taxableAmount": "760.00", "taxValue": "0.00" }, { "taxPercent": "14", "taxableAmount": "304.00", "taxValue": "42.56" }]
+# @name w9sq
+POST {{baseUrl}}/sales-quotations
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{
+  "quotationDate": "2026-12-07",
+  "customerId": "{{w9customer.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "discountPercent": 5,
+  "lines": [
+    { "productId": "{{w2brush.response.body.$.data.id}}", "itemUnitId": "{{w2carton.response.body.$.data.id}}", "quantity": 1, "unitPrice": 180 },
+    { "productId": "{{w7paste.response.body.$.data.product.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 4, "unitPrice": 35 },
+    { "productId": "{{w8electric.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 1, "unitPrice": 650 },
+    { "productId": "{{w8fee.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 1, "unitPrice": 150, "taxPercent": 0 }
+  ]
+}
+
+### W9-3 (read) The list -> the header taxPercent null, no taxes (lists show the header only)
+GET {{baseUrl}}/sales-quotations?customerId={{w9customer.response.body.$.data.id}}
+Authorization: Bearer {{w9token}}
+
+### W9-3 SENT -> 200
+PATCH {{baseUrl}}/sales-quotations/{{w9sq.response.body.$.data.id}}/status
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{ "status": "SENT" }
+
+### W9-3 ACCEPTED -> 200
+PATCH {{baseUrl}}/sales-quotations/{{w9sq.response.body.$.data.id}}/status
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{ "status": "ACCEPTED" }
+
+### W9-4 Convert it -> 201: quotation CONVERTED; invoice SI-2026-000008 DRAFT with the quotation lines' rates (no header rate passed, decision 7): 1120 / 56 / 42.56 / 1106.56, header null, lines 14 / 14 / 0 / 0, the same taxes (@w9si8). Again -> 409 INVALID_STATUS
+# @name w9convert
+POST {{baseUrl}}/sales-quotations/{{w9sq.response.body.$.data.id}}/convert-to-invoice
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{ "paymentType": "CREDIT", "invoiceDate": "2026-12-07" }
+
+###
+@w9si8 = {{w9convert.response.body.$.data.invoice.id}}
+
+### W9-4 Post it -> 201 POSTED; JE-2026-000039 (1734.74 each side): 1103 Dr 1106.56, 4101 Cr 1064, 2102 Cr 42.56, 5101 Dr 628.18, 1104 Cr 628.18; Maadi brush 34, paste 26, electric 1
+# @name w9si8post
+POST {{baseUrl}}/sales-invoices/{{w9si8}}/post
+Authorization: Bearer {{w9token}}
+
+### W9-5 A rate sent on a return line -> 400 VALIDATION_FAILED, field lines.0.taxPercent (a return line takes its invoice line's rate)
+# The line ids: lines[] of the answer above; pick the paste and the electric brush by productId (the lines come in the order of their ids).
+POST {{baseUrl}}/sales-returns
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{
+  "returnDate": "2026-12-07",
+  "salesInvoiceId": "{{w9si8}}",
+  "lines": [ { "salesInvoiceLineId": "{{w9si8post.response.body.$.data.lines[1].id}}", "quantity": 2, "taxPercent": 0 } ]
+}
+
+### W9-5 الأمل returns 2 paste + 1 electric (SOUND, refund 0) -> 201, SR-2026-000003 (@w9sr3): 720 / 36 (= m2(720 x 56 / 1120)) / 9.31 / 693.31, header null, lines 14 (paste) / 0 (electric), taxes [{ "0", "617.50", "0.00" }, { "14", "66.50", "9.31" }]
+# @name w9sr3
+POST {{baseUrl}}/sales-returns
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{
+  "returnDate": "2026-12-07",
+  "salesInvoiceId": "{{w9si8}}",
+  "refundAmount": 0,
+  "lines": [
+    { "salesInvoiceLineId": "{{w9si8post.response.body.$.data.lines[1].id}}", "quantity": 2 },
+    { "salesInvoiceLineId": "{{w9si8post.response.body.$.data.lines[2].id}}", "quantity": 1 }
+  ]
+}
+
+### W9-5 Post it -> 201 POSTED; JE-2026-000040 (1143.31 each side): 4102 Dr 684, 2102 Dr 9.31, 1103 Cr 693.31, 1104 Dr 450, 5101 Cr 450; الأمل 413.25; Maadi paste 28, electric 2
+POST {{baseUrl}}/sales-returns/{{w9sr3.response.body.$.data.id}}/post
+Authorization: Bearer {{w9token}}
+
+### W9-6 An OLD screen: the header taxPercent 14, no line rates -> 201, SI-2026-000009 DRAFT: both lines 14, 830 x 14% = 116.2, netTotal 946.2, header "14" (the old formula exactly)
+# @name w9si9
+POST {{baseUrl}}/sales-invoices
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{
+  "invoiceDate": "2026-12-07",
+  "paymentType": "CREDIT",
+  "customerId": "{{w9customer.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "taxPercent": 14,
+  "lines": [
+    { "productId": "{{w2brush.response.body.$.data.id}}", "itemUnitId": "{{w2carton.response.body.$.data.id}}", "quantity": 1, "unitPrice": 180 },
+    { "productId": "{{w8electric.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 1, "unitPrice": 650 }
+  ]
+}
+
+### W9-6 PATCH form 1: new lines, no rate anywhere -> 200: the STORED header rate stays (14 / 14, 116.2, header "14"; the rule of W4-16)
+PATCH {{baseUrl}}/sales-invoices/{{w9si9.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{
+  "lines": [
+    { "productId": "{{w2brush.response.body.$.data.id}}", "itemUnitId": "{{w2carton.response.body.$.data.id}}", "quantity": 1, "unitPrice": 180 },
+    { "productId": "{{w8electric.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 1, "unitPrice": 650 }
+  ]
+}
+
+### W9-6 PATCH form 2: a header rate without lines -> 200: every line takes it (0 / 0, taxValue 0, netTotal 830, header "0")
+PATCH {{baseUrl}}/sales-invoices/{{w9si9.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{ "taxPercent": 0 }
+
+### W9-6 PATCH form 1 with line rates: brush 14, electric 0 -> 200: taxValue 25.2, netTotal 855.2, header null, taxes [{ "0", "650.00", "0.00" }, { "14", "180.00", "25.20" }]
+PATCH {{baseUrl}}/sales-invoices/{{w9si9.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{
+  "lines": [
+    { "productId": "{{w2brush.response.body.$.data.id}}", "itemUnitId": "{{w2carton.response.body.$.data.id}}", "quantity": 1, "unitPrice": 180, "taxPercent": 14 },
+    { "productId": "{{w8electric.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 1, "unitPrice": 650, "taxPercent": 0 }
+  ]
+}
+
+### W9-6 PATCH form 3: neither lines nor a rate -> 200: the stored line rates (25.2 / 855.2 again)
+PATCH {{baseUrl}}/sales-invoices/{{w9si9.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{ "notes": "شاشة قديمة" }
+
+### W9-6 Delete the draft -> 200; no entry of SI-2026-000009 at all
+DELETE {{baseUrl}}/sales-invoices/{{w9si9.response.body.$.data.id}}
+Authorization: Bearer {{w9token}}
+
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after all the big tests; same data)
 ### =====================================================================
 # Every MORE EXAMPLES section (Weeks 2 - 8) runs AFTER all the big tests
 # (W2-0 ... W8-23 on an empty database, then W9-0 ... ; W9-0 / W9-1 make no
 # document and no entry, they only give the brush, the paste and the service
-# the rate 14), from here to the end of the file, in order, on the same data.
+# the rate 14; since Week 9 Task 2, W9-2 ... W9-6 add SQ-2026-000002,
+# SI-2026-000008 / 000009, SR-2026-000003 and JE-2026-000039 / 000040: the
+# numbers below are still the ones after W8-23, Week 9 Task 5 rewrites them),
+# from here to the end of the file, in order, on the same data.
 # The numbers in the comments are the ones of that run, checked on 2026-12-07 (the fixed clock of the e2e): trial balance
 # 19,871.80, cash 1101 4,742.56, بنك مصر 110201 4,495.00, Maadi فرشة 46,
 # الشفاء 559.52, النور 1,050.40, the next new document JE-2026-000039,

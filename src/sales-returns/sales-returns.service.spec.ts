@@ -21,6 +21,7 @@ describe('SalesReturnsService: condition -> warehouse', () => {
     quantity: D(2),
     lineTotal: D(1300),
     stockUnitCost: D(400),
+    taxPercent: D(14), // Week 9 Task 2: a return line takes its invoice line's rate
   };
   const invoice = {
     id: 'si6',
@@ -47,7 +48,14 @@ describe('SalesReturnsService: condition -> warehouse', () => {
       reason: null,
       notes: null,
       refundAmount: D(0),
-      lines: [{ salesInvoiceLineId: 'l1', quantity: D(1), notes: null }],
+      lines: [
+        {
+          salesInvoiceLineId: 'l1',
+          quantity: D(1),
+          notes: null,
+          taxPercent: D(14), // Week 9 Task 2: the answer's taxes read it
+        },
+      ],
       _count: { lines: 1 },
       ...current,
     };

@@ -7,7 +7,14 @@ import { ProductUnitsService } from '../product-units/product-units.service';
 import { ok } from '../utils/response/response';
 import { assertExists } from '../utils/exists/assert-exists';
 import { pageArgs, paginated } from '../utils/pagination/pagination';
-import { calcTotals, DecimalInput } from '../utils/document/document-totals';
+import { DecimalInput } from '../utils/document/document-totals';
+import {
+  calcDocumentTotals,
+  lineRates,
+  patchHeaderRate,
+  TaxLine,
+  withTaxes,
+} from '../utils/document/document-tax';
 import {
   assertNotBefore,
   assertWarehouseInBranch,
@@ -99,12 +106,13 @@ export class SalesQuotationsService {
     return quotation;
   }
 
+  /** The answer of ONE quotation: + isExpired + taxes (Week 9, never stored). */
   private async getDetail(id: string) {
     const quotation = await this.prisma.salesQuotation.findFirstOrThrow({
       where: { id, deletedAt: null },
       include: detailInclude,
     });
-    return withExpiry(quotation);
+    return withTaxes(withExpiry(quotation));
   }
 
   /** Lines from the request -> checked + priced (getUnitFactor + calcLine). */
@@ -117,13 +125,14 @@ export class SalesQuotationsService {
   }
 
   /**
-   * The rows to save for the lines. taxPercent = the header's rate (Week 9
-   * Task 1: every line keeps its own rate; until Task 2 it is the header's).
+   * The rows to save for the lines. taxPercent = rates[i], the line's own rate
+   * (Week 9 decision 3, see lineRates): a snapshot, kept even if the
+   * product's rate changes later.
    */
   private lineRows(
     lines: SalesQuotationLineDto[],
     resolved: ResolvedLine[],
-    taxPercent: DecimalInput,
+    rates: DecimalInput[],
   ) {
     return lines.map((l, i) => ({
       productId: l.productId,
@@ -134,32 +143,32 @@ export class SalesQuotationsService {
       discountPercent: l.discountPercent ?? null,
       discountValue: l.discountValue ?? null,
       lineTotal: resolved[i].lineTotal,
-      taxPercent,
+      taxPercent: rates[i],
       notes: l.notes ?? null,
     }));
   }
 
   /**
-   * Header totals with calcTotals. A discountPercent above 0 wins; otherwise
-   * the fixed discountValue is used. Returns the values to save.
+   * Header totals with calcDocumentTotals (Week 9: every line with its own
+   * rate). A discountPercent above 0 wins; otherwise the fixed discountValue
+   * is used. Returns the values to save: taxPercent = the rate shared by all
+   * the lines, or null when they differ (decision 4); the breakdown (taxes)
+   * is not saved.
    */
   private totals(
-    lineTotals: DecimalInput[],
+    lines: TaxLine[],
     discountPercent: DecimalInput | null | undefined,
     discountValue: DecimalInput | null | undefined,
-    taxPercent: DecimalInput | null | undefined,
   ) {
     const discount = headerDiscount(discountPercent, discountValue);
-    const totals = calcTotals(
-      lineTotals,
-      discount.percent,
-      discount.value,
-      taxPercent,
-    );
+    const t = calcDocumentTotals(lines, discount.percent, discount.value);
     return {
-      ...totals,
+      subTotal: t.subTotal,
       discountPercent: discount.percent ?? 0,
-      taxPercent: taxPercent ?? 0,
+      discountValue: t.discountValue,
+      taxPercent: t.taxPercent,
+      taxValue: t.taxValue,
+      netTotal: t.netTotal,
     };
   }
 
@@ -183,11 +192,18 @@ export class SalesQuotationsService {
     assertNotBefore(validUntil, quotationDate, 'validUntil', 'quotationDate');
 
     const resolved = await this.resolve(dto.lines);
+    const rates = lineRates(
+      dto.lines,
+      dto.taxPercent,
+      resolved.map((r) => r.product),
+    );
     const totals = this.totals(
-      resolved.map((l) => l.lineTotal),
+      resolved.map((r, i) => ({
+        lineTotal: r.lineTotal,
+        taxPercent: rates[i],
+      })),
       dto.discountPercent,
       dto.discountValue,
-      dto.taxPercent,
     );
 
     const { id } = await this.prisma.$transaction(async (tx) => {
@@ -204,7 +220,7 @@ export class SalesQuotationsService {
           notes: dto.notes ?? null,
           createdBy: userId,
           lines: {
-            create: this.lineRows(dto.lines, resolved, totals.taxPercent),
+            create: this.lineRows(dto.lines, resolved, rates),
           },
         },
         select: { id: true, code: true, branchId: true },
@@ -309,11 +325,30 @@ export class SalesQuotationsService {
           : toDate(dto.validUntil);
     assertNotBefore(validUntil, quotationDate, 'validUntil', 'quotationDate');
 
+    // The line rates (Week 9): new lines -> the line, the header sent now,
+    // the STORED header (if not null), the product (patchHeaderRate: "the tax
+    // stays", W4-16); no lines but a header rate -> every current line takes
+    // it (the old meaning); neither -> the stored line rates.
     const resolved = dto.lines ? await this.resolve(dto.lines) : null;
+    const rates =
+      dto.lines && resolved
+        ? lineRates(
+            dto.lines,
+            patchHeaderRate(dto.taxPercent, current.taxPercent),
+            resolved.map((r) => r.product),
+          )
+        : null;
     const totals = this.totals(
-      resolved
-        ? resolved.map((l) => l.lineTotal)
-        : current.lines.map((l) => l.lineTotal),
+      resolved && rates
+        ? resolved.map((r, i) => ({
+            lineTotal: r.lineTotal,
+            taxPercent: rates[i],
+          }))
+        : current.lines.map((l) => ({
+            lineTotal: l.lineTotal,
+            taxPercent:
+              dto.taxPercent !== undefined ? dto.taxPercent : l.taxPercent,
+          })),
       // a new discountValue alone switches to a fixed discount
       dto.discountPercent !== undefined
         ? dto.discountPercent
@@ -323,7 +358,6 @@ export class SalesQuotationsService {
       dto.discountValue !== undefined
         ? dto.discountValue
         : current.discountValue,
-      dto.taxPercent !== undefined ? dto.taxPercent : current.taxPercent,
     );
 
     await this.prisma.$transaction(async (tx) => {
@@ -355,11 +389,11 @@ export class SalesQuotationsService {
           warehouseId,
           ...totals,
           notes: dto.notes,
-          ...(dto.lines && resolved
+          ...(dto.lines && resolved && rates
             ? {
                 lines: {
                   deleteMany: {},
-                  create: this.lineRows(dto.lines, resolved, totals.taxPercent),
+                  create: this.lineRows(dto.lines, resolved, rates),
                 },
               }
             : // a new header rate without lines: the lines take it too
@@ -367,7 +401,7 @@ export class SalesQuotationsService {
                 lines: {
                   updateMany: {
                     where: {},
-                    data: { taxPercent: totals.taxPercent },
+                    data: { taxPercent: dto.taxPercent },
                   },
                 },
               }),
@@ -470,7 +504,9 @@ export class SalesQuotationsService {
   /**
    * POST /sales-quotations/:id/convert-to-invoice
    * An ACCEPTED quotation becomes a DRAFT sales invoice with the same
-   * customer, branch, lines, discounts and tax (default currency, rate 1).
+   * customer, branch, lines, discounts and tax (default currency, rate 1);
+   * every invoice line takes its quotation line's taxPercent (Week 9
+   * decision 7: the header rate is not passed, it would override them).
    * In ONE transaction:
    *  1. ACCEPTED -> CONVERTED with a conditional update (not ACCEPTED, or
    *     converted already -> 409 INVALID_STATUS; two clicks can't make two

@@ -63,7 +63,10 @@ export class CreateSalesQuotationDto {
   @MaxDecimalPlaces(2)
   discountValue?: number;
 
-  // نسبة الضريبة % (0-100), e.g. 14
+  // نسبة الضريبة % (0-100): OLD screens only (Week 9). Not saved as sent: it
+  // is the rate of every line that has no taxPercent of its own (instead of
+  // the product's). The saved header taxPercent = the rate shared by all the
+  // lines, or null when they differ. PATCH without lines: every line takes it.
   @IsOptionalNotNull()
   @Type(() => Number)
   @IsNumber()

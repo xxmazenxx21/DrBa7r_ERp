@@ -6,8 +6,9 @@ import { DecimalInput, discountOf } from './document-totals';
 /**
  * Week 9: the tax rate per LINE (الضريبة لكل صنف). PURE functions, no
  * database: the ONE place that computes a document's totals once the lines
- * carry their own rate (calcTotals of document-totals.ts stays for the old
- * one-rate code until Tasks 2 and 3 move every document here).
+ * carry their own rate. Since Task 2 the sales quotations, invoices and
+ * returns compute here; calcTotals of document-totals.ts stays for the
+ * purchase documents until Task 3 moves them here too.
  *
  *   lineTotal      = calcLine(...)                     (4 decimals, unchanged)
  *   subTotal       = sum of the line totals              (2 decimals)
@@ -88,6 +89,41 @@ export function lineTaxPercent(
 }
 
 /**
+ * The rate of every line of a request (decision 3, Week 9 Task 2):
+ * lineTaxPercent(the line's rate, the header rate SENT IN THIS REQUEST, the
+ * line's product's rate). `products[i]` = the product of `lines[i]` (as
+ * resolveLines returns it).
+ */
+export function lineRates(
+  lines: { taxPercent?: DecimalInput | null }[],
+  sentOnHeader: DecimalInput | null | undefined,
+  products: { taxPercent: DecimalInput }[],
+): Decimal[] {
+  return lines.map((line, i) =>
+    lineTaxPercent(line.taxPercent, sentOnHeader, products[i].taxPercent),
+  );
+}
+
+/**
+ * The header rate a PATCH WITH lines falls back on (Week 9 Task 2, the
+ * owner's correction of the task's PATCH rule): the header taxPercent sent in
+ * this request, else the STORED header taxPercent (null = the lines differ:
+ * none). Give it to lineRates as `sentOnHeader`, so a PATCH line's rate =
+ * the line's -> the header sent now -> the stored header -> the product's.
+ * (Create and convert have no stored header: decision 3 as written.)
+ * @example patchHeaderRate(undefined, 14)   // 14  (W4-16: "the tax stays")
+ * @example patchHeaderRate(0, 14)           // 0
+ * @example patchHeaderRate(undefined, null) // undefined -> the product's
+ */
+export function patchHeaderRate(
+  sent: DecimalInput | null | undefined,
+  stored: DecimalInput | null,
+): DecimalInput | undefined {
+  if (sent !== undefined && sent !== null) return sent;
+  return stored ?? undefined;
+}
+
+/**
  * `total` spread over `weights`: m2(total x weight / sum) each, the LAST one
  * takes the rest (so the parts always add up to `total`). All weights 0 ->
  * every part 0. (The rule of spreadByWeight of the reports, except the
@@ -141,6 +177,41 @@ export function taxBreakdown(
     taxableAmount: taxable[i],
     taxValue: m2(taxable[i].mul(g.rate).div(HUNDRED)),
   }));
+}
+
+/** One row of `taxes` in a document's answer (amounts with 2 decimals). */
+export interface TaxRow {
+  taxPercent: Decimal;
+  taxableAmount: string;
+  taxValue: string;
+}
+
+/**
+ * The `taxes` of a document's answer (Week 9 Task 2): the breakdown of its
+ * STORED lines, header subTotal and discountValue, computed when the
+ * document is read, never stored. taxPercent as the line rates ("14", "0"),
+ * the amounts with 2 decimals ("304.00"). Their taxValue add up to the
+ * stored header taxValue (the same taxBreakdown made it).
+ * @example withTaxes(SI-2026-000006).taxes
+ *   // [{ taxPercent: "14", taxableAmount: "1300.00", taxValue: "182.00" }]
+ */
+export function withTaxes<
+  T extends {
+    subTotal: DecimalInput;
+    discountValue: DecimalInput;
+    lines: TaxLine[];
+  },
+>(document: T): T & { taxes: TaxRow[] } {
+  const taxes = taxBreakdown(
+    document.lines,
+    document.subTotal,
+    document.discountValue,
+  ).map((g) => ({
+    taxPercent: g.taxPercent,
+    taxableAmount: g.taxableAmount.toFixed(2),
+    taxValue: g.taxValue.toFixed(2),
+  }));
+  return { ...document, taxes };
 }
 
 /**

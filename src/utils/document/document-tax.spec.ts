@@ -3,8 +3,11 @@ import { Prisma } from '../../../generated/prisma/client.js';
 import { calcLine, calcTotals } from './document-totals';
 import {
   calcDocumentTotals,
+  lineRates,
   lineTaxPercent,
+  patchHeaderRate,
   taxBreakdown,
+  withTaxes,
   type TaxLine,
 } from './document-tax';
 
@@ -297,5 +300,61 @@ describe('property: ONE rate = calcTotals, on 20,000 random documents', () => {
     // both kinds were really tried
     expect(withDiscount).toBeGreaterThan(10000);
     expect(withDiscount).toBeLessThan(20000);
+  });
+});
+
+// Week 9 Task 2: the helpers of the sales documents.
+describe('lineRates (decision 3 for every line of a request)', () => {
+  const products = [{ taxPercent: D(14) }, { taxPercent: D(0) }];
+  it('the line, else the header sent in the request, else the product', () => {
+    const rates = (lines: { taxPercent?: number | null }[], header?: number) =>
+      lineRates(lines, header, products).map((r) => r.toString());
+    expect(rates([{}, {}])).toEqual(['14', '0']); // the products
+    expect(rates([{}, { taxPercent: null }], 14)).toEqual(['14', '14']); // an old screen
+    expect(rates([{ taxPercent: 0 }, {}], 14)).toEqual(['0', '14']);
+    expect(rates([{ taxPercent: 5 }, { taxPercent: 0 }])).toEqual(['5', '0']);
+  });
+});
+
+describe('patchHeaderRate (a PATCH with lines: the stored header rate stays)', () => {
+  it('sent now -> stored (if not null) -> none (the product)', () => {
+    expect(patchHeaderRate(undefined, D(14))?.toString()).toBe('14'); // W4-16
+    expect(patchHeaderRate(0, D(14))?.toString()).toBe('0');
+    expect(patchHeaderRate(null, D(14))?.toString()).toBe('14');
+    expect(patchHeaderRate(undefined, null)).toBeUndefined();
+    const products = [{ taxPercent: D(0) }];
+    const rate = (sent?: number) =>
+      lineRates([{}], patchHeaderRate(sent, D(14)), products)[0].toString();
+    expect(rate()).toBe('14'); // the stored header wins over the product
+    const mixed = lineRates([{}], patchHeaderRate(undefined, null), products);
+    expect(mixed[0].toString()).toBe('0'); // a mixed draft: the product
+  });
+});
+
+describe('withTaxes (the taxes of a stored document, never stored)', () => {
+  it('SI-2026-000006: one line 1300 @14 -> [{ "14", "1300.00", "182.00" }]', () => {
+    const doc = withTaxes({
+      code: 'SI-2026-000006',
+      subTotal: D(1300),
+      discountValue: D(0),
+      lines: [{ lineTotal: D(1300), taxPercent: D(14) }],
+    });
+    expect(doc.code).toBe('SI-2026-000006'); // the rest of the answer stays
+    expect(JSON.parse(JSON.stringify(doc.taxes))).toEqual([
+      { taxPercent: '14', taxableAmount: '1300.00', taxValue: '182.00' },
+    ]);
+  });
+
+  it('SQ-2 / SI-8 as stored (subTotal 1120, discount 56): the 0 row and the 14 row', () => {
+    const lines = [line(180, 14), line(140, 14), line(650, 0), line(150, 0)];
+    const doc = withTaxes({ subTotal: D(1120), discountValue: D(56), lines });
+    expect(JSON.parse(JSON.stringify(doc.taxes))).toEqual([
+      { taxPercent: '0', taxableAmount: '760.00', taxValue: '0.00' },
+      { taxPercent: '14', taxableAmount: '304.00', taxValue: '42.56' },
+    ]);
+    // the rows add up to what calcDocumentTotals saved on the header
+    const saved = calcDocumentTotals(lines, 5);
+    const sum = doc.taxes.reduce((a, t) => a + Number(t.taxValue), 0);
+    expect(sum.toFixed(2)).toBe(saved.taxValue.toFixed(2));
   });
 });

@@ -3,11 +3,13 @@ FRONTEND - READ THIS FIRST (Week 9 backend changes: the tax per product and per 
 
 >>> Check the "Last update" line below after every pull.
 
-Last update: Week 9 Task 1 (setup + the calculator + the products' rate):
-the product has a tax rate (PART 1: the product form + a new bulk-edit
-screen, 1 new endpoint); every document line now has a taxPercent key
-(PART 0 entries 0.1 - 0.4). No document number changes yet: Tasks 2 (sales)
-and 3 (purchases) make the documents use the line rates.
+Last update: Week 9 Task 2 (the SALES documents use the line rates):
+sales quotations, invoices (+ convert-to-invoice) and returns take a rate
+per LINE, the header taxPercent may be null, and the answer of one document
+has a "taxes" table (PART 0 entries 0.5 - 0.9, PART 2). No old number
+changes: a document whose lines have ONE rate gives exactly the old totals.
+The purchase documents follow in Task 3.
+(Task 1: the product's rate, PART 1 + entries 0.1 - 0.4.)
 
 HOW TO READ WEEK 9 (in this order):
   1. PART 0 below: the changes to the screens you already built (Weeks 1 - 8).
@@ -16,10 +18,12 @@ HOW TO READ WEEK 9 (in this order):
   3. doc/week9/tax-per-line.txt: how a line's rate is chosen and how the
      totals are computed (with the examples you can check your preview with).
   4. PART 1 below: the product's rate and the bulk edit.
+     PART 2 below: the sales documents (a tax % column on every line).
   5. requests.http "WEEK 9 - THE BIG TEST" (the same steps as the e2e).
 
 The APIs in detail: doc/week1/products.txt (the product's taxPercent + 7)
-PATCH /products/tax-percent).
+PATCH /products/tax-percent); doc/week3/sales-quotations.txt,
+sales-invoices.txt, sales-returns.txt (section "Week 9").
 Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks).
 Week 8 stays in doc/FRONTEND_WEEK8_READ_FIRST.txt.
 
@@ -76,6 +80,74 @@ body, what you must do and a suggested Arabic message.
             the taxPercent field (the user can change it).
     Arabic label: «الضريبة الافتراضية للصنف الجديد %».
 
+0.5 Sales quotation / invoice screens - a rate per line on create (Task 2)
+    Requests: POST /sales-quotations, POST /sales-invoices
+    BEFORE: one header "taxPercent" (not sent = 0%) on the whole document.
+    AFTER:  every line may send "taxPercent" (0 - 100, 2 decimals). A line's
+            rate = its taxPercent -> else the header taxPercent sent in the
+            SAME request -> else the PRODUCT's taxPercent. So an old screen
+            that sends the header 14 gets exactly the old numbers (all lines
+            14); but an old screen that sends NO header rate now gets the
+            products' rates (before: 0).
+            e.g. { ..., "taxPercent": 14, "lines": [brush, electric] }
+              -> both lines "14", taxValue 116.2 (830 x 14%), as before.
+            { ..., "lines": [ { brush }, { electric, "taxPercent": 0 } ] }
+              -> brush = its product's 14, electric 0.
+            A line rate 101 -> 400 VALIDATION_FAILED field lines.0.taxPercent.
+    You must: switch to PART 2 (a tax % column on each line, filled from
+            the product; stop sending the header taxPercent).
+    Arabic: «النسبة لازم تكون من 0 لـ 100».
+
+0.6 Sales quotation / invoice screens - PATCH of a draft (Task 2)
+    Request: PATCH /sales-quotations/:id, PATCH /sales-invoices/:id
+    BEFORE: the header taxPercent (sent or stored) applied to all the lines.
+    AFTER:  - with "lines": each line's taxPercent -> else the header
+              taxPercent sent now -> else the STORED header taxPercent (if
+              not null) -> else the product's. (An old screen that sends new
+              lines without a rate keeps the document's rate: unchanged.)
+            - without "lines" but with "taxPercent": every line takes it
+              (unchanged).
+            - neither (e.g. only a discount): the stored line rates.
+            The header taxPercent can't be sent as null (400, as before):
+            don't send back the null of the answer.
+    You must: send the full lines with their taxPercent (PART 2).
+
+0.7 Sales documents - the answers: header taxPercent may be null, "taxes" (Task 2)
+    Requests: every answer of ONE sales quotation / invoice / return (GET
+              /:id, create, update, status, post, cancel, convert) and the
+              lists
+    BEFORE: "taxPercent": "14" on the header, always a string.
+    AFTER:  "taxPercent": the rate shared by ALL the lines ("14"), or null
+            when they differ (also in the lists). The answer of ONE document
+            also has
+              "taxes": [ { "taxPercent": "0",  "taxableAmount": "760.00", "taxValue": "0.00" },
+                         { "taxPercent": "14", "taxableAmount": "304.00", "taxValue": "42.56" } ]
+            (one row per rate, ascending, 0 included; computed, never saved;
+            the lists have no taxes). subTotal / discountValue / taxValue /
+            netTotal keep their meaning (the entry, the credit limit, the
+            cash box, paid / remaining, the reports read them as before).
+    You must: show "—" (or «متعددة») when the header taxPercent is null; show
+            the taxes table under the totals and on the print (PART 2).
+
+0.8 Sales quotations - convert to invoice (Task 2)
+    Request: POST /sales-quotations/:id/convert-to-invoice (body unchanged)
+    BEFORE: the invoice took the quotation's header taxPercent.
+    AFTER:  every invoice line takes ITS quotation line's taxPercent (the
+            header rate is not used); same totals as the quotation.
+    You must: nothing.
+
+0.9 Sales returns - the rate of the invoice LINE (Task 2)
+    Requests: POST / PATCH /sales-returns (body unchanged), every answer
+    BEFORE: the return took the invoice's header taxPercent.
+    AFTER:  every return line takes its invoice line's taxPercent (shown in
+            lines[].taxPercent; sending one -> 400 VALIDATION_FAILED field
+            lines.N.taxPercent); the discount share is unchanged; the header
+            taxPercent = the return lines' common rate, or null; "taxes" as
+            in 0.7. Example: 2 paste (14%) + 1 electric (0%) of SI-2026-000008
+            -> 720 / 36 / 9.31 / 693.31.
+    You must: show the rate column read-only on the return screen and the
+            taxes table (PART 2 C).
+
 
 =====================================================================
 PART 1 - PRODUCTS: THE TAX RATE (نسبة الضريبة) + THE BULK EDIT (Task 1)
@@ -119,3 +191,73 @@ B) The bulk edit screen «تعديل الضريبة لمجموعة أصناف» 
      400 VALIDATION_FAILED field taxPercent: missing, outside 0 - 100, 3 decimals
      403 FORBIDDEN without products.manage (hide the screen without it)
    Show the button «تعديل الضريبة» in the products list for products.manage.
+
+
+=====================================================================
+PART 2 - SALES DOCUMENTS: A TAX % COLUMN ON EVERY LINE (Task 2)
+=====================================================================
+Screens: عرض سعر بيع, فاتورة بيع, مرتجع بيع (and their print).
+The rules in full: doc/week9/tax-per-line.txt; the APIs: doc/week3/
+sales-quotations.txt, sales-invoices.txt, sales-returns.txt ("Week 9").
+
+A) Quotation and invoice forms
+   - A column «الضريبة %» on every line = lines[i].taxPercent. When the user
+     picks a product, fill it with the product's taxPercent (from the product
+     search / GET /products/:id); the user may change it (0 - 100, 2
+     decimals). 0 = «معفي».
+   - ALWAYS send taxPercent on every line, and STOP sending the header
+     taxPercent (the old box «نسبة الضريبة» on the header goes away; the
+     server still accepts it from old screens: it fills the lines that have
+     no rate).
+     POST /sales-quotations
+     {
+       "quotationDate": "2026-12-07", "customerId": "...", "branchId": "...",
+       "warehouseId": "...", "discountPercent": 5,
+       "lines": [
+         { "productId": "<brush>", "itemUnitId": "<carton>", "quantity": 1, "unitPrice": 180, "taxPercent": 14 },
+         { "productId": "<paste>", "itemUnitId": "<piece>", "quantity": 4, "unitPrice": 35, "taxPercent": 14 },
+         { "productId": "<electric>", "itemUnitId": "<piece>", "quantity": 1, "unitPrice": 650, "taxPercent": 0 },
+         { "productId": "<fee>", "itemUnitId": "<piece>", "quantity": 1, "unitPrice": 150, "taxPercent": 0 }
+       ]
+     }
+     -> 201 SQ-2026-000002: "subTotal": "1120", "discountValue": "56",
+        "taxValue": "42.56", "netTotal": "1106.56", "taxPercent": null,
+        "taxes": [ { "taxPercent": "0", "taxableAmount": "760.00", "taxValue": "0.00" },
+                   { "taxPercent": "14", "taxableAmount": "304.00", "taxValue": "42.56" } ]
+   - Editing a draft (PATCH): send the full "lines" with their taxPercent.
+     (Without lines the stored rates stay; see PART 0 entry 0.6.)
+   - Convert to invoice: nothing to send; the invoice lines keep the
+     quotation lines' rates.
+   - The preview of the totals on the screen (optional; the server's answer
+     is the truth): net = subTotal - discountValue; group the lines by rate
+     (ascending); each rate's part = round2(net x its lines' sum / all the lines' sum),
+     the LAST rate takes the rest; its tax = round2(part x rate / 100);
+     taxValue = the sum. (Example above: 0% 760.00, 14% 304.00 -> 42.56.)
+   - Errors:
+       400 VALIDATION_FAILED field lines.N.taxPercent ("must not be greater
+           than 100", "must not be less than 0", "at most 2 decimal places")
+           -> «نسبة الضريبة في السطر لازم تكون من 0 لـ 100 (رقمين عشريين بالكتير)»
+       400 VALIDATION_FAILED field taxPercent: the header sent as null
+           -> don't send it.
+
+B) The totals area and the print
+   - Header «الضريبة %»: the header taxPercent, or «متعددة» when null.
+   - Under the totals, a small table from "taxes" (one row per rate):
+       «النسبة» | «الخاضع للضريبة» | «قيمة الضريبة»
+         0%     |    760.00        |     0.00
+        14%     |    304.00        |    42.56
+     The rows add up: sum(taxableAmount) = subTotal - discountValue, sum(
+     taxValue) = taxValue. Print the same table on the invoice / quotation.
+   - The lists show the header taxPercent only (null -> «متعددة»).
+
+C) Sales return screen
+   - The rate column is READ-ONLY: each line shows its invoice line's rate
+     (lines[].taxPercent in the answer; on the form, from the invoice lines
+     of GET /sales-invoices/:id). Never send taxPercent on a return line
+     (400 VALIDATION_FAILED field lines.N.taxPercent).
+   - Show the "taxes" table like B).
+     Example SR-2026-000003: 2 paste (14%) + 1 electric (0%) of SI-2026-000008
+     -> "subTotal": "720", "discountValue": "36", "taxValue": "9.31",
+        "netTotal": "693.31", "taxPercent": null,
+        "taxes": [ { "taxPercent": "0", "taxableAmount": "617.50", "taxValue": "0.00" },
+                   { "taxPercent": "14", "taxableAmount": "66.50", "taxValue": "9.31" } ]

@@ -22,7 +22,7 @@ One section per task. Each entry says:
 Every Week 9 task updates this file in the same commit. The files of Weeks 4 -
 8 stay as they are.
 
-Last update: Week 9 Task 1 (line tax setup - migration, calculator, product rate).
+Last update: Week 9 Task 2 (tax per line - sales quotations, invoices, returns).
 
 
 =====================================================================
@@ -146,4 +146,101 @@ after: W9-0 and W9-1 added.)
                     the Week 9 files; ARCHITECTURE §3.5.5 / §3.5.28 / §3.5.29 /
                     §3.6 / §3.7 / §7 / §8; PROJECT_HISTORY "Week 9 progress".
     Why           : the project rules (keep CLAUDE.md and the docs current).
+    Frontend      : no.
+
+
+=====================================================================
+Task 2 - the sales documents: a rate per line
+=====================================================================
+(Weeks 2 - 8 of the big test and W9-0 / W9-1 end with the SAME numbers: old
+expected values changed: none. e2e 204 + 1 skipped before, 209 + 1 skipped
+after: W9-2 ... W9-6 added; npm test 221 -> 225.)
+
+2.1 File / module : src/sales-quotations (service, dto/sales-quotation-line.dto.ts,
+                    dto/create-sales-quotation.dto.ts comment)
+    Week          : Week 3
+    Change        : BEFORE: totals = calcTotals(lines, discount, header rate);
+                    every line saved with the header's rate.
+                    AFTER: optional lines[].taxPercent (0-100, 2 dp); a line's
+                    rate = lineTaxPercent(line, header sent now, product);
+                    totals = calcDocumentTotals; the saved header taxPercent =
+                    the common rate or null. PATCH: see 2.4. Convert: the
+                    invoice lines take the quotation lines' rates (the header
+                    rate is no longer passed). Every one-document answer has
+                    "taxes" (withTaxes, never stored).
+    Why           : Week 9 decisions 2 - 5, 7.
+    Frontend      : yes: see PART 0 entries 0.5 - 0.8.
+
+2.2 File / module : src/sales-invoices (service, dto/sales-invoice-line.dto.ts,
+                    dto/create-sales-invoice.dto.ts comment)
+    Week          : Week 3
+    Change        : the same as 2.1 (create, PATCH, createFromQuotation: no
+                    header rate, every line its quotation line's). The
+                    entry, the credit limit, the cash box, paid / remaining:
+                    untouched (they read the same header totals).
+    Why           : Week 9 decisions 2 - 5, 7, 8.
+    Frontend      : yes: see PART 0 entries 0.5 - 0.8.
+
+2.3 File / module : src/sales-returns/sales-returns.service.ts
+    Week          : Week 3 (Week 8 for the condition)
+    Change        : BEFORE: every return line and the tax = the invoice's
+                    HEADER rate. AFTER: every return line takes its invoice
+                    line's taxPercent; the discount share is unchanged
+                    (m2(subTotal x invoice.discountValue / invoice.subTotal));
+                    totals = calcDocumentTotals; the header taxPercent = the
+                    return lines' common rate or null; "taxes" in the answer.
+    Why           : Week 9 decision 6.
+    Frontend      : yes: see PART 0 entry 0.9.
+
+2.4 File / module : the PATCH rule of 2.1 / 2.2 (the owner's correction)
+    Week          : Weeks 3 - 4 (W4-16)
+    Change        : the task's PATCH rule ("with lines -> line, header sent
+                    now, product") changed W4-16 (SI-2026-000003 95.76 ->
+                    0.00, 17 old steps red). Corrected by the owner (a mistake
+                    in the task, not a decision): PATCH with lines -> line,
+                    header sent now, the STORED header (if not null), product
+                    (patchHeaderRate); without lines -> the stored line rates
+                    (a header rate sent: every line takes it). The same rule
+                    for the purchase documents in Task 3.
+    Why           : no old number changes (rule 7 of the week).
+    Frontend      : yes: see PART 0 entry 0.6.
+
+2.5 File / module : src/sales-returns/sales-returns.service.spec.ts
+    Week          : Week 8 (Task 2 unit test)
+    Change        : the mock invoice line and the mock draft line got
+                    "taxPercent: D(14)" (every real line has it since the
+                    Task 1 migration: NOT NULL). No expected value changed;
+                    without it the mock made new Prisma.Decimal(undefined).
+    Why           : the return reads its invoice line's rate; the answer's
+                    taxes read the line rates.
+    Frontend      : no.
+
+2.6 File / module : doc/week3/sales-quotations.txt, sales-invoices.txt,
+                    sales-returns.txt
+    Week          : Week 3
+    Change        : a section "Week 9: the tax per LINE" (the rate rules, the
+                    PATCH rule, the header may be null, "taxes"), the line
+                    field taxPercent, the header taxPercent row, the examples
+                    with lines[].taxPercent + "taxes", the Update / Convert
+                    notes. The old numbers of the examples are unchanged.
+    Why           : the docs follow the code.
+    Frontend      : yes: see PART 0 entries 0.5 - 0.9.
+
+2.7 File / module : requests.http, test/e2e/context.ts
+    Week          : Weeks 2 - 8 (the file), Week 6 (the harness)
+    Change        : "WEEK 9 - THE BIG TEST" gets W9-2 ... W9-6; the first note
+                    of the MORE EXAMPLES says W9-2 ... W9-6 now add documents
+                    (SQ-2, SI-8 / 9, SR-3, JE-39 / 40) and that its numbers
+                    are still the ones after W8-23 (Week 9 Task 5 rewrites
+                    them). ctx.w9customer, w9sq, w9si8, w9si8lines, w9sr3. No
+                    old step changed.
+    Why           : W9-2 ... W9-6.
+    Frontend      : no.
+
+2.8 File / module : CLAUDE.md, doc/PROJECT_HISTORY.md, doc/ARCHITECTURE.md
+    Week          : all
+    Change        : "Week 9 progress": Task 2 done (+ the corrected PATCH
+                    rule); the tax-per-line rule line; the log; the sales
+                    modules' sections.
+    Why           : the project rules.
     Frontend      : no.
