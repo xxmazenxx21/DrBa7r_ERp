@@ -44,15 +44,17 @@ stay": the owner corrected it; it was a mistake in the task, not a decision):
   - with neither: the stored line rates (a discount change is computed again
     with them).
   Create and convert have no stored header: the rule above as written.
-  The same PATCH rule for the purchase documents (Task 3).
+  The same PATCH rule for the purchase documents (Task 3), including a
+  purchase return that is NOT linked to an invoice.
 
-  Status: Task 2 done for the SALES documents (quotations, invoices + the
-  convert, returns): they compute with calcDocumentTotals and these rules.
-  The purchase documents still compute with ONE rate (calcTotals; every line
-  gets the header's rate, 0 when none) until Task 3.
+  Status: done for all 6 documents. Task 2: the SALES quotations, invoices
+  (+ convert), returns; Task 3: the PURCHASE quotations, invoices (+ convert),
+  returns. They all compute with calcDocumentTotals and these rules, with the
+  same helpers (lineRates, patchHeaderRate, withTaxes); calcTotals is no
+  longer used by any document.
 
-The answer of ONE document (Task 2: the sales documents)
--------------------------------------------------------
+The answer of ONE document (Task 2: sales, Task 3: purchases)
+-------------------------------------------------------------
 GET /:id, create, update, status, post, cancel, convert-to-invoice:
   lines[].taxPercent  the line's rate ("14", "0")
   taxPercent          the header: the common rate, or null when the lines differ
@@ -62,7 +64,8 @@ GET /:id, create, update, status, post, cancel, convert-to-invoice:
                       (withTaxes of document-tax.ts): computed on every read,
                       never stored; one row per rate, ascending; the amounts
                       with 2 decimals; their taxValue add up to the header's.
-The lists (GET /sales-quotations ...) have the header taxPercent only.
+The lists (GET /sales-quotations, /purchase-invoices ...) have the header
+taxPercent only.
 
 The formula (decision 5)
 ------------------------
@@ -138,8 +141,8 @@ The calculator (src/utils/document/document-tax.ts, PURE: no database)
       plus a line rate outside 0 - 100 -> 400 BAD_REQUEST field
           "lines.N.taxPercent" "taxPercent must be between 0 and 100"
           (N = the line's index, from 0).
-  calcTotals (document-totals.ts) stays for the purchase documents until
-  Task 3 stops using it (the sales documents stopped in Task 2). **Rule of Week 9: only calcDocumentTotals computes a
+  calcTotals (document-totals.ts) stays as the reference of the old formula
+  (the property test compares with it); no document uses it since Task 3. **Rule of Week 9: only calcDocumentTotals computes a
   document's totals** (once Tasks 2 and 3 are done).
 
 The sales returns (Task 2)
@@ -148,6 +151,23 @@ Every return line takes its invoice line's taxPercent (a rate can't be sent
 on a return line: 400 VALIDATION_FAILED field lines.N.taxPercent). The
 discount share stays exactly as before: m2(subTotal x invoice.discountValue /
 invoice.subTotal); then calcDocumentTotals(lines, no percent, that value).
+
+The purchase returns (Task 3)
+----------------------------
+LINKED to an invoice: every line takes its invoice line's taxPercent (a rate
+sent on a linked line is ignored, like its productId / itemUnitId /
+unitCost); the discount share stays exactly as before; then
+calcDocumentTotals(lines, no percent, that value).
+NOT linked: like an invoice: lines[].taxPercent optional; a line's rate =
+lineRates(the line's, the header sent (PATCH: patchHeaderRate), the
+product's); a PATCH without lines keeps the stored line rates (or gives every
+line the header rate sent).
+
+The purchase cost (Task 3)
+--------------------------
+The tax is never part of the stock cost: posting a purchase invoice reads
+lineTotal and the header discount, as before (decision 8). PI-2026-000002:
+paste 12 x 20 @14 + electric 2 x 380 @0 -> the Maadi averages 23.5 and 390.
 
 What does NOT change (decision 8)
 ---------------------------------

@@ -97,6 +97,9 @@ export interface DocumentTotals {
 /**
  * The header totals from the line totals (calcLine results).
  * Tax is taken AFTER the document discount.
+ * Week 9: no document uses it any more (they use calcDocumentTotals of
+ * document-tax.ts, the tax per line); kept as the reference of the old
+ * one-rate formula (document-tax.spec.ts compares the two).
  */
 export function calcTotals(
   lineTotals: DecimalInput[],

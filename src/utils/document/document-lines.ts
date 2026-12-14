@@ -112,7 +112,8 @@ export async function resolveLines(
 }
 
 /**
- * The document discount to give calcTotals: a discountPercent above 0 wins,
+ * The document discount to give calcDocumentTotals (calcTotals before Week
+ * 9): a discountPercent above 0 wins,
  * otherwise the fixed discountValue (0 if none).
  */
 export function headerDiscount(

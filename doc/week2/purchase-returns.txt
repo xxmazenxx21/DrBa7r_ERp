@@ -60,8 +60,8 @@ Two kinds of return
      line are IGNORED.
    - Discount and tax come from the invoice: the same share of discount
      (return subTotal x invoice discountValue / invoice subTotal) and the same
-     taxPercent. discountPercent / discountValue / taxPercent you send are
-     IGNORED.
+     taxPercent (since Week 9 Task 3: every line its invoice LINE's rate).
+     discountPercent / discountValue / taxPercent you send are IGNORED.
    - Quantity rule: per invoice line, in the LINE's unit,
        quantity <= bought - already returned (POSTED returns)
      otherwise 400 QUANTITY_EXCEEDED. Checked when you save AND again when
@@ -71,6 +71,26 @@ Two kinds of return
 2. NOT linked: you send supplierId, branchId, warehouseId and, per line,
    productId, itemUnitId, quantity and unitCost; plus discount and tax
    yourself (like an invoice).
+
+Week 9: the tax per LINE (since Week 9 Task 3; doc/week9/tax-per-line.txt)
+-------------------------------------------------------------------------
+  - LINKED: every line takes ITS invoice line's taxPercent (decision 6; a
+    taxPercent sent on a linked line is IGNORED, like its productId /
+    unitCost); the discount share is unchanged (above).
+  - NOT linked: every line may send taxPercent (0-100, 2 decimals); a line's
+    rate = its taxPercent -> else the header taxPercent sent in the same
+    request -> else the product's (decision 3, like an invoice). PATCH with
+    "lines": the line's -> the header sent now -> the STORED header (if not
+    null) -> the product's; PATCH without "lines" but with taxPercent: every
+    line takes it; with neither: the stored line rates.
+  - Totals per rate (calcDocumentTotals); the header taxPercent = the rate
+    shared by the return's lines, or null when they differ. ONE rate =
+    exactly the old numbers.
+  - The answer of ONE return has "taxes" [{ taxPercent, taxableAmount,
+    taxValue }] (computed, never stored); the list has the header only.
+  Example (PR-2026-000002 of Week 9, a draft): 2 paste (14%) + 1 electric
+  (0%) of PI-2026-000002 -> 420 / 0 / 5.60 / 425.60, taxPercent null, taxes
+  [{ "0", "380.00", "0.00" }, { "14", "40.00", "5.60" }].
 
 The example (from the task)
 ---------------------------
@@ -99,7 +119,9 @@ Header fields (Arabic label = what the screen shows)
   subTotal           الإجمالي             server
   discountPercent    نسبة الخصم %         server / user    linked: the invoice's
   discountValue      قيمة الخصم           server
-  taxPercent         نسبة الضريبة %       server / user    linked: the invoice's
+  taxPercent         نسبة الضريبة %       server / user    linked: the invoice's. Since Week 9 Task 3: SAVED as
+                                                            the lines' common rate, or null (they differ); not
+                                                            linked: OLD screens only (lines without a rate)
   taxValue           قيمة الضريبة         server
   netTotal           الصافي               server
   refundAmount       المبلغ المسترد        user, optional   cash the supplier gave back, 0..netTotal (default 0)
@@ -120,6 +142,8 @@ Line fields (البنود)
   baseQuantity           الكمية بالقطعة       server           quantity x unitFactor (pieces)
   unitCost               سعر الوحدة           user / server    linked: invoice lineTotal / quantity
   lineTotal              إجمالي البند         server           quantity x unitCost
+  taxPercent             نسبة الضريبة %       user / server    Week 9: linked: the invoice line's; not linked:
+                                                             optional 0-100, else the header's sent, else the product's
   notes                  ملاحظات             user, optional   max 250
   (Return lines have no line discount.)
 
@@ -172,12 +196,14 @@ Return object (create / update / get one / post / cancel)
       "baseQuantity": "24",
       "unitCost": "150",
       "lineTotal": "300",
+      "taxPercent": "14",                    <-- Week 9: the line's rate
       "notes": null,
       "product": { "id": "cmx1prod01", "code": "PRD-123456", "name": "فرشة", "itemType": "STOCK" },
       "itemUnit": { "id": "cmx1unitcarton", "code": "unit-482913", "name": "كرتونة" },
       "purchaseInvoiceLine": { "id": "cmx1pil01", "quantity": "10", "unitCost": "150", "lineTotal": "1500" }
     }
-  ]
+  ],
+  "taxes": [ { "taxPercent": "14", "taxableAmount": "270.00", "taxValue": "37.80" } ]   <-- Week 9
 }
 
 ---------------------------------------------------------
@@ -259,6 +285,7 @@ PURCHASE RETURN APIs
                 "purchaseInvoiceId": null unlinks (then send unlinked lines
                 and supplier / branch / warehouse). A NEW purchaseInvoiceId
                 takes that invoice's supplier / branch / warehouse.
+                The line rates (Week 9 Task 3): see "Week 9" above.
    Response (200): { "message": "Purchase return updated successfully", "data": { ...return object } }
    Errors: every Create error (e.g. 400 "returnDate must be on or after invoiceDate"), and
    Error (409): { "statusCode": 409, "message": "This return is POSTED: only a DRAFT return can be edited", "error": "Conflict", "code": "INVALID_STATUS", "field": "status" }

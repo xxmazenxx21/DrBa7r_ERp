@@ -23,11 +23,13 @@ import { ok } from '../utils/response/response';
 import { ErrorCode, errorBody } from '../utils/errors/error-codes';
 import { assertExists, doesNotExist } from '../utils/exists/assert-exists';
 import { pageArgs, paginated } from '../utils/pagination/pagination';
+import { calcLine, DecimalInput } from '../utils/document/document-totals';
 import {
-  calcLine,
-  calcTotals,
-  DecimalInput,
-} from '../utils/document/document-totals';
+  calcDocumentTotals,
+  lineRates,
+  patchHeaderRate,
+  withTaxes,
+} from '../utils/document/document-tax';
 import {
   assertNotBefore,
   assertWarehouseInBranch,
@@ -58,6 +60,7 @@ interface ReturnLineInput {
   itemUnitId?: string | null;
   quantity: DecimalInput;
   unitCost?: DecimalInput | null;
+  taxPercent?: DecimalInput | null; // not linked: the line's own rate (Week 9)
   notes?: string | null;
 }
 
@@ -70,6 +73,8 @@ interface ReturnInput {
   warehouseId?: string;
   discountPercent?: DecimalInput | null;
   discountValue?: DecimalInput | null;
+  // not linked: the header rate a line without its own falls back on (create:
+  // the one sent; PATCH: patchHeaderRate(sent, stored)) before the product's
   taxPercent?: DecimalInput | null;
   refundAmount?: DecimalInput | null;
   notes: string | null;
@@ -151,11 +156,14 @@ export class PurchaseReturnsService {
     return ret;
   }
 
-  private getDetail(id: string) {
-    return this.prisma.purchaseReturn.findFirstOrThrow({
-      where: { id, deletedAt: null },
-      include: detailInclude,
-    });
+  /** The answer of ONE return: + taxes (Week 9, never stored). */
+  private async getDetail(id: string) {
+    return withTaxes(
+      await this.prisma.purchaseReturn.findFirstOrThrow({
+        where: { id, deletedAt: null },
+        include: detailInclude,
+      }),
+    );
   }
 
   /**
@@ -240,10 +248,15 @@ export class PurchaseReturnsService {
    *   - every line points to one of its lines (purchaseInvoiceLineId); product,
    *     unit and factor come from that line, unitCost = its lineTotal / quantity
    *   - quantities: see assertQuantities
+   *   - every line's taxPercent = its invoice line's (Week 9 decision 6; a
+   *     rate sent on a linked line is ignored, like its productId / unitCost)
    *   - discount: the invoice's share (subTotal x invoice discount / invoice
-   *     subTotal), tax: the invoice's taxPercent
+   *     subTotal), as before
    * NOT linked: the user sends supplier, branch, warehouse, product, unit,
-   *   price, discount and tax himself (like an invoice).
+   *   price and discount himself (like an invoice); every line's rate =
+   *   lineRates(the line's, input.taxPercent, the product's) (decision 3).
+   * Totals: calcDocumentTotals; the header taxPercent = the lines' common
+   * rate, or null when they differ.
    */
   private async build(
     input: ReturnInput,
@@ -313,11 +326,6 @@ export class PurchaseReturnsService {
     await assertExists(this.prisma.branch, 'branchId', branchId!);
     await assertWarehouseInBranch(this.prisma, warehouseId!, branchId!);
 
-    // Week 9 Task 1: every line keeps the header's rate (linked: the
-    // invoice's, else the one sent); Task 3 gives each line its own.
-    const lineTaxPercent: DecimalInput = invoice
-      ? (invoice.taxPercent ?? 0)
-      : (input.taxPercent ?? 0);
     let lineRows: Prisma.PurchaseReturnLineCreateWithoutPurchaseReturnInput[];
     if (invoice) {
       lineRows = await Promise.all(
@@ -353,7 +361,8 @@ export class PurchaseReturnsService {
               baseQuantity: q4(quantity.mul(source.unitFactor)),
               unitCost,
               lineTotal: calcLine(quantity, unitCost),
-              taxPercent: lineTaxPercent,
+              // Week 9 decision 6: the invoice line's rate (its snapshot)
+              taxPercent: source.taxPercent,
               notes: line.notes ?? null,
             };
           }),
@@ -398,6 +407,11 @@ export class PurchaseReturnsService {
           price: l.unitCost!,
         })),
       );
+      const rates = lineRates(
+        input.lines,
+        input.taxPercent,
+        resolved.map((r) => r.product),
+      );
       lineRows = input.lines.map((l, i) => ({
         product: { connect: { id: l.productId! } },
         itemUnit: { connect: { id: l.itemUnitId! } },
@@ -406,44 +420,41 @@ export class PurchaseReturnsService {
         baseQuantity: resolved[i].baseQuantity,
         unitCost: l.unitCost!,
         lineTotal: resolved[i].lineTotal,
-        taxPercent: lineTaxPercent,
+        taxPercent: rates[i],
         notes: l.notes ?? null,
       }));
     }
 
-    // totals
-    const lineTotals = lineRows.map((l) => l.lineTotal as Prisma.Decimal);
-    let totals: ReturnType<typeof calcTotals>;
+    // totals (calcDocumentTotals, Week 9: every line with its own rate)
+    const taxLines = lineRows.map((l) => ({
+      lineTotal: l.lineTotal as Prisma.Decimal,
+      taxPercent: l.taxPercent as DecimalInput,
+    }));
+    let t: ReturnType<typeof calcDocumentTotals>;
     let discountPercent: DecimalInput;
-    let taxPercent: DecimalInput;
     if (invoice) {
-      // the same share of discount as on the invoice, and the same tax
-      const { subTotal } = calcTotals(lineTotals);
+      // the same share of discount as on the invoice
+      const { subTotal } = calcDocumentTotals(taxLines);
       const discountValue = invoice.subTotal.gt(0)
         ? m2(subTotal.mul(invoice.discountValue).div(invoice.subTotal))
         : ZERO;
-      totals = calcTotals(
-        lineTotals,
-        undefined,
-        discountValue,
-        invoice.taxPercent,
-      );
+      t = calcDocumentTotals(taxLines, undefined, discountValue);
       discountPercent = invoice.discountPercent;
-      taxPercent = invoice.taxPercent ?? 0;
     } else {
       const discount = headerDiscount(
         input.discountPercent,
         input.discountValue,
       );
-      totals = calcTotals(
-        lineTotals,
-        discount.percent,
-        discount.value,
-        input.taxPercent,
-      );
+      t = calcDocumentTotals(taxLines, discount.percent, discount.value);
       discountPercent = discount.percent ?? 0;
-      taxPercent = input.taxPercent ?? 0;
     }
+    const totals = {
+      subTotal: t.subTotal,
+      discountValue: t.discountValue,
+      taxPercent: t.taxPercent,
+      taxValue: t.taxValue,
+      netTotal: t.netTotal,
+    };
     const refundAmount = new Prisma.Decimal(input.refundAmount ?? 0);
     if (refundAmount.gt(totals.netTotal)) {
       throw badRequest(
@@ -463,7 +474,6 @@ export class PurchaseReturnsService {
         warehouseId: warehouseId!,
         ...totals,
         discountPercent,
-        taxPercent,
         refundAmount,
         notes: input.notes,
       },
@@ -591,8 +601,9 @@ export class PurchaseReturnsService {
           dto.discountValue !== undefined
             ? dto.discountValue
             : current.discountValue,
-        taxPercent:
-          dto.taxPercent !== undefined ? dto.taxPercent : current.taxPercent,
+        // Week 9: a PATCH line without its own rate -> the header sent now,
+        // else the STORED header (if not null), else the product's
+        taxPercent: patchHeaderRate(dto.taxPercent, current.taxPercent),
         refundAmount:
           dto.refundAmount !== undefined
             ? dto.refundAmount
@@ -606,6 +617,10 @@ export class PurchaseReturnsService {
             itemUnitId: l.itemUnitId,
             quantity: l.quantity,
             unitCost: l.unitCost,
+            // Week 9: no lines sent -> the stored line rates, or the header
+            // rate sent now for every line (the old meaning)
+            taxPercent:
+              dto.taxPercent !== undefined ? dto.taxPercent : l.taxPercent,
             notes: l.notes,
           })),
       },

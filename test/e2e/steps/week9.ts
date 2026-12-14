@@ -311,7 +311,7 @@ export function week9(): void {
     const lines = list(invoice.lines);
     expect(lines).toHaveLength(4);
     ctx.w9si8lines = [ctx.w2brush, ctx.w7paste, ctx.w8electric, ctx.w8fee].map(
-      (productId) => id(lines.find((l) => l.productId === productId)!.id),
+      (productId) => id(lines.find((l) => text(l.productId) === productId)!.id),
     );
 
     expectError(
@@ -447,5 +447,144 @@ export function week9(): void {
     const del = await api().delete(`/sales-invoices/${si9}`, ctx.w9token);
     expectStatus(del, 200);
     expect(await entriesOf(api(), 'SI-2026-000009', ctx.w9token)).toEqual([]);
+  });
+  it('W9-7 POST /supplier { name: "شركة النيل للأدوات" } (@w9supplier) -> POST /purchase-invoices CREDIT, Maadi: 12 paste x 20 + 2 electric x 380, no rates -> 201 PI-2026-000002 (@w9pi2): 1000 / 0 / 33.60 / 1033.60, header null, lines paste 14 / electric 0 (the products), taxes [{ 0, 760.00, 0.00 }, { 14, 240.00, 33.60 }]; a line rate 100.5 -> 400 VALIDATION_FAILED field lines.0.taxPercent (nothing saved, no PI number used). Post -> JE-2026-000041 (1033.60): 1104 Dr 1000, 1105 Dr 33.60, 2101 Cr 1033.60 (the tax is never part of the cost); النيل 1033.60; Maadi averages: paste 23.5 (40 pieces), electric 390 (4 pieces)', async () => {
+    const sup = dataOf(
+      await post('/supplier', { name: 'شركة النيل للأدوات' }),
+      201,
+    );
+    ctx.w9supplier = id(sup.id);
+
+    const body = (paste: object = {}) => ({
+      invoiceDate: '2026-12-07',
+      paymentType: 'CREDIT',
+      supplierId: ctx.w9supplier,
+      branchId: ctx.w2branch,
+      warehouseId: ctx.w2warehouse,
+      lines: [
+        pieces(ctx.w7paste, 12, { unitCost: 20, ...paste }),
+        pieces(ctx.w8electric, 2, { unitCost: 380 }),
+      ],
+    });
+    expectError(
+      await post('/purchase-invoices', body({ taxPercent: 100.5 })),
+      400,
+      'VALIDATION_FAILED',
+      'lines.0.taxPercent',
+    );
+
+    const d = dataOf(await post('/purchase-invoices', body()), 201);
+    ctx.w9pi2 = id(d.id);
+    expect([d.code, d.status]).toEqual(['PI-2026-000002', 'DRAFT']);
+    expect(head(d)).toEqual(['1000', '0', '33.6', '1033.6', null]);
+    expect(rates(d)).toEqual({ [P]: '14', [E]: '0' });
+    expect(taxes(d)).toEqual([
+      ['0', '760.00', '0.00'],
+      ['14', '240.00', '33.60'],
+    ]);
+    const lines = list(d.lines);
+    ctx.w9pi2lines = [ctx.w7paste, ctx.w8electric].map((productId) =>
+      id(lines.find((l) => text(l.productId) === productId)!.id),
+    );
+
+    const found = list(
+      (await get(`/purchase-invoices?supplierId=${ctx.w9supplier}`)).items,
+    );
+    expect(found.map((x) => [x.code, x.taxPercent, x.taxes])).toEqual([
+      ['PI-2026-000002', null, undefined],
+    ]);
+
+    const posted = dataOf(
+      await post(`/purchase-invoices/${ctx.w9pi2}/post`),
+      201,
+    );
+    expect(posted.status).toBe('POSTED');
+    expect(head(posted)).toEqual(['1000', '0', '33.6', '1033.6', null]);
+    expect(taxes(posted)).toEqual(taxes(d));
+    expect(await entryOf('PI-2026-000002')).toEqual([
+      'JE-2026-000041',
+      '1033.6',
+      '1033.6',
+      ['1104 Dr 1000', '1105 Dr 33.6', '2101 Cr 1033.6'],
+    ]);
+    expect((await get(`/supplier/${ctx.w9supplier}`)).balance).toBe('1033.60');
+    for (const [productId, quantity, avgCost] of [
+      [ctx.w7paste, '40', '23.5'],
+      [ctx.w8electric, '4', '390'],
+    ]) {
+      const card = await itemCard(
+        api(),
+        productId,
+        ctx.w2warehouse,
+        ctx.w9token,
+      );
+      expect([card.quantity, card.avgCost]).toEqual([quantity, avgCost]);
+    }
+  });
+
+  it('W9-8 POST /purchase-returns DRAFT of PI-2026-000002: 2 paste + 1 electric -> 201 PR-2026-000002: 420 / 0 / 5.60 / 425.60, header null, lines paste 14 / electric 0 (their invoice lines\' rates), taxes [{ 0, 380.00, 0.00 }, { 14, 40.00, 5.60 }]. A rate sent on a LINKED line is ignored (still 14). PATCH unlinked (purchaseInvoiceId null, the same lines with product / unit / cost and no rate) -> decision 3: the products\' rates, the same 420 / 5.60 / 425.60; PATCH { taxPercent: 0 } without lines -> every line 0 (0 / 420, header "0"). DELETE -> 200; no entry of PR-2026-000002 at all; the averages stay 23.5 / 390', async () => {
+    const [paste, electric] = ctx.w9pi2lines;
+    const linked = (pasteRest: object = {}) => [
+      { purchaseInvoiceLineId: paste, quantity: 2, ...pasteRest },
+      { purchaseInvoiceLineId: electric, quantity: 1 },
+    ];
+    const d = dataOf(
+      await post('/purchase-returns', {
+        returnDate: '2026-12-07',
+        purchaseInvoiceId: ctx.w9pi2,
+        lines: linked(),
+      }),
+      201,
+    );
+    const pr2 = id(d.id);
+    expect([d.code, d.status]).toEqual(['PR-2026-000002', 'DRAFT']);
+    expect(head(d)).toEqual(['420', '0', '5.6', '425.6', null]);
+    expect(rates(d)).toEqual({ [P]: '14', [E]: '0' });
+    expect(taxes(d)).toEqual([
+      ['0', '380.00', '0.00'],
+      ['14', '40.00', '5.60'],
+    ]);
+
+    const edit = async (body: object) =>
+      dataOf(await patch(`/purchase-returns/${pr2}`, body), 200);
+
+    // a rate on a linked line: ignored (the invoice line's rate wins)
+    let e = await edit({ lines: linked({ taxPercent: 0 }) });
+    expect(rates(e)).toEqual({ [P]: '14', [E]: '0' });
+    expect(head(e)).toEqual(['420', '0', '5.6', '425.6', null]);
+    // not linked: decision 3 (no rate sent -> the products' rates)
+    e = await edit({
+      purchaseInvoiceId: null,
+      supplierId: ctx.w9supplier,
+      branchId: ctx.w2branch,
+      warehouseId: ctx.w2warehouse,
+      lines: [
+        pieces(ctx.w7paste, 2, { unitCost: 20 }),
+        pieces(ctx.w8electric, 1, { unitCost: 380 }),
+      ],
+    });
+    expect(e.purchaseInvoiceId).toBeNull();
+    expect(rates(e)).toEqual({ [P]: '14', [E]: '0' });
+    expect(head(e)).toEqual(['420', '0', '5.6', '425.6', null]);
+    // a header rate without lines: every line takes it
+    e = await edit({ taxPercent: 0 });
+    expect(rates(e)).toEqual({ [P]: '0', [E]: '0' });
+    expect(head(e)).toEqual(['420', '0', '0', '420', '0']);
+
+    const del = await api().delete(`/purchase-returns/${pr2}`, ctx.w9token);
+    expectStatus(del, 200);
+    expect(await entriesOf(api(), 'PR-2026-000002', ctx.w9token)).toEqual([]);
+    for (const [productId, avgCost] of [
+      [ctx.w7paste, '23.5'],
+      [ctx.w8electric, '390'],
+    ]) {
+      const card = await itemCard(
+        api(),
+        productId,
+        ctx.w2warehouse,
+        ctx.w9token,
+      );
+      expect(card.avgCost).toBe(avgCost);
+    }
   });
 }

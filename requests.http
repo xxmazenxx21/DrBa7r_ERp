@@ -3022,7 +3022,8 @@ Authorization: Bearer {{w8token}}
 # every document LINE (doc/week9/00-overview.txt, doc/week9/tax-per-line.txt).
 # A document whose lines all have ONE rate gives EXACTLY the old numbers.
 # Task 1: W9-0, W9-1 (the rate of the products); Task 2: W9-2 ... W9-6 (the
-# sales documents); Tasks 3 - 4 add W9-7 ... W9-11.
+# sales documents); Task 3: W9-7, W9-8 (the purchase documents); Task 4 adds
+# W9-9 ... W9-11.
 
 ### W9-0 Login as admin -> 201, data.access_token (@w9token)
 # @name w9login
@@ -3286,15 +3287,111 @@ Authorization: Bearer {{w9token}}
 DELETE {{baseUrl}}/sales-invoices/{{w9si9.response.body.$.data.id}}
 Authorization: Bearer {{w9token}}
 
+### W9-7 A new supplier شركة النيل للأدوات -> 201 (@w9supplier)
+# @name w9supplier
+POST {{baseUrl}}/supplier
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{ "name": "شركة النيل للأدوات" }
+
+### W9-7 A line rate 100.5 -> 400 VALIDATION_FAILED, field lines.0.taxPercent (nothing saved, no PI number used)
+POST {{baseUrl}}/purchase-invoices
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{
+  "invoiceDate": "2026-12-07",
+  "paymentType": "CREDIT",
+  "supplierId": "{{w9supplier.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "lines": [ { "productId": "{{w7paste.response.body.$.data.product.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 12, "unitCost": 20, "taxPercent": 100.5 } ]
+}
+
+### W9-7 The purchase: CREDIT, Maadi, 12 paste x 20 + 2 electric x 380, NO rates -> 201, PI-2026-000002 DRAFT (@w9pi2): subTotal 1000, taxValue 33.6, netTotal 1033.6, header taxPercent null; lines paste 14 / electric 0 (the products' rates); taxes [{ "0", "760.00", "0.00" }, { "14", "240.00", "33.60" }]
+# @name w9pi2
+POST {{baseUrl}}/purchase-invoices
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{
+  "invoiceDate": "2026-12-07",
+  "paymentType": "CREDIT",
+  "supplierId": "{{w9supplier.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "lines": [
+    { "productId": "{{w7paste.response.body.$.data.product.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 12, "unitCost": 20 },
+    { "productId": "{{w8electric.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 2, "unitCost": 380 }
+  ]
+}
+
+### W9-7 Post it -> 201 POSTED; JE-2026-000041 (1033.6 each side): 1104 Dr 1000, 1105 Dr 33.6, 2101 Cr 1033.6 (the tax is never part of the cost); النيل 1033.60
+POST {{baseUrl}}/purchase-invoices/{{w9pi2.response.body.$.data.id}}/post
+Authorization: Bearer {{w9token}}
+
+### W9-7 (read) The paste in Maadi -> quantity 40, avgCost 23.5 (= (28 x 25 + 12 x 20) / 40)
+GET {{baseUrl}}/stock-movements/item-card?productId={{w7paste.response.body.$.data.product.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
+Authorization: Bearer {{w9token}}
+
+### W9-7 (read) The electric brush in Maadi -> quantity 4, avgCost 390 (= (2 x 400 + 2 x 380) / 4)
+GET {{baseUrl}}/stock-movements/item-card?productId={{w8electric.response.body.$.data.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
+Authorization: Bearer {{w9token}}
+
+### W9-8 A DRAFT purchase return of PI-2026-000002: 2 paste + 1 electric -> 201, PR-2026-000002 (@w9pr2): subTotal 420, taxValue 5.6, netTotal 425.6, header null; lines paste 14 / electric 0 (their invoice lines' rates); taxes [{ "0", "380.00", "0.00" }, { "14", "40.00", "5.60" }]
+# The line ids: lines[] of W9-7's answer (pick the paste and the electric brush by productId).
+# @name w9pr2
+POST {{baseUrl}}/purchase-returns
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{
+  "returnDate": "2026-12-07",
+  "purchaseInvoiceId": "{{w9pi2.response.body.$.data.id}}",
+  "lines": [
+    { "purchaseInvoiceLineId": "{{w9pi2.response.body.$.data.lines[0].id}}", "quantity": 2 },
+    { "purchaseInvoiceLineId": "{{w9pi2.response.body.$.data.lines[1].id}}", "quantity": 1 }
+  ]
+}
+
+### W9-8 PATCH unlinked (no invoice): the same lines with product / unit / cost and no rate -> 200: decision 3, the products' rates (paste 14, electric 0), the same 420 / 5.6 / 425.6, purchaseInvoiceId null
+PATCH {{baseUrl}}/purchase-returns/{{w9pr2.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{
+  "purchaseInvoiceId": null,
+  "supplierId": "{{w9supplier.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "lines": [
+    { "productId": "{{w7paste.response.body.$.data.product.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 2, "unitCost": 20 },
+    { "productId": "{{w8electric.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 1, "unitCost": 380 }
+  ]
+}
+
+### W9-8 PATCH a header rate without lines -> 200: every line 0 (taxValue 0, netTotal 420, header "0")
+PATCH {{baseUrl}}/purchase-returns/{{w9pr2.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w9token}}
+
+{ "taxPercent": 0 }
+
+### W9-8 Delete the draft -> 200; no entry of PR-2026-000002 at all; the averages stay 23.5 / 390
+DELETE {{baseUrl}}/purchase-returns/{{w9pr2.response.body.$.data.id}}
+Authorization: Bearer {{w9token}}
+
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after all the big tests; same data)
 ### =====================================================================
 # Every MORE EXAMPLES section (Weeks 2 - 8) runs AFTER all the big tests
 # (W2-0 ... W8-23 on an empty database, then W9-0 ... ; W9-0 / W9-1 make no
 # document and no entry, they only give the brush, the paste and the service
-# the rate 14; since Week 9 Task 2, W9-2 ... W9-6 add SQ-2026-000002,
-# SI-2026-000008 / 000009, SR-2026-000003 and JE-2026-000039 / 000040: the
-# numbers below are still the ones after W8-23, Week 9 Task 5 rewrites them),
+# the rate 14; since Week 9 Tasks 2 / 3, W9-2 ... W9-8 add SQ-2026-000002,
+# SI-2026-000008 / 000009, SR-2026-000003, PI-2026-000002, PR-2026-000002 and
+# JE-2026-000039 ... 000041: the numbers below are still the ones after
+# W8-23, Week 9 Task 5 rewrites them),
 # from here to the end of the file, in order, on the same data.
 # The numbers in the comments are the ones of that run, checked on 2026-12-07 (the fixed clock of the e2e): trial balance
 # 19,871.80, cash 1101 4,742.56, بنك مصر 110201 4,495.00, Maadi فرشة 46,

@@ -66,7 +66,9 @@ Header fields (Arabic label = what the screen shows)
   subTotal              الإجمالي          server
   discountPercent       نسبة الخصم %      user     optional, 0-100, max 2 decimals
   discountValue         قيمة الخصم        server   (or yours, if you send no discountPercent)
-  taxPercent            نسبة الضريبة %    user     optional, 0-100 (e.g. 14)
+  taxPercent            نسبة الضريبة %    user     optional, 0-100 (e.g. 14). Since Week 9 Task 3:
+                                                 OLD screens only (the rate of lines sent without one);
+                                                 SAVED as the lines' common rate, or null (they differ)
   taxValue              قيمة الضريبة      server
   netTotal              الصافي            server
   convertedToInvoiceId  الفاتورة الناتجة   server   set when the quotation becomes an invoice
@@ -89,6 +91,8 @@ Line fields (البنود)
   discountPercent  نسبة خصم البند %    user     optional, 0-100   } send ONE of them,
   discountValue    قيمة خصم البند      user     optional, >= 0    } not both
   lineTotal        إجمالي البند        server   quantity x unitPrice - line discount
+  taxPercent       نسبة الضريبة %      user     optional (Week 9), 0-100, 2 decimals; not sent / null ->
+                                              the header's sent, else the product's (see "Week 9" above)
   notes            ملاحظات            user     optional, max 250
 
 Totals (the example from the task)
@@ -98,6 +102,30 @@ Totals (the example from the task)
   Header discount: a discountPercent above 0 wins; otherwise discountValue
   (a fixed amount) is used. To switch from a percent to a fixed discount send
   "discountPercent": 0 with "discountValue", or only "discountValue".
+
+Week 9: the tax per LINE (since Week 9 Task 3; doc/week9/tax-per-line.txt)
+-------------------------------------------------------------------------
+  The same rules as the sales documents (Week 9 Task 2):
+  - Every line has its own taxPercent (0-100, 2 decimals), saved on the line
+    (a snapshot: a later change of the product's rate doesn't touch it).
+  - The rate of a line on create (decision 3): the line's taxPercent if sent
+    (not null) -> else the header taxPercent SENT IN THE SAME REQUEST (old
+    screens) -> else the product's taxPercent (ONE rate per product for
+    buying and selling, decision 1).
+  - PATCH with "lines": the line's -> the header taxPercent sent now -> the
+    STORED header taxPercent (if not null) -> the product's. PATCH without
+    "lines" but with taxPercent: every current line takes it (the old
+    meaning). PATCH with neither: the stored line rates.
+  - The header taxPercent is SAVED as the rate shared by all the lines, or
+    null when they differ (decision 4).
+  - Totals (calcDocumentTotals): the net (subTotal - discountValue) is spread
+    over the rates (ascending, by the sum of their lines; the last rate takes
+    the rest), each rate's tax = m2(its part x rate / 100), taxValue = the sum.
+    All the lines with ONE rate = exactly the old formula.
+  - The answer of ONE document (create, get one, update, status, convert) has
+    "taxes": [{ "taxPercent", "taxableAmount", "taxValue" }], one row per rate
+    (0 included), ascending, computed when it is read (never stored). The
+    list has the header taxPercent only.
 
 Quotation object (create / update / get one / status)
 -----------------------------------------------------
@@ -140,12 +168,14 @@ Quotation object (create / update / get one / status)
       "discountPercent": null,
       "discountValue": null,
       "lineTotal": "1500",
+      "taxPercent": "14",                    <-- Week 9: the line's rate
       "notes": null,
       "product": { "id": "cmx1prod01", "code": "PRD-123456", "name": "فرشة", "itemType": "STOCK" },
       "itemUnit": { "id": "cmx1unitcarton", "code": "unit-482913", "name": "كرتونة" }
     }
   ],
-  "isExpired": false
+  "isExpired": false,
+  "taxes": [ { "taxPercent": "14", "taxableAmount": "1350.00", "taxValue": "189.00" } ]   <-- Week 9
 }
 Dates are returned as "YYYY-MM-DDT00:00:00.000Z": use the first 10 characters.
 
@@ -235,6 +265,12 @@ PURCHASE QUOTATION APIs
                 Not sent = the lines stay. Totals are always computed again.
                 null clears validUntil / warehouseId / notes; null on other
                 fields -> 400.
+                The line rates (Week 9 Task 3): with "lines" -> each line's
+                taxPercent, else the header taxPercent sent now, else the
+                STORED header taxPercent (if not null), else the product's;
+                no "lines" but taxPercent -> every current line takes it;
+                neither -> the stored line rates. Header taxPercent null ->
+                400 (don't send it back from the answer).
 
    Request Example:
    { "discountValue": 100, "lines": [ { "productId": "...", "itemUnitId": "...", "quantity": 12, "unitPrice": 145 } ] }
@@ -269,7 +305,9 @@ PURCHASE QUOTATION APIs
    URL: /purchase-quotations/:id/convert-to-invoice
    Description: An ACCEPTED quotation becomes a DRAFT purchase invoice
                 (doc/week2/purchase-invoices.txt) with the same supplier,
-                branch, lines (unitPrice -> unitCost), discounts and tax, in
+                branch, lines (unitPrice -> unitCost; every line keeps its
+                quotation line's taxPercent, Week 9 decision 7: the header
+                rate is not used), discounts, in
                 the DEFAULT currency (rate 1). The quotation becomes CONVERTED
                 and convertedToInvoiceId points to the invoice; the invoice has
                 "convertedFromQuotation": { "id", "code" }. All or nothing: if

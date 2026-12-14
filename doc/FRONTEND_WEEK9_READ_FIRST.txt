@@ -3,13 +3,13 @@ FRONTEND - READ THIS FIRST (Week 9 backend changes: the tax per product and per 
 
 >>> Check the "Last update" line below after every pull.
 
-Last update: Week 9 Task 2 (the SALES documents use the line rates):
-sales quotations, invoices (+ convert-to-invoice) and returns take a rate
-per LINE, the header taxPercent may be null, and the answer of one document
-has a "taxes" table (PART 0 entries 0.5 - 0.9, PART 2). No old number
-changes: a document whose lines have ONE rate gives exactly the old totals.
-The purchase documents follow in Task 3.
-(Task 1: the product's rate, PART 1 + entries 0.1 - 0.4.)
+Last update: Week 9 Task 3 (the PURCHASE documents use the line rates):
+purchase quotations, invoices (+ convert-to-invoice) and returns take a rate
+per LINE exactly like the sales documents (PART 0 entries 0.10 - 0.12,
+PART 3). No old number changes; the purchase cost and the average cost never
+include the tax.
+(Task 1: the product's rate, PART 1 + entries 0.1 - 0.4. Task 2: the sales
+documents, PART 2 + entries 0.5 - 0.9.)
 
 HOW TO READ WEEK 9 (in this order):
   1. PART 0 below: the changes to the screens you already built (Weeks 1 - 8).
@@ -19,11 +19,13 @@ HOW TO READ WEEK 9 (in this order):
      totals are computed (with the examples you can check your preview with).
   4. PART 1 below: the product's rate and the bulk edit.
      PART 2 below: the sales documents (a tax % column on every line).
+     PART 3 below: the purchase documents (the same column).
   5. requests.http "WEEK 9 - THE BIG TEST" (the same steps as the e2e).
 
 The APIs in detail: doc/week1/products.txt (the product's taxPercent + 7)
 PATCH /products/tax-percent); doc/week3/sales-quotations.txt,
-sales-invoices.txt, sales-returns.txt (section "Week 9").
+sales-invoices.txt, sales-returns.txt, doc/week2/purchase-quotations.txt,
+purchase-invoices.txt, purchase-returns.txt (section "Week 9").
 Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks).
 Week 8 stays in doc/FRONTEND_WEEK8_READ_FIRST.txt.
 
@@ -149,6 +151,51 @@ body, what you must do and a suggested Arabic message.
             taxes table (PART 2 C).
 
 
+0.10 Purchase quotation / invoice screens - a rate per line (Task 3)
+    Requests: POST / PATCH /purchase-quotations, POST / PATCH
+              /purchase-invoices, POST /purchase-quotations/:id/convert-to-invoice
+    BEFORE: one header "taxPercent" (not sent = 0%) on the whole document;
+            the converted invoice took the quotation's header rate.
+    AFTER:  exactly the sales rules (0.5, 0.6, 0.8): every line may send
+            "taxPercent"; a line's rate = its taxPercent -> else the header
+            taxPercent sent in the same request -> else the product's rate
+            (PATCH with lines: -> else the STORED header rate (if not null)
+            -> else the product's; PATCH without lines: the stored line rates,
+            or the header rate sent for every line). An old screen that sends
+            the header rate gets exactly the old numbers; an old screen that
+            sends NO header rate now gets the products' rates (before: 0).
+            The converted invoice's lines keep their quotation lines' rates.
+            The stock cost and the average cost never include the tax (as
+            before): PI-2026-000002 (paste 14% + electric 0%) -> averages
+            23.5 and 390.
+    You must: switch to PART 3 (a tax % column on each line, filled from the
+            product; stop sending the header taxPercent).
+
+0.11 Purchase documents - the answers: header taxPercent may be null, "taxes" (Task 3)
+    Requests: every answer of ONE purchase quotation / invoice / return (GET
+              /:id, create, update, status, post, cancel, convert) and the
+              lists
+    BEFORE: "taxPercent": "14" on the header, always a string.
+    AFTER:  as in 0.7: the header taxPercent = the lines' common rate or
+            null; the answer of ONE document has "taxes" [{ taxPercent,
+            taxableAmount, taxValue }] (the lists don't).
+    You must: show «متعددة» for a null header rate; the taxes table under
+            the totals and on the print (PART 3).
+
+0.12 Purchase returns - the rate per line (Task 3)
+    Requests: POST / PATCH /purchase-returns, every answer
+    BEFORE: linked: the invoice's header rate; not linked: the header rate
+            sent (0 if none).
+    AFTER:  linked: every line takes its invoice LINE's rate (a taxPercent
+            sent on a linked line is ignored, like its productId / unitCost);
+            the discount share is unchanged. Not linked: like an invoice
+            (0.10): lines[].taxPercent -> the header sent -> the product's.
+            The header taxPercent = the lines' common rate or null; "taxes"
+            as in 0.11. Example: 2 paste (14%) + 1 electric (0%) of
+            PI-2026-000002 -> 420 / 0 / 5.6 / 425.6.
+    You must: linked: show the rate read-only (from the invoice line); not
+            linked: an editable rate column filled from the product (PART 3).
+
 =====================================================================
 PART 1 - PRODUCTS: THE TAX RATE (نسبة الضريبة) + THE BULK EDIT (Task 1)
 =====================================================================
@@ -261,3 +308,54 @@ C) Sales return screen
         "netTotal": "693.31", "taxPercent": null,
         "taxes": [ { "taxPercent": "0", "taxableAmount": "617.50", "taxValue": "0.00" },
                    { "taxPercent": "14", "taxableAmount": "66.50", "taxValue": "9.31" } ]
+
+
+=====================================================================
+PART 3 - PURCHASE DOCUMENTS: A TAX % COLUMN ON EVERY LINE (Task 3)
+=====================================================================
+Screens: عرض سعر شراء, فاتورة شراء, مرتجع شراء (and their print).
+Exactly the rules and the layout of PART 2 (sales); only the differences
+are written here. The APIs: doc/week2/purchase-quotations.txt,
+purchase-invoices.txt, purchase-returns.txt ("Week 9").
+
+A) Quotation and invoice forms: as PART 2 A).
+   - A column «الضريبة %» on every line, filled with the product's
+     taxPercent when a product is picked (ONE rate per product for buying and
+     selling), editable (0 - 100, 2 decimals). Always send it on every line;
+     stop sending the header taxPercent.
+     POST /purchase-invoices
+     {
+       "invoiceDate": "2026-12-07", "paymentType": "CREDIT",
+       "supplierId": "...", "branchId": "...", "warehouseId": "...",
+       "lines": [
+         { "productId": "<paste>", "itemUnitId": "<piece>", "quantity": 12, "unitCost": 20, "taxPercent": 14 },
+         { "productId": "<electric>", "itemUnitId": "<piece>", "quantity": 2, "unitCost": 380, "taxPercent": 0 }
+       ]
+     }
+     -> 201 PI-2026-000002: "subTotal": "1000", "taxValue": "33.6",
+        "netTotal": "1033.6", "taxPercent": null,
+        "taxes": [ { "taxPercent": "0", "taxableAmount": "760.00", "taxValue": "0.00" },
+                   { "taxPercent": "14", "taxableAmount": "240.00", "taxValue": "33.60" } ]
+   - Convert to invoice: nothing to send; the invoice lines keep the
+     quotation lines' rates.
+   - The cost: the tax is NOT part of the purchase cost (stockUnitCost, the
+     average cost and the item card are without tax, as before). After the
+     post above: Maadi paste 40 @ 23.5, electric 4 @ 390.
+   - Errors: as PART 2 A) (400 VALIDATION_FAILED field lines.N.taxPercent).
+
+B) The totals area and the print: as PART 2 B) (header «متعددة» when null,
+   the taxes table from "taxes").
+
+C) Purchase return screen
+   - LINKED to an invoice (purchaseInvoiceId): the rate column is READ-ONLY,
+     each line shows its invoice line's rate (lines[].taxPercent; on the
+     form, from GET /purchase-invoices/:id lines). Don't send taxPercent on
+     a linked line (it is ignored).
+   - NOT linked: an editable rate column like A) (filled from the product);
+     send it on every line.
+   - Show the "taxes" table like B).
+     Example (a linked draft): 2 paste (14%) + 1 electric (0%) of
+     PI-2026-000002 -> "subTotal": "420", "taxValue": "5.6", "netTotal":
+     "425.6", "taxPercent": null,
+     "taxes": [ { "taxPercent": "0", "taxableAmount": "380.00", "taxValue": "0.00" },
+                { "taxPercent": "14", "taxableAmount": "40.00", "taxValue": "5.60" } ]

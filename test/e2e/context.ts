@@ -102,6 +102,9 @@ export interface Context {
   w9si8: string; // its invoice SI-2026-000008 (W9-4)
   w9si8lines: string[]; // its 4 line ids: brush, paste, electric, fee (W9-4)
   w9sr3: string; // the return SR-2026-000003 (W9-5)
+  w9supplier: string; // شركة النيل للأدوات (W9-7)
+  w9pi2: string; // the purchase invoice PI-2026-000002 (W9-7)
+  w9pi2lines: string[]; // its 2 line ids: paste, electric (W9-7)
 }
 
 export const ctx = {} as Context;

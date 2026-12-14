@@ -4,6 +4,7 @@ import {
   IsOptional,
   IsPositive,
   IsString,
+  Max,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -51,6 +52,19 @@ export class PurchaseReturnLineDto {
   @Min(0)
   @MaxDecimalPlaces(4)
   unitCost?: number;
+
+  // نسبة الضريبة % of THIS line (0-100, 2 decimals), Week 9. Not sent (or
+  // null) -> the header taxPercent sent in the same request (old screens),
+  // else the product's taxPercent. Saved on the line (a snapshot).
+  // Not linked only: a linked line takes its invoice line's rate (a value
+  // sent there is ignored, like productId / itemUnitId / unitCost).
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  @MaxDecimalPlaces(2)
+  taxPercent?: number | null;
 
   // ملاحظات
   @IsOptional()

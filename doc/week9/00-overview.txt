@@ -233,3 +233,16 @@ Task 2 (done) - the sales documents
     taxValue }] (withTaxes: computed from the stored lines, never stored).
   - Nothing else changed (entries, credit limit, cash box, refunds, vehicle
     day, daily report, Dashboard). e2e W9-2 ... W9-6; no old number changed.
+
+
+Task 3 (done) - the purchase documents
+--------------------------------------
+  - Purchase quotations, invoices (+ convert) and returns: the same rules
+    and helpers as Task 2 (lineRates, patchHeaderRate, withTaxes,
+    calcDocumentTotals); no document uses calcTotals any more.
+  - Purchase returns: linked -> every line its invoice line's rate (a rate
+    sent on a linked line is ignored), the discount share unchanged; not
+    linked -> decision 3 like an invoice (PATCH: the owner's rule).
+  - The cost never includes the tax: PI-2026-000002 -> Maadi paste 23.5,
+    electric 390; the entry 1105 = taxValue (JE-2026-000041). e2e W9-7,
+    W9-8; no old number changed.

@@ -55,6 +55,17 @@ export class PurchaseQuotationLineDto {
   @MaxDecimalPlaces(4)
   discountValue?: number | null;
 
+  // نسبة الضريبة % of THIS line (0-100, 2 decimals), Week 9. Not sent (or
+  // null) -> the header taxPercent sent in the same request (old screens),
+  // else the product's taxPercent. Saved on the line (a snapshot).
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  @MaxDecimalPlaces(2)
+  taxPercent?: number | null;
+
   // ملاحظات
   @IsOptional()
   @Trim()

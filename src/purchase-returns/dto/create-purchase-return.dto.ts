@@ -75,7 +75,10 @@ export class CreatePurchaseReturnDto {
   @MaxDecimalPlaces(2)
   discountValue?: number;
 
-  // نسبة الضريبة % (not linked only; linked -> from the invoice)
+  // نسبة الضريبة % (not linked only; linked -> every line its invoice line's
+  // rate). OLD screens (Week 9): the rate of every line that has no
+  // taxPercent of its own (instead of the product's); the saved header
+  // taxPercent = the lines' common rate, or null when they differ.
   @IsOptionalNotNull()
   @Type(() => Number)
   @IsNumber()

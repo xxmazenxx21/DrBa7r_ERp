@@ -6,9 +6,9 @@ import { DecimalInput, discountOf } from './document-totals';
 /**
  * Week 9: the tax rate per LINE (الضريبة لكل صنف). PURE functions, no
  * database: the ONE place that computes a document's totals once the lines
- * carry their own rate. Since Task 2 the sales quotations, invoices and
- * returns compute here; calcTotals of document-totals.ts stays for the
- * purchase documents until Task 3 moves them here too.
+ * carry their own rate. All 6 documents compute here (sales since Task 2,
+ * purchases since Task 3); calcTotals of document-totals.ts stays only as
+ * the reference of the old one-rate formula (the property test of the spec).
  *
  *   lineTotal      = calcLine(...)                     (4 decimals, unchanged)
  *   subTotal       = sum of the line totals              (2 decimals)

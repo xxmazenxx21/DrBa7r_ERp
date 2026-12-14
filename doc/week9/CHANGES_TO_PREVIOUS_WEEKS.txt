@@ -22,7 +22,7 @@ One section per task. Each entry says:
 Every Week 9 task updates this file in the same commit. The files of Weeks 4 -
 8 stay as they are.
 
-Last update: Week 9 Task 2 (tax per line - sales quotations, invoices, returns).
+Last update: Week 9 Task 3 (tax per line - purchase quotations, invoices, returns).
 
 
 =====================================================================
@@ -241,6 +241,94 @@ after: W9-2 ... W9-6 added; npm test 221 -> 225.)
     Week          : all
     Change        : "Week 9 progress": Task 2 done (+ the corrected PATCH
                     rule); the tax-per-line rule line; the log; the sales
+                    modules' sections.
+    Why           : the project rules.
+    Frontend      : no.
+
+
+=====================================================================
+Task 3 - the purchase documents: a rate per line
+=====================================================================
+(Weeks 2 - 8 of the big test and W9-0 ... W9-6 end with the SAME numbers:
+old expected values changed: none. e2e 209 + 1 skipped before, 211 + 1
+skipped after: W9-7, W9-8 added; npm test 225 (no new unit test: the same
+helpers as Task 2).)
+
+3.1 File / module : src/purchase-quotations (service,
+                    dto/purchase-quotation-line.dto.ts,
+                    dto/create-purchase-quotation.dto.ts comment)
+    Week          : Week 2
+    Change        : BEFORE: totals = calcTotals(lines, discount, header rate);
+                    every line saved with the header's rate. AFTER: the same
+                    as the sales quotations (Task 2.1 / 2.4): optional
+                    lines[].taxPercent, lineRates (create), patchHeaderRate
+                    (PATCH with lines), the stored line rates (PATCH without
+                    lines), calcDocumentTotals, the header = common rate or
+                    null, "taxes" (withTaxes). Convert: the quotation lines'
+                    rates, no header rate.
+    Why           : Week 9 decisions 2 - 5, 7; the owner's PATCH rule.
+    Frontend      : yes: see PART 0 entries 0.10, 0.11.
+
+3.2 File / module : src/purchase-invoices (service,
+                    dto/purchase-invoice-line.dto.ts,
+                    dto/create-purchase-invoice.dto.ts comment)
+    Week          : Week 2
+    Change        : the same as 3.1 (create, PATCH, createFromQuotation: no
+                    header rate, every line its quotation line's). Post /
+                    cancel / the stock cost / the average / the entry (1105 =
+                    taxValue) / the supplier balance: untouched.
+    Why           : Week 9 decisions 2 - 5, 7, 8.
+    Frontend      : yes: see PART 0 entries 0.10, 0.11.
+
+3.3 File / module : src/purchase-returns (service, dto/purchase-return-line.dto.ts,
+                    dto/create-purchase-return.dto.ts comment)
+    Week          : Week 2
+    Change        : BEFORE: linked -> every line and the tax = the invoice's
+                    HEADER rate; not linked -> the header rate sent (0 if
+                    none). AFTER: linked -> every line takes its invoice
+                    line's taxPercent (a rate sent on a linked line is ignored,
+                    like its productId / unitCost), the discount share
+                    unchanged; not linked -> optional lines[].taxPercent,
+                    lineRates(line, header sent (PATCH: patchHeaderRate),
+                    product); PATCH without lines -> the stored line rates (or
+                    the header rate sent for every line); totals =
+                    calcDocumentTotals; header = common rate or null; "taxes".
+    Why           : Week 9 decisions 3, 6.
+    Frontend      : yes: see PART 0 entry 0.12.
+
+3.4 File / module : src/utils/document/document-totals.ts,
+                    document-lines.ts (comments only)
+    Week          : Week 2
+    Change        : calcTotals: "no document uses it any more; kept as the
+                    reference of the old formula"; headerDiscount: "for
+                    calcDocumentTotals". No code change.
+    Why           : the comments follow the code.
+    Frontend      : no.
+
+3.5 File / module : doc/week2/purchase-quotations.txt, purchase-invoices.txt,
+                    purchase-returns.txt
+    Week          : Week 2
+    Change        : a section "Week 9: the tax per LINE", the line field
+                    taxPercent, the header taxPercent row, the examples with
+                    lines[].taxPercent + "taxes", the Update / Convert notes;
+                    purchase-invoices.txt: the PI-2026-000002 example (cost
+                    23.5 / 390). The old numbers of the examples are unchanged.
+    Why           : the docs follow the code.
+    Frontend      : yes: see PART 0 entries 0.10 - 0.12.
+
+3.6 File / module : requests.http, test/e2e/context.ts
+    Week          : Weeks 2 - 8 (the file), Week 6 (the harness)
+    Change        : "WEEK 9 - THE BIG TEST" gets W9-7, W9-8; the first note
+                    of the MORE EXAMPLES lists the new documents (PI-2,
+                    PR-2 (deleted), JE-41); ctx.w9supplier, w9pi2, w9pi2lines.
+                    No old step changed.
+    Why           : W9-7, W9-8.
+    Frontend      : no.
+
+3.7 File / module : CLAUDE.md, doc/PROJECT_HISTORY.md, doc/ARCHITECTURE.md
+    Week          : all
+    Change        : "Week 9 progress": Task 3 done; the tax-per-line rule
+                    line (no document uses calcTotals); the log; the purchase
                     modules' sections.
     Why           : the project rules.
     Frontend      : no.
