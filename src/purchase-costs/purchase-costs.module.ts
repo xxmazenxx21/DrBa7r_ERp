@@ -1,0 +1,16 @@
+import { Module } from '@nestjs/common';
+import { PrismaModule } from '../prisma/prisma.module';
+import { NumberingModule } from '../numbering/numbering.module';
+import { AccountsModule } from '../accounts/accounts.module';
+import { AuditModule } from '../audit/audit.module';
+import { PurchaseCostsService } from './purchase-costs.service';
+import { PurchaseCostsController } from './purchase-costs.controller';
+
+// مصاريف الشراء LC (Week 10). AccountsModule for assertCashAccount() (the
+// payee checks shared with VX). Task 3 adds the stock and the journal.
+@Module({
+  imports: [AuditModule, PrismaModule, NumberingModule, AccountsModule],
+  controllers: [PurchaseCostsController],
+  providers: [PurchaseCostsService],
+})
+export class PurchaseCostsModule {}

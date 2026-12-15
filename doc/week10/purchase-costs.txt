@@ -1,0 +1,218 @@
+PURCHASE COSTS (مصاريف الشراء, LC) - Week 10 Task 2 (the draft)
+================================================================
+
+Access (Week 5 permissions, see doc/week5/permissions.txt):
+  GET /purchase-costs, GET /purchase-costs/:id            : purchase-costs.view
+  POST /purchase-costs, PATCH / DELETE /purchase-costs/:id : purchase-costs.create
+  (post / cancel: purchase-costs.post / .cancel, Task 3)
+  - the four keys: مدير and محاسب (and the system administrator).
+  - branch scope (like a document, Week 5), by the document's branchId = its
+    purchase invoice's branch: a user without branches.all sees only his
+    branch's documents (?branchId of another branch -> an empty list);
+    another branch's document -> 404 on every route; a purchase invoice of
+    another branch (POST, or PATCH purchaseInvoiceId) -> 403 FORBIDDEN field
+    purchaseInvoiceId "You can only work on your own branch" (like Week 8).
+  - the cost keys (landedCost, stockCost, cogsCost) are removed from the
+    answers for a user without cost.view (the key is ABSENT, not null).
+
+All answers are { message, data }; errors { statusCode, message, error, code, field }.
+Unknown body / query fields -> 400 "property X should not exist".
+
+What is it?
+-----------
+Money paid to bring the goods of ONE POSTED purchase invoice to the
+warehouse: shipping, customs, clearance, insurance, loading. A document like
+a voucher, numbers LC-2026-000001 (by costDate's year),
+DRAFT -> POSTED -> CANCELLED:
+  - DRAFT     (مسودة): no effect on the stock or the books. Edit and delete only here.
+  - POSTED    (مرحّل): Task 3 (the stock's average and the entry).
+  - CANCELLED (ملغي): Task 3.
+It is PAID from a cash account (cash box / bank), OR ON CREDIT to a supplier
+(the shipping company, the clearance agent, or the goods' own supplier):
+exactly one of the two, with the checks and messages of a vehicle expense
+(VX). No VAT on these lines (decision 12). Base currency only. One invoice
+may have several documents (the shipping bill, then the customs bill).
+
+The amount is spread over the invoice's STOCK lines (a SERVICE line never
+takes a share) on every save (create and PATCH): the allocation is SAVED with
+the document, one row per stock line, in the invoice-line id order (the
+rules: doc/week10/landed-cost.txt):
+  VALUE    (default, بالقيمة)  the weight = stockUnitCost x baseQuantity (the
+                               line's net cost in the warehouse)
+  QUANTITY (بالكمية)            the weight = baseQuantity (the pieces)
+  share = total x weight / sum of the weights, 2 decimals, half-up; the last
+  line takes the rest (the shares add up to the total exactly).
+
+Fields (Arabic label = what the screen shows)
+---------------------------------------------
+  id                string
+  code              string                      رقم المستند: LC-2026-000001 (server)
+  costDate          "2026-12-07T00:00:00.000Z"  التاريخ (send "2026-12-07"; >= the invoice's date)
+  status            DRAFT | POSTED | CANCELLED  الحالة
+  purchaseInvoiceId string                      فاتورة الشراء
+  branchId          string                      الفرع (server: the invoice's)
+  warehouseId       string                      المخزن (server: the invoice's)
+  allocationMethod  VALUE | QUANTITY            طريقة التوزيع (default VALUE)
+  cashAccountId     string | null               اتدفع من (خزنة / بنك)
+  supplierId        string | null               آجل على مورد
+  totalAmount       "150"                       الإجمالي (server: the sum of the lines)
+  reference         string | null               المرجع: رقم البوليصة / الإيصال (max 100)
+  notes             string | null               ملاحظات (max 500)
+  postedDate / postedBy, cancelledDate / cancelledBy (Task 3), createdDate /
+  createdBy, modifiedDate / modifiedBy, deletedAt (null)
+  + objects (list and one document): purchaseInvoice, branch { id, code,
+    name }, warehouse { id, name }, cashAccount { id, code, name } | null,
+    supplier { id, name } | null (one of the two is null).
+
+  lines (البنود, one document only), in id order (= the order they were sent):
+    id, purchaseCostId
+    type     SHIPPING شحن | CUSTOMS جمارك | CLEARANCE تخليص | INSURANCE تأمين |
+             LOADING تحميل وتفريغ | OTHER أخرى
+    amount   "150"   المبلغ (> 0, max 2 decimals)
+    notes    string | null (max 250)
+
+  allocations (التوزيع على الأصناف, one document only), invoice-line id order:
+    id, purchaseCostId
+    purchaseInvoiceLineId  the invoice line
+    productId + product { id, code, name }
+    baseQuantity  "12"     the line's quantity in the primary unit
+    landedCost    "36"     نصيب الصنف (COST KEY)
+    onHandShare   null     نسبة الموجود في المخزن (set on post, Task 3; 6 decimals)
+    stockCost     null     على المخزون (COST KEY, set on post)
+    cogsCost      null     على تكلفة المبيعات (COST KEY, set on post)
+
+  The list item: the header + purchaseInvoice { id, code } + the payee (no
+  lines, no allocations). One document: + purchaseInvoice { id, code,
+  invoiceDate, supplier { id, name } }, lines, allocations, createdByUser /
+  modifiedByUser / postedByUser / cancelledByUser { id, username } | null.
+
+
+POST /purchase-costs   (purchase-costs.create)
+-----------------------------------------------
+Body:
+  {
+    "costDate": "2026-12-07",
+    "purchaseInvoiceId": "<PI-2026-000002>",
+    "allocationMethod": "VALUE",             // optional, default VALUE
+    "supplierId": "<شركة السريع للشحن>",      // OR "cashAccountId": "acc-1101"
+    "reference": "بوليصة 5521",               // optional
+    "notes": null,                           // optional
+    "lines": [ { "type": "SHIPPING", "amount": 150, "notes": null } ]   // 1 to 20
+  }
+The server gives code, status, branchId, warehouseId, totalAmount and the
+allocations: any of them in the body -> 400 "property X should not exist".
+
+201 "Purchase cost created successfully", data = the document (as GET /:id):
+  {
+    "code": "LC-2026-000001", "status": "DRAFT", "costDate": "2026-12-07T00:00:00.000Z",
+    "allocationMethod": "VALUE", "totalAmount": "150", "reference": "بوليصة 5521",
+    "cashAccountId": null, "supplierId": "...",
+    "purchaseInvoice": { "id": "...", "code": "PI-2026-000002",
+                         "invoiceDate": "2026-12-07T00:00:00.000Z",
+                         "supplier": { "id": "...", "name": "شركة النيل للأدوات" } },
+    "cashAccount": null, "supplier": { "id": "...", "name": "شركة السريع للشحن" },
+    "lines": [ { "type": "SHIPPING", "amount": "150", "notes": null, ... } ],
+    "allocations": [
+      { "product": { "name": "معجون نعناع", ... }, "baseQuantity": "12",
+        "landedCost": "36", "onHandShare": null, "stockCost": null, "cogsCost": null, ... },
+      { "product": { "name": "فرشة كهربائية", ... }, "baseQuantity": "2",
+        "landedCost": "114", "onHandShare": null, "stockCost": null, "cogsCost": null, ... }
+    ],
+    ...
+  }
+  (PI-2026-000002: paste 12 x 20 = 240, electric 2 x 380 = 760, 1,000 in all:
+  150 x 240 / 1000 = 36.00, the electric brush the rest 114.00. By QUANTITY:
+  150 x 12 / 14 = 128.57, the rest 21.43.)
+
+The checks, in this order (the first one that fails answers; a refused
+request saves nothing and uses NO LC number):
+  1. the DTO: costDate a date, purchaseInvoiceId a string, allocationMethod
+     VALUE | QUANTITY, lines 1 to 20, every type one of the 6, every amount
+     > 0 with max 2 decimals -> 400 VALIDATION_FAILED, field e.g. lines,
+     lines.0.amount, lines.0.type
+  2. purchaseInvoiceId: an active purchase invoice    -> 400 DOES_NOT_EXIST field purchaseInvoiceId
+     "purchaseInvoiceId does not exist"
+  3. the invoice is POSTED (not DRAFT, not CANCELLED) -> 400 BAD_REQUEST field purchaseInvoiceId
+     "The purchase invoice must be POSTED"
+  4. it has at least one STOCK line                   -> 400 BAD_REQUEST field purchaseInvoiceId
+     "The purchase invoice has no stock lines"
+  5. its branch is the user's (without branches.all)  -> 403 FORBIDDEN field purchaseInvoiceId
+     "You can only work on your own branch"
+  6. costDate >= the invoice's invoiceDate             -> 400 BAD_REQUEST field costDate
+     "costDate must be on or after invoiceDate"
+  7. exactly ONE of cashAccountId / supplierId         -> 400 BAD_REQUEST field cashAccountId
+     "Send cashAccountId OR supplierId" (none, or both)
+  8. cashAccountId: an active account                  -> 400 DOES_NOT_EXIST field cashAccountId
+     ... that is a leaf with isCash                    -> 400 BAD_REQUEST field cashAccountId
+     "cashAccountId must be a cash account (a leaf account with isCash)"
+     supplierId: an active supplier                    -> 400 DOES_NOT_EXIST field supplierId
+  9. the allocation by VALUE when every stock line of the invoice cost 0 (free
+     goods)                                            -> 400 BAD_REQUEST field allocationMethod
+     "The stock lines have no value: use allocationMethod QUANTITY"
+(Steps 7 - 8 are the checks of a vehicle expense: the same code,
+src/utils/document/payee.ts.)
+Audit: CREATE PurchaseCost, entityCode LC-2026-000001, the branch.
+
+
+GET /purchase-costs   (purchase-costs.view)
+--------------------------------------------
+Query (all optional) + page, pageSize:
+  status             DRAFT | POSTED | CANCELLED
+  purchaseInvoiceId  the documents of one invoice (the invoice screen's «مصاريف الشراء» tab)
+  supplierId         the supplier paid on credit (the payee)
+  branchId           (a scoped user: only his own; another -> an empty list)
+  dateFrom, dateTo   costDate, inclusive ("2026-12-01")
+  search             part of the code or the reference (any case)
+200 "Purchase costs returned successfully", data = { items, meta }; newest
+first (costDate, then createdDate). An item = the header + purchaseInvoice
+{ id, code } + branch / warehouse + cashAccount / supplier (no lines, no
+allocations).
+
+
+GET /purchase-costs/:id   (purchase-costs.view)
+------------------------------------------------
+200 "Purchase cost returned successfully", data = the whole document.
+Missing, deleted or another branch's -> 404 NOT_FOUND
+"Purchase cost with id <id> not found".
+
+
+PATCH /purchase-costs/:id   (purchase-costs.create)
+----------------------------------------------------
+DRAFT only. Every field of POST is optional. The request is merged with the
+saved document and the WHOLE document is checked again (steps 1 - 9 above)
+and computed again (the total and the allocation), like a create:
+  - "lines", when sent, REPLACES all the lines (send the full list);
+  - a new purchaseInvoiceId brings its branch, its warehouse and its stock
+    lines (the allocation is made again on the new invoice);
+  - allocationMethod alone re-spreads the same total;
+  - sending cashAccountId clears supplierId and the other way round (unless
+    both are sent: 400 "Send cashAccountId OR supplierId");
+  - null clears cashAccountId / supplierId / reference / notes; null for
+    costDate / purchaseInvoiceId / allocationMethod / lines -> 400
+    VALIDATION_FAILED.
+200 "Purchase cost updated successfully", data = the whole document.
+Not DRAFT -> 409 INVALID_STATUS "This purchase cost is POSTED: only a DRAFT
+purchase cost can be edited" (CANCELLED the same). Missing / another branch's
+-> 404.
+Audit: UPDATE PurchaseCost with the changed header fields + lines { from, to }.
+
+
+DELETE /purchase-costs/:id   (purchase-costs.create)
+-----------------------------------------------------
+DRAFT only, a soft delete (deletedAt). 200 "Purchase cost deleted
+successfully", data null. Not DRAFT -> 409 INVALID_STATUS "This purchase cost
+is POSTED: only a DRAFT purchase cost can be deleted" (a POSTED one is
+cancelled, Task 3). Missing / another branch's -> 404.
+Audit: DELETE PurchaseCost.
+
+
+The example (the big test, W10-1 and W10-2; requests.http "WEEK 10 - THE BIG TEST")
+-------------------------------------------------------------------------------------
+  POST /supplier «شركة السريع للشحن» -> 201.
+  Refused, nothing saved: an unknown invoice; costDate 2026-12-06; both
+  payees; none; acc-1104; lines []; amount 0.
+  POST { PI-2026-000002, supplierId السريع, «بوليصة 5521», SHIPPING 150 }
+    -> LC-2026-000001 DRAFT, totalAmount 150: paste 36.00, electric 114.00.
+  PATCH { allocationMethod: QUANTITY } -> paste 128.57, electric 21.43.
+  PATCH { allocationMethod: VALUE }    -> paste 36.00, electric 114.00.
+  GET ?purchaseInvoiceId=PI-2 -> 1 item. sara (بياع) -> 403.

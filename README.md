@@ -211,6 +211,7 @@ The service runs `scripts/start.js`: it loads the env file and does what the Doc
 >    [`doc/week10/00-overview.txt`](doc/week10/00-overview.txt): the Week 10 plan: why, the 12 decisions, the worked example, the story, the tasks
 >    ([`doc/week10/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week10/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 10 makes to Week 1–9 modules and docs, task by task)
 >    [`doc/week10/landed-cost.txt`](doc/week10/landed-cost.txt): how the amount is spread over the lines, the part still in the warehouse, what happens to the average
+>    [`doc/week10/purchase-costs.txt`](doc/week10/purchase-costs.txt): `/purchase-costs` (مصاريف الشراء LC): every request, answer and error
 > 0000. Week 9 (the tax per product and per document line; Week 9 is done):
 >    [`doc/FRONTEND_WEEK9_READ_FIRST.txt`](doc/FRONTEND_WEEK9_READ_FIRST.txt): what is new / changed in Week 9 (PART 0 = changes to screens you already built; its top says the reading order)
 >    [`doc/week9/00-overview.txt`](doc/week9/00-overview.txt): the Week 9 plan: why, the 12 decisions, the worked example, the story, the tasks

@@ -3551,6 +3551,152 @@ Authorization: Bearer {{w10token}}
 GET {{baseUrl}}/accounts
 Authorization: Bearer {{w10token}}
 
+### W10-1 A new supplier: the shipping company -> 201 (@w10shipper)
+# @name w10shipper
+POST {{baseUrl}}/supplier
+Content-Type: application/json
+Authorization: Bearer {{w10token}}
+
+{
+  "name": "شركة السريع للشحن"
+}
+
+### W10-1 Refused (nothing saved, no LC number used): an unknown purchaseInvoiceId -> 400 DOES_NOT_EXIST field purchaseInvoiceId "purchaseInvoiceId does not exist"
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{w10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "no-such-invoice",
+  "supplierId": "{{w10shipper.response.body.$.data.id}}",
+  "lines": [{ "type": "SHIPPING", "amount": 150 }]
+}
+
+### W10-1 Refused: costDate 2026-12-06, before the invoice (2026-12-07) -> 400 BAD_REQUEST field costDate "costDate must be on or after invoiceDate"
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{w10token}}
+
+{
+  "costDate": "2026-12-06",
+  "purchaseInvoiceId": "{{w9pi2.response.body.$.data.id}}",
+  "supplierId": "{{w10shipper.response.body.$.data.id}}",
+  "lines": [{ "type": "SHIPPING", "amount": 150 }]
+}
+
+### W10-1 Refused: cashAccountId AND supplierId -> 400 BAD_REQUEST field cashAccountId "Send cashAccountId OR supplierId" (the message of VX)
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{w10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{w9pi2.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "supplierId": "{{w10shipper.response.body.$.data.id}}",
+  "lines": [{ "type": "SHIPPING", "amount": 150 }]
+}
+
+### W10-1 Refused: neither -> 400 BAD_REQUEST field cashAccountId "Send cashAccountId OR supplierId"
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{w10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{w9pi2.response.body.$.data.id}}",
+  "lines": [{ "type": "SHIPPING", "amount": 150 }]
+}
+
+### W10-1 Refused: cashAccountId acc-1104 (المخزون: not a cash account) -> 400 BAD_REQUEST field cashAccountId "cashAccountId must be a cash account (a leaf account with isCash)"
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{w10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{w9pi2.response.body.$.data.id}}",
+  "cashAccountId": "acc-1104",
+  "lines": [{ "type": "SHIPPING", "amount": 150 }]
+}
+
+### W10-1 Refused: no lines -> 400 VALIDATION_FAILED field lines
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{w10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{w9pi2.response.body.$.data.id}}",
+  "supplierId": "{{w10shipper.response.body.$.data.id}}",
+  "lines": []
+}
+
+### W10-1 Refused: amount 0 -> 400 VALIDATION_FAILED field lines.0.amount
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{w10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{w9pi2.response.body.$.data.id}}",
+  "supplierId": "{{w10shipper.response.body.$.data.id}}",
+  "lines": [{ "type": "SHIPPING", "amount": 0 }]
+}
+
+### W10-1 Nothing was saved -> 200, meta.total 0
+GET {{baseUrl}}/purchase-costs
+Authorization: Bearer {{w10token}}
+
+### W10-2 The shipping of PI-2: 150 on credit to السريع -> 201 "Purchase cost created successfully", LC-2026-000001 DRAFT (@w10lc1), branch / warehouse Maadi (the invoice's), allocationMethod VALUE, totalAmount "150"; allocations (invoice-line id order): paste baseQuantity 12 landedCost "36" (150 x 240 / 1000), electric 2 "114" (the rest); onHandShare / stockCost / cogsCost null (until the post, Task 3)
+# @name w10lc1
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{w10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{w9pi2.response.body.$.data.id}}",
+  "supplierId": "{{w10shipper.response.body.$.data.id}}",
+  "reference": "بوليصة 5521",
+  "lines": [{ "type": "SHIPPING", "amount": 150 }]
+}
+
+### W10-2 By quantity -> 200 "Purchase cost updated successfully": paste "128.57" (150 x 12 / 14), electric "21.43"
+PATCH {{baseUrl}}/purchase-costs/{{w10lc1.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w10token}}
+
+{
+  "allocationMethod": "QUANTITY"
+}
+
+### W10-2 Back by value -> 200: paste "36", electric "114" again
+PATCH {{baseUrl}}/purchase-costs/{{w10lc1.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w10token}}
+
+{
+  "allocationMethod": "VALUE"
+}
+
+### W10-2 The purchase costs of PI-2 -> 200, meta.total 1: LC-2026-000001 DRAFT, purchaseInvoice.code PI-2026-000002, supplier شركة السريع للشحن (no lines / allocations in the list)
+GET {{baseUrl}}/purchase-costs?purchaseInvoiceId={{w9pi2.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-2 One document -> 200: + the invoice (code, date, supplier شركة النيل للأدوات), the payee, the lines, the allocations with the product
+GET {{baseUrl}}/purchase-costs/{{w10lc1.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-2 The audit -> CREATE, UPDATE, UPDATE of LC-2026-000001 (entityType PurchaseCost)
+GET {{baseUrl}}/audit-logs?entityType=PurchaseCost
+Authorization: Bearer {{w10token}}
+
+### W10-2 sara (بياع: no purchase-costs key) -> 403 FORBIDDEN
+GET {{baseUrl}}/purchase-costs
+Authorization: Bearer {{w6sara}}
+
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after all the big tests; same data)
 ### =====================================================================

@@ -31,6 +31,11 @@ import {
   toDate,
 } from '../utils/document/document-lines';
 import { lockVehicle } from '../vehicles/vehicle-lock';
+import {
+  assertOnePayee,
+  assertPayeeExists,
+  mergePayee,
+} from '../utils/document/payee';
 import { CreateVehicleExpenseDto } from './dto/create-vehicle-expense.dto';
 import { UpdateVehicleExpenseDto } from './dto/update-vehicle-expense.dto';
 import { VehicleExpenseQueryDto } from './dto/vehicle-expense-query.dto';
@@ -165,6 +170,7 @@ export class VehicleExpensesService {
    *  - exactly ONE of cashAccountId / supplierId (400 field cashAccountId)
    *  - driverId: an active employee; cashAccountId: an active leaf with
    *    isCash (the van's custody too); supplierId: an active supplier
+   *    (the payee checks: src/utils/document/payee.ts, shared with LC)
    *  - amount > 0 with 2 decimals: checked by the DTO (always stored so).
    * A negative cash balance is allowed (Week 4 decision 13).
    */
@@ -198,19 +204,12 @@ export class VehicleExpensesService {
       'nextServiceDate',
       'expenseDate',
     );
-    if (!input.cashAccountId === !input.supplierId) {
-      throw badRequest('Send cashAccountId OR supplierId', 'cashAccountId');
-    }
+    assertOnePayee(input);
 
     if (input.driverId) {
       await assertExists(db.employee, 'driverId', input.driverId);
     }
-    if (input.cashAccountId) {
-      await this.accounts.assertCashAccount(db, input.cashAccountId);
-    }
-    if (input.supplierId) {
-      await assertExists(db.supplier, 'supplierId', input.supplierId);
-    }
+    await assertPayeeExists(db, this.accounts, input);
   }
 
   /** The columns written on create / update (never a raw DTO). */
@@ -381,18 +380,7 @@ export class VehicleExpensesService {
           : dto.nextServiceDate
             ? toDate(dto.nextServiceDate)
             : null,
-      cashAccountId:
-        dto.cashAccountId !== undefined
-          ? dto.cashAccountId
-          : dto.supplierId
-            ? null
-            : current.cashAccountId,
-      supplierId:
-        dto.supplierId !== undefined
-          ? dto.supplierId
-          : dto.cashAccountId
-            ? null
-            : current.supplierId,
+      ...mergePayee(dto, current),
       reference:
         dto.reference !== undefined ? dto.reference : current.reference,
       notes: dto.notes !== undefined ? dto.notes : current.notes,

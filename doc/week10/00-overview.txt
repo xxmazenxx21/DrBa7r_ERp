@@ -16,8 +16,8 @@ The Week 10 files:
   doc/week10/CHANGES_TO_PREVIOUS_WEEKS.txt  every change to Weeks 1 - 9
   doc/week5/permissions.txt                 who may call EVERY endpoint (generated from the
                                             code; it stays in doc/week5 and lists all weeks)
-  (added by the next tasks: doc/week10/purchase-costs.txt = the API of the
-  document, Task 2; doc/week10/week10flow.txt = the whole story, Task 5)
+  doc/week10/purchase-costs.txt             the API of the document (Task 2: the draft)
+  (added by the next tasks: doc/week10/week10flow.txt = the whole story, Task 5)
 
 The task list is doc/week10/Week_10_Tasks.pdf (5 tasks).
 Week 6 Tasks 10 and 11 stay postponed: the owner decides when.
@@ -229,3 +229,22 @@ Task 1 (done): what it made
 - StockService.addCost / removeCost / movementsAfter: the ONLY functions that
   change an average cost without a quantity.
 - No endpoint yet (242), no answer of an old endpoint changes.
+
+
+Task 2 (done): what it made
+---------------------------
+- The module src/purchase-costs (controller, service, DTOs): POST, GET (list),
+  GET /:id, PATCH /:id, DELETE /:id on /purchase-costs (5 endpoints, 247 in
+  all); the DRAFT side only: no stock, no entry yet (Task 3).
+- On every create / PATCH the whole document is checked in one order (the
+  invoice: exists, POSTED, a stock line, the user's branch; costDate >= the
+  invoice's date; exactly one payee; the lines) and computed again: the total
+  = the sum of the lines, the allocation (allocate() of landed-cost.ts) SAVED
+  as one row per stock line of the invoice. The LC number is taken only after
+  every check passed (a refused request uses none).
+- The payee checks of a vehicle expense (exactly one of cashAccountId /
+  supplierId, a cash leaf, an active supplier) moved to ONE shared place,
+  src/utils/document/payee.ts, used by VX and LC (same messages, same order).
+- The API: doc/week10/purchase-costs.txt; the screen: FRONTEND PART 2.
+- e2e W10-1 (the refusals) and W10-2 (LC-2026-000001: 36.00 / 114.00, by
+  QUANTITY 128.57 / 21.43, back 36.00 / 114.00).

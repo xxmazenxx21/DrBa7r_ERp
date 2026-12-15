@@ -22,6 +22,9 @@ const ZERO = new Prisma.Decimal(0);
 const ONE = new Prisma.Decimal(1);
 const CENT = new Prisma.Decimal('0.01');
 
+/** The message of an invoice without a stock line (allocate() and PurchaseCostsService). */
+export const NO_STOCK_LINES = 'The purchase invoice has no stock lines';
+
 const badRequest = (message: string, field: string) =>
   new BadRequestException(
     errorBody(400, message, ErrorCode.BAD_REQUEST, field),
@@ -89,10 +92,7 @@ const byId = <T extends { id: string }>(a: T, b: T) =>
  */
 export function allocate(lines: WeightedLine[], total: Decimal): LineShare[] {
   if (lines.length === 0) {
-    throw badRequest(
-      'The purchase invoice has no stock lines',
-      'purchaseInvoiceId',
-    );
+    throw badRequest(NO_STOCK_LINES, 'purchaseInvoiceId');
   }
   if (lines.every((line) => line.weight.lte(0))) {
     throw badRequest(

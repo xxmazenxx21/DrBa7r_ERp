@@ -22,7 +22,7 @@ One section per task. Each entry says:
 Every Week 10 task updates this file in the same commit. The files of Weeks 4 -
 9 stay as they are.
 
-Last update: Week 10 Task 1 (setup: migration, permissions, rules, stock cost).
+Last update: Week 10 Task 2 (purchase costs: the draft document and the allocation).
 
 
 =====================================================================
@@ -152,3 +152,53 @@ number of Weeks 2 - 9 is the same (balances, stock, codes, entries). e2e 214
                      (the current files), the login count 96.
      Why           : the docs follow the code.
      Frontend      : not affected.
+
+
+=====================================================================
+Task 2 - purchase costs: the draft document and the allocation
+=====================================================================
+Old expected values changed: NONE (e2e 215 + 1 skipped before, 217 + 1
+skipped after: W10-1, W10-2 added; every W2 ... W10-0 step unchanged).
+No PART 0 entry: no answer of an old endpoint changes.
+
+2.1 File / module : src/vehicle-expenses/vehicle-expenses.service.ts (+ the
+                    new src/utils/document/payee.ts)
+    Week          : Week 7 (VX)
+    Change        : a refactor, no behavior change. BEFORE: VX checked the
+                    payee itself (exactly one of cashAccountId / supplierId
+                    -> 400 field cashAccountId "Send cashAccountId OR
+                    supplierId"; assertCashAccount; assertExists supplier) and
+                    merged a PATCH's payee itself. AFTER: the same checks, the
+                    same messages, in the same order, from ONE shared place
+                    (assertOnePayee, assertPayeeExists, mergePayee in
+                    src/utils/document/payee.ts), used by VX and by the new
+                    LC. W7-5a ... W7-9 unchanged and green.
+    Why           : the task: "reuse the VX code, don't copy it".
+    Frontend      : not affected.
+
+2.2 File / module : src/app.module.ts
+    Week          : Week 1
+    Change        : + PurchaseCostsModule (the new module, after the
+                    maintenance orders).
+    Why           : the new routes /purchase-costs.
+    Frontend      : the new screen: PART 2.
+
+2.3 File / module : test/e2e/context.ts, requests.http
+    Week          : Week 6 (the e2e harness), Week 2
+    Change        : ctx.w10shipper, ctx.w10lc1; requests.http "WEEK 10 - THE
+                    BIG TEST" + W10-1, W10-2 (before "WEEK 2 - MORE
+                    EXAMPLES").
+    Why           : the Task 2 steps.
+    Frontend      : not affected.
+
+2.4 File / module : doc/week5/permissions.txt (generated), CLAUDE.md,
+                    README.md, doc/ARCHITECTURE.md, doc/PROJECT_HISTORY.md
+    Week          : Week 5, all
+    Change        : 242 -> 247 endpoints (the 5 of /purchase-costs);
+                    CLAUDE.md: the module line 3.5.41, the payee rule line,
+                    "Week 10 progress", the e2e count; README.md: the link
+                    to doc/week10/purchase-costs.txt;
+                    ARCHITECTURE.md: §3.5.41 purchase-costs + the payee helper
+                    in VX's section; the Task 2 log.
+    Why           : the docs follow the code.
+    Frontend      : not affected.

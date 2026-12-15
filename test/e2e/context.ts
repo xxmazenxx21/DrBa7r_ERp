@@ -107,6 +107,8 @@ export interface Context {
   w9pi2lines: string[]; // its 2 line ids: paste, electric (W9-7)
   // WEEK 10 - THE BIG TEST
   w10token: string;
+  w10shipper: string; // شركة السريع للشحن (W10-1)
+  w10lc1: string; // the shipping LC-2026-000001 on PI-2026-000002 (W10-2)
 }
 
 export const ctx = {} as Context;

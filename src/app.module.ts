@@ -42,6 +42,7 @@ import { VehicleDaysModule } from './vehicle-days/vehicle-days.module';
 import { CashTransfersModule } from './cash-transfers/cash-transfers.module';
 import { ScrapNotesModule } from './scrap-notes/scrap-notes.module';
 import { MaintenanceOrdersModule } from './maintenance-orders/maintenance-orders.module';
+import { PurchaseCostsModule } from './purchase-costs/purchase-costs.module';
 import { JwtModule, type JwtSignOptions } from '@nestjs/jwt';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthGuard } from './guards/auth.guard';
@@ -124,6 +125,7 @@ function jwtExpiresIn(configService: ConfigService) {
     CashTransfersModule,
     ScrapNotesModule,
     MaintenanceOrdersModule,
+    PurchaseCostsModule, // Week 10: مصاريف الشراء (landed cost)
   ],
   controllers: [AppController],
   providers: [

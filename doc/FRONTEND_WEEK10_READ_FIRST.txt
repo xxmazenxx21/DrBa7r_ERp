@@ -3,10 +3,13 @@ FRONTEND - READ THIS FIRST (Week 10 backend changes: landed cost, مصاريف �
 
 >>> Check the "Last update" line below after every pull.
 
-Last update: Week 10 Task 1 (setup): the 4 new permissions (PART 1), the new
-enum values and cost keys (PART 0 entries 0.1 - 0.3). No new endpoint yet,
-no answer of an old endpoint changes; the document itself comes with Task 2
-(PART 2), post / cancel with Task 3 (PART 3).
+Last update: Week 10 Task 2 (the draft): the new screen «مصاريف الشراء»
+(PART 2, the API in doc/week10/purchase-costs.txt): create, list, details,
+edit and delete a DRAFT, with the live allocation table. No answer of an old
+endpoint changes (no new PART 0 entry). Post / cancel come with Task 3
+(PART 3).
+Task 1 (setup): the 4 new permissions (PART 1), the new enum values and cost
+keys (PART 0 entries 0.1 - 0.3).
 
 HOW TO READ WEEK 10 (in this order):
   1. PART 0 below: the changes to the screens you already built (Weeks 1 - 9).
@@ -15,7 +18,8 @@ HOW TO READ WEEK 10 (in this order):
   3. doc/week10/landed-cost.txt: how the amount is spread over the invoice
      lines and what happens to the stock (with the examples).
   4. PART 1 below: the permissions.
-  5. requests.http "WEEK 10 - THE BIG TEST" (the same steps as the e2e).
+  5. PART 2 below + doc/week10/purchase-costs.txt: the new screen and its API.
+  6. requests.http "WEEK 10 - THE BIG TEST" (the same steps as the e2e).
 
 Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks).
 Week 9 stays in doc/FRONTEND_WEEK9_READ_FIRST.txt.
@@ -111,3 +115,85 @@ A user without the key gets 403 { "code": "FORBIDDEN" } (the protection is in
 the backend; hide the buttons too).
 The cost keys of the document (landedCost, stockCost, cogsCost) also need
 cost.view (PART 0 0.3): محاسب has it, a custom role may not.
+
+
+=====================================================================
+PART 2 - THE DOCUMENT «مصاريف الشراء» (Task 2: the draft)
+=====================================================================
+The API (every field, every error, the examples): doc/week10/purchase-costs.txt.
+5 new endpoints (247 in all): POST / GET /purchase-costs, GET / PATCH /
+DELETE /purchase-costs/:id. Numbers LC-2026-000001.
+
+Where it opens
+--------------
+  - From a POSTED purchase invoice: a button / tab «مصاريف الشراء» on the
+    invoice screen (show it only when the invoice is POSTED and the user has
+    purchase-costs.view). It lists GET /purchase-costs?purchaseInvoiceId=<id>
+    and opens the form with the invoice already chosen («إضافة مصاريف» needs
+    purchase-costs.create).
+  - A menu item «مصاريف الشراء» under المشتريات: the list of every document
+    (filters: status, the invoice, the supplier paid, the branch, from / to,
+    search by the code or the reference).
+
+The form
+--------
+  التاريخ            costDate (default today; not before the invoice's date)
+  فاتورة الشراء       purchaseInvoiceId (a POSTED purchase invoice; locked when
+                     opened from the invoice)
+  طريقة التوزيع       allocationMethod: «بالقيمة» VALUE (default) / «بالكمية» QUANTITY
+  الدفع              a switch «نقدي» / «آجل»:
+                       نقدي -> اتدفع من: cashAccountId (the cash boxes and banks:
+                              GET /accounts/cash, like VX)
+                       آجل  -> المورد: supplierId (any supplier: the shipping
+                              company, the clearance agent ...)
+                     send exactly ONE of the two.
+  المرجع             reference (رقم البوليصة / الإيصال), optional
+  ملاحظات            notes, optional
+  البنود             1 to 20 rows: النوع (type) + المبلغ (amount > 0, 2 decimals)
+                     + ملاحظة; the types:
+                       SHIPPING «شحن», CUSTOMS «جمارك», CLEARANCE «تخليص»,
+                       INSURANCE «تأمين», LOADING «تحميل وتفريغ», OTHER «أخرى»
+  الإجمالي            the sum of the lines (shown; the server computes it, don't send it)
+
+The allocation table (التوزيع على الأصناف)
+-----------------------------------------
+Under the form, one row per STOCK line of the invoice (a service line never
+takes a share):
+  الصنف | الكمية (baseQuantity) | نصيب الصنف (landedCost)
+After a save, show the server's "allocations" (they are SAVED with the
+document). While the user types (before a save), you may show a preview with
+the same rule (doc/week10/landed-cost.txt):
+  weight = VALUE: stockUnitCost x baseQuantity of the invoice line
+           QUANTITY: baseQuantity
+  share  = total x weight / sum of the weights, 2 decimals (half-up), in the
+           invoice-line id order; the LAST line takes the rest.
+The server's numbers are the truth: replace the preview by "allocations"
+after every save. Changing «طريقة التوزيع» = PATCH { allocationMethod }: the
+table changes (PI-2026-000002: by value 36.00 / 114.00, by quantity 128.57 /
+21.43).
+The columns «على المخزون» (stockCost) and «على تكلفة المبيعات» (cogsCost) are
+empty in a DRAFT (they are set on post, Task 3). landedCost / stockCost /
+cogsCost are cost keys: for a user without cost.view they are ABSENT (PART 0
+0.3): hide the column, show the rows (product, quantity) only.
+
+The buttons (DRAFT)
+-------------------
+  حفظ    POST (new) / PATCH (edit; "lines" replaces all the lines: send the full list)
+  حذف    DELETE (DRAFT only)
+  (ترحيل / إلغاء: Task 3)
+A POSTED or CANCELLED document is read-only: PATCH / DELETE answer 409
+INVALID_STATUS.
+
+The errors to show (field -> the input)
+---------------------------------------
+  purchaseInvoiceId  400 DOES_NOT_EXIST «الفاتورة غير موجودة»
+                     400 "The purchase invoice must be POSTED" «لازم الفاتورة تكون مرحّلة»
+                     400 "The purchase invoice has no stock lines" «الفاتورة مافيهاش أصناف مخزنية»
+                     403 FORBIDDEN «فاتورة فرع تاني»
+  costDate           400 «التاريخ لازم يكون في يوم الفاتورة أو بعده»
+  cashAccountId      400 "Send cashAccountId OR supplierId" «اختار خزنة أو مورد (واحد بس)»
+                     400 "... must be a cash account ..." «الحساب ده مش خزنة ولا بنك»
+  supplierId         400 DOES_NOT_EXIST «المورد غير موجود»
+  allocationMethod   400 "The stock lines have no value ..." «أصناف الفاتورة من غير قيمة: وزّع بالكمية»
+  lines / lines.N.amount / lines.N.type  400 VALIDATION_FAILED «راجع البنود»
+  409 INVALID_STATUS «المستند مش مسودة: مايتعدلش ولا يتمسح»
