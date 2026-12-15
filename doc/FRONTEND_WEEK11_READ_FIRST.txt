@@ -3,7 +3,9 @@ FRONTEND - READ THIS FIRST (Week 11 backend changes: HR and payroll, الموا�
 
 >>> Check the "Last update" line below after every pull.
 
-Last update: Week 11 Prompt 1 Part A (setup, salary data, attendance, bonuses and
+Last update: Week 11 Prompt 1 Part B (employee advances): the new screen «سلف
+الموظفين» (PART 2) and the new journal source EA (PART 0 0.6).
+Part A (setup, salary data, attendance, bonuses and
 penalties): the 6 new permissions, 3 new settings, 2 new accounts (PART 0), the
 salary tab of the employee and 2 new screens (PART 1).
 
@@ -11,7 +13,7 @@ HOW TO READ WEEK 11 (in this order):
   1. PART 0 below: the changes to the screens you already built (Weeks 1 - 10).
   2. doc/week11/00-overview.txt: why, the 14 decisions, the formula, the worked
      example (November of أحمد and كريم), the story.
-  3. PART 1 below + doc/week11/hr.txt: the new screens and their API.
+  3. PART 1 and PART 2 below + doc/week11/hr.txt: the new screens and their API.
   The same steps as requests: requests.http "WEEK 11 - THE BIG TEST".
 
 Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks).
@@ -31,6 +33,7 @@ THE CHECKLIST (every old screen that changes in Week 11, and its entries):
   [ ] chart of accounts ............................. 0.3 (2 new rows)
   [ ] employee screen ............................... 0.4 (nothing changes in it)
   [ ] audit log screen .............................. 0.5 (2 new entity types)
+  [ ] journal entries list, employee statement ...... 0.6 (the source EA)
 
 
 0.1 Roles screen - a new group الموارد البشرية with 6 permissions (Prompt 1 Part A)
@@ -101,6 +104,22 @@ AFTER:  entityType can also be "Attendance" «حضور» and "EmployeeAdjustment
 What you must do: add the labels to your entity-type dropdown.
 
 
+0.6 Journal entries, employee statement - a new source EA (Prompt 1 Part B)
+---------------------------------------------------------------------------
+Request: GET /journal-entries?sourceType=..., GET /employees/:id/statement, the
+account statements (unchanged requests).
+BEFORE: sourceType ended with LC.
+AFTER:  + EA «سلفة موظف» (document codes EA-2026-000001): the entry of an advance, 1107
+        debit (the employee) / the cash account credit. (PY «مسير رواتب» exists in the
+        enum too: it comes with Prompt 2.) The employee's balance includes his
+        advances, so DELETE /employees/:id is refused while he owes one (the same 400
+        as before: "Employee balance is 1500.00: settle it before deleting").
+        The audit log has the entityType "EmployeeAdvance" «سلفة موظف».
+        The books check (GET /accounts/integrity) counts the advances; the same shape.
+What you must do: add the label EA to your source dropdowns, and link a row with
+sourceType EA to the advance screen (sourceId = the advance's id).
+
+
 =====================================================================
 PART 1 - SETUP AND ATTENDANCE (Prompt 1 Part A)
 =====================================================================
@@ -152,3 +171,42 @@ D. Suggested Arabic messages
   BAD_REQUEST amount "Send amount OR days"  «اكتب مبلغ أو عدد أيام، واحد منهم بس»
   VALIDATION_FAILED reason                  «اكتب السبب»
   FORBIDDEN ...employeeId                   «الموظف ده مش في فرعك»
+
+
+=====================================================================
+PART 2 - ADVANCES (Prompt 1 Part B)
+=====================================================================
+The API: doc/week11/hr.txt D. New screen «سلف الموظفين» (payroll.view).
+
+A. The list
+-----------
+  GET /employee-advances (filters: employee, branch, status, from / to).
+  Columns: الرقم code · التاريخ advanceDate · الموظف employee.fullName · المبلغ amount ·
+  القسط installmentAmount · أول خصم startMonth · اتخصم deducted · الباقي remaining · الحالة.
+  Show اتخصم / الباقي for POSTED rows only.
+
+B. The form (DRAFT: create and edit, payroll.create)
+----------------------------------------------------
+  الموظف · التاريخ · المبلغ · القسط الشهري · أول شهر خصم (a month picker, "2026-11") ·
+  اتصرفت من (GET /accounts/cash) · ملاحظات.
+  Help the user: under the installment show the number of months =
+  ceil(amount / installment), e.g. «1,500 على 3 شهور، من نوفمبر 2026».
+  Don't send the branch: it is the employee's.
+
+C. The buttons (by status)
+--------------------------
+  DRAFT      تعديل, مسح (payroll.create) · «صرف السلفة» = POST /:id/post (payroll.post).
+             Confirm first: «هيتصرف 1,500 من الخزنة الرئيسية لأحمد سمير».
+  POSTED     «إلغاء السلفة» = POST /:id/cancel (payroll.cancel) · a link to the entry
+             (journalEntry.code).
+  CANCELLED  read only.
+
+D. Suggested Arabic messages
+----------------------------
+  code / field                              message
+  BAD_REQUEST installmentAmount             «القسط ماينفعش يكون أكبر من السلفة»
+  BAD_REQUEST startMonth                    «أول شهر خصم ماينفعش يكون قبل شهر السلفة»
+  BAD_REQUEST cashAccountId                 «اختار خزنة أو بنك»
+  INVALID_STATUS                            «حالة السلفة اتغيرت، حدّث الصفحة»
+  BAD_REQUEST status "... installments ..." «السلفة دي اتخصم منها أقساط: الغي مسيرات الرواتب دي الأول»
+  FORBIDDEN employeeId                      «الموظف ده مش في فرعك»

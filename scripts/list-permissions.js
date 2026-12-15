@@ -72,6 +72,7 @@ const ORDER = [
   'purchase-costs', // Week 10
   'attendance', // Week 11 Prompt 1
   'employee-adjustments', // Week 11 Prompt 1
+  'employee-advances', // Week 11 Prompt 1
 ];
 
 function controllerFiles(dir) {

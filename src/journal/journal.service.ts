@@ -44,6 +44,7 @@ import {
   buildVehicleExpenseEntry,
 } from './fleet-entries';
 import { buildPurchaseCostEntry } from './purchase-cost-entries';
+import { buildEmployeeAdvanceEntry } from './hr-entries';
 import type { StockResult } from '../stock/stock.service';
 
 type Tx = Prisma.TransactionClient;
@@ -128,6 +129,7 @@ const KEYED_SOURCES: ReadonlySet<JournalSource> = new Set<JournalSource>([
   JournalSource.SW,
   JournalSource.MO,
   JournalSource.LC,
+  JournalSource.EA,
   JournalSource.OPENING_STOCK,
   JournalSource.STOCK_ADJUSTMENT,
 ]);
@@ -143,7 +145,8 @@ type TradeDocumentType = 'PI' | 'PR' | 'SI' | 'SR';
  * receipt voucher RV and payment voucher PV (Task 7) + vehicle expense VX
  * (Week 7 Task 2) + vehicle day VD (Week 7 Task 3) + cash transfer CT
  * (Week 8 Task 1) + scrap note SW (Week 8 Task 2) + maintenance order MO
- * (Week 8 Task 3) + purchase cost LC (Week 10 Task 3).
+ * (Week 8 Task 3) + purchase cost LC (Week 10 Task 3) +
+ * employee advance EA (Week 11).
  */
 export type EntryDocumentType =
   | TradeDocumentType
@@ -156,7 +159,8 @@ export type EntryDocumentType =
   | 'CT'
   | 'SW'
   | 'MO'
-  | 'LC';
+  | 'LC'
+  | 'EA';
 
 /**
  * A maintenance order that was delivered, as the document it is for the
@@ -288,8 +292,9 @@ const fail = (message: string, code: ErrorCode, field: string) =>
  *   'RV' | 'PV' (receipt / payment voucher, voucher-entries.ts, Task 7),
  *   'VX' / 'VD' (vehicle expense / day, fleet-entries.ts, Week 7 Tasks 2, 3)
  *   'CT' (cash transfer, cash-entries.ts, Week 8 Task 1), 'SW' (scrap
- *   note, service-entries.ts, Week 8 Task 2) and 'LC' (purchase cost,
- *   purchase-cost-entries.ts, Week 10 Task 3).
+ *   note, service-entries.ts, Week 8 Task 2), 'LC' (purchase cost,
+ *   purchase-cost-entries.ts, Week 10 Task 3) and 'EA' (employee advance,
+ *   hr-entries.ts, Week 11).
  * - recordStockAdjustment(tx, result, 'OPENING' | 'ADJUSTMENT', userId): the
  *   entry of POST / PATCH / DELETE product-inventory (Task 5).
  * - recordPartyOpening / replacePartyOpening: the opening balance of a
@@ -832,7 +837,9 @@ export class JournalService {
                     ? await this.maintenanceEntryInput(tx, id, userId)
                     : type === 'LC'
                       ? await this.purchaseCostEntryInput(tx, id, userId)
-                      : await this.tradeEntryInput(tx, type, id, userId);
+                      : type === 'EA'
+                        ? await this.employeeAdvanceEntryInput(tx, id, userId)
+                        : await this.tradeEntryInput(tx, type, id, userId);
   }
 
   /** Writes the entry, unless every amount is 0 (then nothing, null). */
@@ -1112,6 +1119,25 @@ export class JournalService {
     });
   }
 
+  /** EA (Week 11): the employee advance + the employee's name. */
+  private async employeeAdvanceEntryInput(
+    tx: Tx,
+    id: string,
+    userId: string,
+  ): Promise<RecordEntryInput> {
+    const doc = await tx.employeeAdvance.findUniqueOrThrow({
+      where: { id },
+      include: { employee: { select: { fullName: true } } },
+    });
+    this.assertHasEffect('EA', doc);
+    return buildEmployeeAdvanceEntry({
+      ...doc,
+      date: doc.advanceDate,
+      employeeName: doc.employee.fullName,
+      userId,
+    });
+  }
+
   /** CT (Week 8 Task 1): the cash transfer + the names of its two accounts. */
   private async cashTransferEntryInput(
     tx: Tx,
@@ -1274,7 +1300,8 @@ export class JournalService {
       type === 'SC' ||
       type === 'VX' ||
       type === 'VD' ||
-      type === 'CT'
+      type === 'CT' ||
+      type === 'EA'
     ) {
       return this.reverseBySource(tx, type, id, userId);
     }

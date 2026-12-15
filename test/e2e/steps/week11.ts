@@ -238,6 +238,137 @@ export function week11(): void {
     }
   });
 
+  it('W11-2 An advance for أحمد, 1500 on 2026-11-05 from the main cash box, 500 a month from 2026-11. Refused first (no number taken): installment 2000 -> 400 field installmentAmount; startMonth 2026-10 -> 400 field startMonth; a non-cash account -> 400 field cashAccountId; an unknown employee -> 400 DOES_NOT_EXIST. Then -> 201 EA-2026-000001 DRAFT (@w11advance), a PATCH, posted -> JE-2026-000046 (1500.00): 1107 Dr (أحمد) / 1101 Cr; his balance 1500.00, deducted 0.00, remaining 1500.00; post / edit / delete again -> 409; sara (بياع) -> 403; the integrity ok, 38 documents', async () => {
+    const body = {
+      advanceDate: '2026-11-05',
+      employeeId: ctx.w11ahmed,
+      amount: 1500,
+      installmentAmount: 500,
+      startMonth: '2026-11',
+      cashAccountId: 'acc-1101',
+    };
+    const refused = async (over: object, code: string, field: string) =>
+      expectError(
+        await post('/employee-advances', { ...body, ...over }),
+        400,
+        code,
+        field,
+      );
+    await refused(
+      { installmentAmount: 2000 },
+      'BAD_REQUEST',
+      'installmentAmount',
+    );
+    await refused({ startMonth: '2026-10' }, 'BAD_REQUEST', 'startMonth');
+    await refused(
+      { cashAccountId: 'acc-1104' },
+      'BAD_REQUEST',
+      'cashAccountId',
+    );
+    await refused({ employeeId: 'nope' }, 'DOES_NOT_EXIST', 'employeeId');
+    await refused({ amount: 0 }, 'VALIDATION_FAILED', 'amount');
+    await refused({ startMonth: '2026-13' }, 'VALIDATION_FAILED', 'startMonth');
+    expect((await get('/employee-advances')).meta.total).toBe(0);
+
+    const created = await post('/employee-advances', {
+      ...body,
+      installmentAmount: 400,
+    });
+    expectStatus(created, 201);
+    expect(created.body.data).toMatchObject({
+      code: 'EA-2026-000001', // the refused ones took no number
+      status: 'DRAFT',
+      branchId: ctx.w2branch,
+      startMonth: '2026-11',
+      deducted: '0.00',
+      remaining: '1500.00',
+      journalEntry: null,
+    });
+    ctx.w11advance = id(created.body.data.id);
+    const path = `/employee-advances/${ctx.w11advance}`;
+
+    // merged with the saved row, then checked like a create
+    expectError(
+      await patch(path, { amount: 300 }),
+      400,
+      'BAD_REQUEST',
+      'installmentAmount',
+    );
+    const updated = await patch(path, { installmentAmount: 500 });
+    expectStatus(updated, 200);
+    expect(updated.body.data).toMatchObject({
+      amount: '1500',
+      installmentAmount: '500',
+    });
+    expectError(
+      await api().post(`${path}/post`, undefined, ctx.w6sara),
+      403,
+      'FORBIDDEN',
+    );
+
+    const posted = await post(`${path}/post`);
+    expectStatus(posted, 201);
+    expect(posted.body.data).toMatchObject({
+      status: 'POSTED',
+      deducted: '0.00',
+      remaining: '1500.00',
+      journalEntry: { code: 'JE-2026-000046' },
+    });
+    const entry = await get(
+      `/journal-entries/${text(posted.body.data.journalEntry.id)}`,
+    );
+    expect(entry).toMatchObject({
+      code: 'JE-2026-000046',
+      sourceType: 'EA',
+      sourceCode: 'EA-2026-000001',
+      status: 'POSTED',
+      description: 'سلفة EA-2026-000001 - أحمد سمير',
+    });
+    expect(text(entry.entryDate).slice(0, 10)).toBe('2026-11-05');
+    expect(
+      list(entry.lines).map((l) => [
+        l.accountId,
+        Number(l.debit),
+        Number(l.credit),
+        l.employeeId,
+      ]),
+    ).toEqual([
+      ['acc-1107', 1500, 0, ctx.w11ahmed],
+      ['acc-1101', 0, 1500, null],
+    ]);
+    expect((await get(`/employees/${ctx.w11ahmed}`)).balance).toBe('1500.00');
+
+    for (const res of [
+      await post(`${path}/post`),
+      await patch(path, { amount: 1 }),
+      await api().delete(path, ctx.w11token),
+    ]) {
+      expectError(res, 409, 'INVALID_STATUS');
+    }
+    const found = await get(
+      `/employee-advances?employeeId=${ctx.w11ahmed}&status=POSTED&dateFrom=2026-11-05&dateTo=2026-11-05`,
+    );
+    expect(list(found.items).map((a) => [a.code, a.remaining])).toEqual([
+      ['EA-2026-000001', '1500.00'],
+    ]);
+    expect((await get('/employee-advances?dateTo=2026-11-04')).meta.total).toBe(
+      0,
+    );
+    expect(await auditOf('EmployeeAdvance')).toEqual([
+      ['CREATE', 'EA-2026-000001'],
+      ['UPDATE', 'EA-2026-000001'],
+      ['POST', 'EA-2026-000001'],
+    ]);
+
+    const integrity = await get('/accounts/integrity');
+    expect(integrity.ok).toBe(true);
+    expect(
+      list(integrity.checks).find(
+        (c) => text(c.name) === 'DOCUMENTS_HAVE_ENTRIES',
+      )!.details.documents,
+    ).toBe(38); // 37 at the end of Week 10 + EA-1
+  });
+
   it('W11-3 POST /attendance for أحمد: 11-03 PRESENT late 60 · 11-04 late 45 then again 30 (the row is REPLACED) · 11-10 and 11-11 ABSENT · 11-20 PAID_LEAVE · 11-25 PRESENT overtime 240 -> 201 each, 6 rows, audit 6 CREATE + 1 UPDATE. Refused, nothing saved: ABSENT with lateMinutes -> 400 field records.0.lateMinutes; late 601 -> 400 VALIDATION_FAILED on it; كريم on 2026-11-10 (before his hire) -> 400 field date, even with a good record before him; 2026-12-20 (after today) -> 400 field date; the same employee twice -> 400 field records.1.employeeId; an unknown one -> 400 DOES_NOT_EXIST; records [] -> 400; sara -> 403', async () => {
     const A = ctx.w11ahmed;
     const day = (date: string, ...records: object[]) =>

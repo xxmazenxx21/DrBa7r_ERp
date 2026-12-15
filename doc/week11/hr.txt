@@ -10,6 +10,8 @@ What is here
   A. Salary data           GET / PATCH /employees/:id/salary
   B. Attendance            POST / GET /attendance, DELETE /attendance/:id
   C. Bonuses / penalties   POST / GET /employee-adjustments, PATCH / DELETE /:id
+  D. Advances              POST / GET /employee-advances, GET / PATCH / DELETE /:id,
+                           POST /:id/post, POST /:id/cancel
 The payroll itself (Prompt 2) reads all of them. The rules and the formula:
 doc/week11/00-overview.txt.
 
@@ -21,6 +23,10 @@ All endpoints require:  Authorization: Bearer <access_token>
   GET   /attendance, GET /employee-adjustments ........ attendance.view
   POST  /attendance, DELETE /attendance/:id,
   POST / PATCH / DELETE /employee-adjustments ......... attendance.manage
+  GET   /employee-advances, /:id ...................... payroll.view
+  POST  /employee-advances, PATCH / DELETE /:id ....... payroll.create
+  POST  /employee-advances/:id/post ................... payroll.post
+  POST  /employee-advances/:id/cancel ................. payroll.cancel
 Default roles: مدير has all 6 HR keys; محاسب has all but attendance.manage (he sees
 the attendance, he doesn't record it); the others none.
   - no / invalid / expired token -> 401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
@@ -189,3 +195,104 @@ Audit of C: CREATE / UPDATE / DELETE, entityType "EmployeeAdjustment", entityCod
 The month lock (decision 10): comes with the payroll (Prompt 2): after the payroll
 of a branch and month is posted, B1, B3, C1, C3 and C4 will answer 400 for that
 month. Today nothing is locked.
+
+=========================================================
+D. ADVANCES (سلف الموظفين, EA)
+=========================================================
+Money paid to an employee from a cash box / bank, taken back from his salary in
+monthly installments by the payroll (Prompt 2). Numbers EA-2026-000001 (by
+advanceDate). DRAFT -> POSTED -> CANCELLED like every document.
+
+The advance object (POST, GET /:id, PATCH, post, cancel):
+{
+  "id": "cmx...", "code": "EA-2026-000001",
+  "advanceDate": "2026-11-05T00:00:00.000Z",
+  "status": "POSTED",                       DRAFT | POSTED | CANCELLED
+  "employeeId": "cmx...", "branchId": "cmx...",     the branch = the employee's
+  "amount": "1500", "installmentAmount": "500",
+  "startMonth": "2026-11",                  the first month an installment is taken
+  "cashAccountId": "acc-1101", "notes": null,
+  "postedDate": "...", "postedBy": "<user id>", "cancelledDate": null, "cancelledBy": null,
+  "createdBy": "<user id>", "createdDate": "...", "modifiedBy": "<user id>", "modifiedDate": "...",
+  "deletedAt": null,
+  "employee": { "id": "cmx...", "code": "EMP-571881", "fullName": "أحمد سمير" },
+  "branch": { "id": "cmx...", "code": "branch-893926", "name": "فرع المعادي" },
+  "cashAccount": { "id": "acc-1101", "code": "1101", "name": "الخزنة الرئيسية" },
+  "createdByUser": { "id": "...", "username": "admin" },
+  "modifiedByUser": ..., "postedByUser": ..., "cancelledByUser": null,
+  "deducted": "0.00",                       what the POSTED payrolls took back so far
+  "remaining": "1500.00",                   amount - deducted
+  "journalEntry": { "id": "cmx...", "code": "JE-2026-000046" }      null for a DRAFT
+}
+deducted / remaining are computed when read (never stored): cancelling a payroll
+gives its installments back by itself. Until Prompt 2 deducted is always "0.00".
+They mean something on a POSTED advance only (a DRAFT was not paid yet, a CANCELLED
+one is not owed any more: its remaining still shows the amount).
+The list has the same fields without the 4 "...ByUser" objects.
+
+D1) Create a DRAFT
+    POST /employee-advances
+    { "advanceDate": "2026-11-05", "employeeId": "cmx...", "amount": 1500,
+      "installmentAmount": 500, "startMonth": "2026-11", "cashAccountId": "acc-1101",
+      "notes": "..." }
+    - advanceDate: required, a date
+    - employeeId: required, active, in the user's branch scope
+    - amount: required, > 0, max 2 decimals (base currency)
+    - installmentAmount: required, > 0, max 2 decimals, <= amount
+    - startMonth: required, "YYYY-MM", not before the month of advanceDate
+    - cashAccountId: required, a cash account (GET /accounts/cash)
+    - notes: optional, max 500
+    - branchId, code: do NOT send (400 "property branchId should not exist")
+    201 "Employee advance created successfully". A refused request uses no number.
+    Errors:
+    - 400 BAD_REQUEST field installmentAmount "installmentAmount can't be greater than amount"
+    - 400 BAD_REQUEST field startMonth "startMonth can't be before the month of advanceDate"
+    - 400 BAD_REQUEST field cashAccountId "cashAccountId must be a cash account (a leaf account with isCash)"
+    - 400 DOES_NOT_EXIST field employeeId / cashAccountId "... does not exist"
+    - 403 FORBIDDEN field employeeId "You can only work on your own branch"
+    - 400 VALIDATION_FAILED field amount ["amount must be a positive number"];
+      field startMonth ["startMonth must be a month like \"2026-11\" (YYYY-MM)"]
+    The balance of the cash box is not checked (it may go below zero, as everywhere).
+
+D2) List
+    GET /employee-advances?employeeId&branchId&status&dateFrom&dateTo&page&pageSize
+    dateFrom / dateTo = advanceDate, inclusive. 200 "Employee advances returned
+    successfully", data { items, meta }, the newest first.
+
+D3) One advance
+    GET /employee-advances/:id -> 200 "Employee advance returned successfully"
+    404 "Employee advance with id <id> not found"
+
+D4) Edit / delete (DRAFT only)
+    PATCH /employee-advances/:id    any of the fields of D1 (null clears notes only).
+      Merged with the saved advance, then every check of D1 again (amount 300 with a
+      saved installment of 400 -> 400 field installmentAmount).
+      200 "Employee advance updated successfully"
+    DELETE /employee-advances/:id -> 200 { "message": "Employee advance deleted successfully", "data": null }
+    Not a DRAFT -> 409
+      { "statusCode": 409, "message": "This employee advance is POSTED: only a DRAFT employee advance can be edited",
+        "error": "Conflict", "code": "INVALID_STATUS", "field": "status" }     (... can be deleted)
+
+D5) Post = pay it
+    POST /employee-advances/:id/post        (no body)
+    201 "Employee advance posted successfully". The entry, dated advanceDate:
+      1107 سلف وعهد الموظفين   debit  amount   (employeeId)
+      the cash account          credit amount
+      "سلفة EA-2026-000001 - أحمد سمير", sourceType EA
+    The employee's balance (GET /employees/:id, his statement) goes up by the amount.
+    Not a DRAFT -> 409 "... only a DRAFT employee advance can be posted". The employee or
+    the cash account deleted since the save -> 400 DOES_NOT_EXIST on its field.
+
+D6) Cancel
+    POST /employee-advances/:id/cancel      (no body)
+    201 "Employee advance cancelled successfully": the entry gets its reversal (same date).
+    Not POSTED -> 409 "... only a POSTED employee advance can be cancelled".
+    Installments already taken (from Prompt 2 on) -> 400
+      { "statusCode": 400, "message": "This advance has installments in 2 POSTED payroll(s): cancel them first",
+        "error": "Bad Request", "code": "BAD_REQUEST", "field": "status" }
+
+Audit of D: CREATE / UPDATE / DELETE / POST / CANCEL, entityType "EmployeeAdvance",
+entityCode the EA number.
+
+An advance given before Week 11 with a payment voucher (partyType EMPLOYEE) is NOT an EA:
+it stays on 1107 and the payroll doesn't take it back.

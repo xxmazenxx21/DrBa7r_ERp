@@ -19,7 +19,7 @@ Last column = which DEFAULT role passes (a role edited later on the roles screen
 may differ): A = role-admin (مدير), C = role-accountant (محاسب),
 S = role-sales (بياع), K = role-storekeeper (أمين مخزن), V = role-viewer (عرض فقط).
 
-Endpoints: 259 (@Permissions 233, @PermissionsAny 8, @AnyUser 15, @Public 3)
+Endpoints: 266 (@Permissions 240, @PermissionsAny 8, @AnyUser 15, @Public 3)
 
 AppController   (src/app.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
@@ -417,3 +417,13 @@ EmployeeAdjustmentsController   (src/employee-adjustments/employee-adjustments.c
   GET     /employee-adjustments                        attendance.view                                                            A C . . .
   PATCH   /employee-adjustments/:id                    attendance.manage                                                          A . . . .
   DELETE  /employee-adjustments/:id                    attendance.manage                                                          A . . . .
+
+EmployeeAdvancesController   (src/employee-advances/employee-advances.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /employee-advances                           payroll.create                                                             A C . . .
+  GET     /employee-advances                           payroll.view                                                               A C . . .
+  GET     /employee-advances/:id                       payroll.view                                                               A C . . .
+  PATCH   /employee-advances/:id                       payroll.create                                                             A C . . .
+  DELETE  /employee-advances/:id                       payroll.create                                                             A C . . .
+  POST    /employee-advances/:id/post                  payroll.post                                                               A C . . .
+  POST    /employee-advances/:id/cancel                payroll.cancel                                                             A C . . .

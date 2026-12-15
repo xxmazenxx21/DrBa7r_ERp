@@ -7,10 +7,10 @@ type Tx = Prisma.TransactionClient;
 
 /**
  * Locks the employees' rows (FOR NO KEY UPDATE, in id order, so two requests
- * never wait for each other) until the transaction ends. Every HR write
- * (attendance, adjustment, advance) locks its employee first: two writes on
- * the same employee and day / month run one after the other, and none runs
- * while he is being deleted. Always BEFORE any numbering or entry.
+ * never wait for each other) until the transaction ends. Every write of
+ * attendance / an adjustment locks its employee first, and the post / cancel of
+ * an advance right after claiming the advance: two of them on the same employee
+ * run one after the other. Always BEFORE any numbering or entry.
  */
 export async function lockEmployees(tx: Tx, ids: string[]): Promise<void> {
   if (ids.length === 0) return;

@@ -4102,6 +4102,110 @@ Authorization: Bearer {{w11token}}
 GET {{baseUrl}}/employees/{{w11ahmed.response.body.$.data.id}}/salary
 Authorization: Bearer {{w6sara}}
 
+### W11-2 Refused: an installment of 2000 on an advance of 1500 -> 400 BAD_REQUEST field installmentAmount "installmentAmount can't be greater than amount" (no EA number taken)
+POST {{baseUrl}}/employee-advances
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "advanceDate": "2026-11-05",
+  "employeeId": "{{w11ahmed.response.body.$.data.id}}",
+  "amount": 1500,
+  "installmentAmount": 2000,
+  "startMonth": "2026-11",
+  "cashAccountId": "acc-1101"
+}
+
+### W11-2 Refused: startMonth 2026-10, before the advance's month -> 400 BAD_REQUEST field startMonth "startMonth can't be before the month of advanceDate"
+POST {{baseUrl}}/employee-advances
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "advanceDate": "2026-11-05",
+  "employeeId": "{{w11ahmed.response.body.$.data.id}}",
+  "amount": 1500,
+  "installmentAmount": 500,
+  "startMonth": "2026-10",
+  "cashAccountId": "acc-1101"
+}
+
+### W11-2 Refused: paid from 1104 المخزون -> 400 BAD_REQUEST field cashAccountId "cashAccountId must be a cash account (a leaf account with isCash)"
+POST {{baseUrl}}/employee-advances
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "advanceDate": "2026-11-05",
+  "employeeId": "{{w11ahmed.response.body.$.data.id}}",
+  "amount": 1500,
+  "installmentAmount": 500,
+  "startMonth": "2026-11",
+  "cashAccountId": "acc-1104"
+}
+
+### W11-2 An advance for أحمد: 1500 on 2026-11-05 from the main cash box, 400 a month from 2026-11 -> 201 "Employee advance created successfully", EA-2026-000001 DRAFT (@w11advance), deducted "0.00", remaining "1500.00", journalEntry null
+# @name w11advance
+POST {{baseUrl}}/employee-advances
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "advanceDate": "2026-11-05",
+  "employeeId": "{{w11ahmed.response.body.$.data.id}}",
+  "amount": 1500,
+  "installmentAmount": 400,
+  "startMonth": "2026-11",
+  "cashAccountId": "acc-1101"
+}
+
+### W11-2 Refused: amount 300, less than the saved installment of 400 -> 400 BAD_REQUEST field installmentAmount (a PATCH is merged with the saved advance, then checked like a create)
+PATCH {{baseUrl}}/employee-advances/{{w11advance.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "amount": 300
+}
+
+### W11-2 The installment is 500 a month -> 200 "Employee advance updated successfully"
+PATCH {{baseUrl}}/employee-advances/{{w11advance.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "installmentAmount": 500
+}
+
+### W11-2 sara (بياع: no payroll.post) -> 403 FORBIDDEN
+POST {{baseUrl}}/employee-advances/{{w11advance.response.body.$.data.id}}/post
+Authorization: Bearer {{w6sara}}
+
+### W11-2 Post it -> 201 "Employee advance posted successfully", POSTED, journalEntry JE-2026-000046 (@w11posted): 1107 سلف وعهد الموظفين Dr 1500 (أحمد) / 1101 الخزنة Cr 1500
+# @name w11posted
+POST {{baseUrl}}/employee-advances/{{w11advance.response.body.$.data.id}}/post
+Authorization: Bearer {{w11token}}
+
+### W11-2 The entry -> 200: JE-2026-000046 "سلفة EA-2026-000001 - أحمد سمير", 2026-11-05, 2 lines of 1500
+GET {{baseUrl}}/journal-entries/{{w11posted.response.body.$.data.journalEntry.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-2 أحمد -> 200, balance "1500.00" (he owes it)
+GET {{baseUrl}}/employees/{{w11ahmed.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-2 Post again -> 409 INVALID_STATUS "This employee advance is POSTED: only a DRAFT employee advance can be posted" (edit / delete: the same)
+POST {{baseUrl}}/employee-advances/{{w11advance.response.body.$.data.id}}/post
+Authorization: Bearer {{w11token}}
+
+### W11-2 The advances of أحمد -> 200, 1: EA-2026-000001 POSTED, deducted "0.00", remaining "1500.00"
+GET {{baseUrl}}/employee-advances?employeeId={{w11ahmed.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-2 The integrity check -> 200, ok true, DOCUMENTS_HAVE_ENTRIES 38 documents (37 at the end of Week 10 + EA-1)
+GET {{baseUrl}}/accounts/integrity
+Authorization: Bearer {{w11token}}
+
 ### W11-3 أحمد, 2026-11-03: PRESENT, 60 minutes late -> 201 "Attendance saved successfully", created 1, updated 0
 POST {{baseUrl}}/attendance
 Content-Type: application/json

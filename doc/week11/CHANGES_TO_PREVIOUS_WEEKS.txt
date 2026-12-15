@@ -22,7 +22,7 @@ One section per commit. Each entry says:
 Every Week 11 prompt updates this file in the same commit. The files of Weeks 4 -
 10 stay as they are.
 
-Last update: Week 11 Prompt 1 Part A.
+Last update: Week 11 Prompt 1 Part B.
 
 
 =====================================================================
@@ -121,3 +121,41 @@ A.10 File / module: doc/week1/employees.txt, doc/week4/00-overview.txt,
     Week          : Weeks 1 - 10
     Change        : the new endpoints, fields, accounts and counts; links to Week 11.
     Frontend      : not affected.
+
+
+=====================================================================
+Prompt 1 Part B - employee advances (EA)
+=====================================================================
+Old expected values changed: none. e2e 230 + 1 skipped before, 231 + 1 skipped
+after (W11-2 added). No migration.
+
+B.1 File / module : src/journal/journal.service.ts
+    Week          : Week 4
+    Change        : EA is one more document of recordDocument() / reverseDocument() /
+                    buildDocumentEntry() and one more keyed source ("EA:<id>"). The
+                    entry itself is the new pure src/journal/hr-entries.ts. No old
+                    document changed.
+    Why           : decision 6.
+    Frontend      : PART 0 entry 0.6.
+
+B.2 File / module : src/accounts/account-reports.service.ts (GET /accounts/integrity)
+    Week          : Week 4
+    Change        : DOCUMENTS_HAVE_ENTRIES counts the advances too (37 documents at the
+                    end of Week 10, 38 after W11-2). The same shape.
+    Why           : an advance without its entry must be found.
+    Frontend      : PART 0 entry 0.6.
+
+B.3 File / module : src/app.module.ts, scripts/list-permissions.js, test/e2e/context.ts
+    Week          : Weeks 1, 5, 6
+    Change        : the module employee-advances registered; one name in the context.
+    Frontend      : not affected.
+
+B.4 File / module : doc/week5/permissions.txt (generated, 266 endpoints),
+                    doc/ARCHITECTURE.md, doc/PROJECT_HISTORY.md, README.md, CLAUDE.md
+    Week          : Weeks 1 - 5
+    Change        : the new module, the counts. In requests.http only the Week 11
+                    section changed (W11-2).
+    Frontend      : not affected.
+
+Not changed on purpose: the journal backfill doesn't know EA (like LC): an advance
+can't exist without its entry, both are written in one transaction.

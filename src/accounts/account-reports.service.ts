@@ -249,7 +249,7 @@ export class AccountReportsService {
 
   /**
    * 3 DOCUMENTS_HAVE_ENTRIES: every active PI / PR / SI / SR / ST / SC / RV
-   * / PV / VX / VD / CT / SW / LC (/ MO DELIVERED) that is POSTED has its original entry (POSTED), every CANCELLED
+   * / PV / VX / VD / CT / SW / LC / EA (/ MO DELIVERED) that is POSTED has its original entry (POSTED), every CANCELLED
    * one its original (CANCELLED) + the reversal. A document with no entry is
    * fine when the entry it would get has no amount at all (every amount 0,
    * a count with no difference, a transfer of 0 value): recordDocument()
@@ -263,7 +263,7 @@ export class AccountReportsService {
       status: { in: [DocumentStatus.POSTED, DocumentStatus.CANCELLED] },
     };
     const select = { id: true, code: true, status: true };
-    const [pi, pr, si, sr, st, sc, vouchers, vx, vd, ct, sw, lc, mo] =
+    const [pi, pr, si, sr, st, sc, vouchers, vx, vd, ct, sw, lc, ea, mo] =
       await Promise.all([
         this.prisma.purchaseInvoice.findMany({ where, select }),
         this.prisma.purchaseReturn.findMany({ where, select }),
@@ -280,6 +280,7 @@ export class AccountReportsService {
         this.prisma.cashTransfer.findMany({ where, select }),
         this.prisma.scrapNote.findMany({ where, select }),
         this.prisma.purchaseCost.findMany({ where, select }), // Week 10
+        this.prisma.employeeAdvance.findMany({ where, select }), // Week 11
         // the maintenance orders that were delivered (no other one has an entry)
         this.prisma.maintenanceOrder.findMany({
           where: { deletedAt: null, deliveredBy: { not: null } },
@@ -303,6 +304,7 @@ export class AccountReportsService {
       ...ct.map((d): [EntryDocumentType, Doc] => ['CT', d]),
       ...sw.map((d): [EntryDocumentType, Doc] => ['SW', d]),
       ...lc.map((d): [EntryDocumentType, Doc] => ['LC', d]),
+      ...ea.map((d): [EntryDocumentType, Doc] => ['EA', d]),
       ...mo.map((d): [EntryDocumentType, Doc] => [
         'MO',
         { ...d, status: deliveredDocStatus(d.status) },
@@ -326,6 +328,7 @@ export class AccountReportsService {
             'CT',
             'SW',
             'LC',
+            'EA',
             'MO',
           ],
         },
