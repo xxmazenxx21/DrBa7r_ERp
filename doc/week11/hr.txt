@@ -12,7 +12,7 @@ What is here
   C. Bonuses / penalties   POST / GET /employee-adjustments, PATCH / DELETE /:id
   D. Advances              POST / GET /employee-advances, GET / PATCH / DELETE /:id,
                            POST /:id/post, POST /:id/cancel
-The payroll itself (Prompt 2) reads all of them. The rules and the formula:
+The payroll (doc/week11/payroll.txt, with GET /attendance/summary) reads all of them. The rules and the formula:
 doc/week11/00-overview.txt.
 
 Authentication & access

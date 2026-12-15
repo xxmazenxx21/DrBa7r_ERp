@@ -3,9 +3,10 @@ FRONTEND - READ THIS FIRST (Week 11 backend changes: HR and payroll, الموا�
 
 >>> Check the "Last update" line below after every pull.
 
-Last update: Week 11 Prompt 1 Part B (employee advances): the new screen «سلف
-الموظفين» (PART 2) and the new journal source EA (PART 0 0.6).
-Part A (setup, salary data, attendance, bonuses and
+Last update: Week 11 Prompt 2 Part A (the payroll's draft): the new screen «مسير
+الرواتب» and the attendance summary (PART 3).
+Prompt 1 Part B (employee advances): the screen «سلف الموظفين» (PART 2) and the new
+journal source EA (PART 0 0.6). Prompt 1 Part A (setup, salary data, attendance, bonuses and
 penalties): the 6 new permissions, 3 new settings, 2 new accounts (PART 0), the
 salary tab of the employee and 2 new screens (PART 1).
 
@@ -13,7 +14,8 @@ HOW TO READ WEEK 11 (in this order):
   1. PART 0 below: the changes to the screens you already built (Weeks 1 - 10).
   2. doc/week11/00-overview.txt: why, the 14 decisions, the formula, the worked
      example (November of أحمد and كريم), the story.
-  3. PART 1 and PART 2 below + doc/week11/hr.txt: the new screens and their API.
+  3. PART 1 and PART 2 below + doc/week11/hr.txt, then PART 3 + doc/week11/payroll.txt:
+     the new screens and their API.
   The same steps as requests: requests.http "WEEK 11 - THE BIG TEST".
 
 Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks).
@@ -32,7 +34,7 @@ THE CHECKLIST (every old screen that changes in Week 11, and its entries):
   [ ] settings screen ............................... 0.2
   [ ] chart of accounts ............................. 0.3 (2 new rows)
   [ ] employee screen ............................... 0.4 (nothing changes in it)
-  [ ] audit log screen .............................. 0.5 (2 new entity types)
+  [ ] audit log screen .............................. 0.5 (new entity types)
   [ ] journal entries list, employee statement ...... 0.6 (the source EA)
 
 
@@ -99,6 +101,7 @@ basicSalary in PATCH /employees/:id -> 400 "property basicSalary should not exis
 -----------------------------------------------------------
 Request: GET /audit-logs?entityType=... (unchanged request).
 AFTER:  entityType can also be "Attendance" «حضور» and "EmployeeAdjustment" «مكافأة / جزاء».
+        (Prompt 2: also "Payroll" «مسير رواتب».)
         A salary change is an UPDATE of "Employee" with the old and the new numbers:
         whoever has audit.view sees them there (give that permission with care).
 What you must do: add the labels to your entity-type dropdown.
@@ -210,3 +213,59 @@ D. Suggested Arabic messages
   INVALID_STATUS                            «حالة السلفة اتغيرت، حدّث الصفحة»
   BAD_REQUEST status "... installments ..." «السلفة دي اتخصم منها أقساط: الغي مسيرات الرواتب دي الأول»
   FORBIDDEN employeeId                      «الموظف ده مش في فرعك»
+
+
+=====================================================================
+PART 3 - PAYROLL (Prompt 2 Part A)
+=====================================================================
+The API and the formula with the worked example: doc/week11/payroll.txt. New screen
+«مسير الرواتب» (payroll.view).
+
+A. The list
+-----------
+  GET /payrolls (filters: branch, month, status).
+  Columns: الرقم code · الشهر month · الفرع branch.name · عدد الموظفين employeesCount ·
+  المستحق earnedTotal · التأمينات insuranceTotal · السلف advanceTotal · الصافي netTotal ·
+  تاريخ الصرف payDate · الحالة status.
+
+B. «مسير جديد» (payroll.create)
+-------------------------------
+  الفرع · الشهر (a month picker, max = this month, sent "2026-11") · تاريخ الصرف ·
+  الصرف من (GET /accounts/cash) · ملاحظات. The last 3 may stay empty in the draft.
+  There is no "choose the employees": the backend takes everyone in the branch who has a
+  basic salary. POST /payrolls answers the whole payroll already computed: open it.
+
+C. The draft
+------------
+  A table, one row per employee (lines), with the totals of the header under it:
+    الموظف · الأساسي + البدل · غياب absenceDeduction (the days: absentDays +
+    unpaidLeaveDays + notEmployedDays) · تأخير lateDeduction (lateMinutes) · إضافي
+    overtimeAmount (overtimeMinutes) · مكافآت bonuses · جزاءات penalties · المستحق earned ·
+    التأمينات insuranceDeduction · سلف advanceDeduction (advanceDeductions[].advance.code) ·
+    الصافي netSalary.
+  All read only: to change a number, change its source (attendance, adjustments, salary,
+  advance), then press «احسب تاني».
+  Buttons of a DRAFT (payroll.create): «احسب تاني» = POST /:id/recalculate · تعديل
+  (payDate, cashAccountId, notes = PATCH /:id) · مسح (DELETE /:id).
+  THE DRAFT DOESN'T CHANGE BY ITSELF. Say it on the screen: «لو سجلت حضور أو جزاء أو غيرت
+  مرتب بعد ما عملت المسير، اضغط احسب تاني».
+  notEmployedDays > 0: show «اتعين في نص الشهر: 15 يوم قبل التعيين».
+  Show a netSalary below 0 in red: the payroll can't be paid like that.
+
+D. The month's summary
+----------------------
+  On the attendance screen, a tab «ملخص الشهر»: GET /attendance/summary?month&branchId
+  (attendance.view): one row per employee: غياب · إجازة مدفوعة · إجازة من غير مرتب · تأخير
+  (minutes) · إضافي (minutes) · مكافآت · جزاءات (amount and days apart, as entered).
+  Useful to check the month before making the payroll.
+
+E. Suggested Arabic messages
+----------------------------
+  code / field                              message
+  ALREADY_EXISTS month                      «فيه مسير للفرع ده في الشهر ده بالفعل»
+  BAD_REQUEST month                         «ماينفعش تعمل مسير لشهر لسه ماجاش»
+  BAD_REQUEST branchId "No employee ..."    «مفيش موظفين ليهم مرتب في الفرع ده: سجل بيانات المرتب الأول»
+  BAD_REQUEST payDate                       «تاريخ الصرف ماينفعش يكون قبل أول الشهر»
+  BAD_REQUEST cashAccountId                 «اختار خزنة أو بنك»
+  INVALID_STATUS                            «حالة المسير اتغيرت، حدّث الصفحة»
+  FORBIDDEN branchId                        «مش مسموح لك تعمل مسير لفرع تاني»

@@ -130,6 +130,7 @@ const KEYED_SOURCES: ReadonlySet<JournalSource> = new Set<JournalSource>([
   JournalSource.MO,
   JournalSource.LC,
   JournalSource.EA,
+  JournalSource.PY,
   JournalSource.OPENING_STOCK,
   JournalSource.STOCK_ADJUSTMENT,
 ]);

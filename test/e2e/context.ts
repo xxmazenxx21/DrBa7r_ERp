@@ -116,6 +116,7 @@ export interface Context {
   w11ahmed: string; // أحمد سمير, Maadi, 3000 + 300, insurance 250 (W11-1)
   w11kareem: string; // كريم عادل, Maadi, hired 2026-11-16, 2400 (W11-1)
   w11advance: string; // EA-2026-000001, أحمد 1500, 500 a month (W11-2)
+  w11py1: string; // the payroll PY-2026-000001 of Maadi, 2026-11 (W11-5)
 }
 
 export const ctx = {} as Context;

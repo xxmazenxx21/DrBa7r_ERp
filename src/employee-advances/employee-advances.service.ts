@@ -25,6 +25,7 @@ import {
   toDate,
 } from '../utils/document/document-lines';
 import { monthOf, monthText, toMonth } from '../utils/document/month';
+import { advancesDeducted, IN_POSTED_PAYROLL } from './advance-deducted';
 import { CreateEmployeeAdvanceDto } from './dto/create-employee-advance.dto';
 import { UpdateEmployeeAdvanceDto } from './dto/update-employee-advance.dto';
 import { EmployeeAdvanceQueryDto } from './dto/employee-advance-query.dto';
@@ -56,13 +57,6 @@ const detailInclude = {
   postedByUser: username,
   cancelledByUser: username,
 } satisfies Prisma.EmployeeAdvanceInclude;
-
-/** An installment counts only while its payroll is POSTED (decisions 6, 11). */
-const IN_POSTED_PAYROLL = {
-  payrollLine: {
-    payroll: { status: DocumentStatus.POSTED, deletedAt: null },
-  },
-} satisfies Prisma.PayrollAdvanceDeductionWhereInput;
 
 const badRequest = (message: string, field: string) =>
   new BadRequestException(
@@ -115,12 +109,8 @@ export class EmployeeAdvancesService {
     },
   >(advances: T[]) {
     const ids = advances.map((a) => a.id);
-    const [sums, entries] = await Promise.all([
-      this.prisma.payrollAdvanceDeduction.groupBy({
-        by: ['advanceId'],
-        where: { advanceId: { in: ids }, ...IN_POSTED_PAYROLL },
-        _sum: { amount: true },
-      }),
+    const [taken, entries] = await Promise.all([
+      advancesDeducted(this.prisma, ids),
       this.prisma.journalEntry.findMany({
         where: {
           sourceKey: { in: ids.map((id) => sourceKeyOf('EA', id)!) },
@@ -129,10 +119,9 @@ export class EmployeeAdvancesService {
         select: { id: true, code: true, sourceId: true },
       }),
     ]);
-    const taken = new Map(sums.map((s) => [s.advanceId, s._sum.amount]));
     const entryOf = new Map(entries.map((e) => [e.sourceId, e]));
     return advances.map((a) => {
-      const deducted = new Prisma.Decimal(taken.get(a.id) ?? 0);
+      const deducted = taken.get(a.id) ?? new Prisma.Decimal(0);
       const entry = entryOf.get(a.id);
       return {
         ...a,

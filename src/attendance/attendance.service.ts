@@ -5,7 +5,11 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../../generated/prisma/client.js';
-import { AttendanceStatus, AuditAction } from '../../generated/prisma/enums.js';
+import {
+  AdjustmentType,
+  AttendanceStatus,
+  AuditAction,
+} from '../../generated/prisma/enums.js';
 import { AuditService } from '../audit/audit.service';
 import { auditChanges } from '../audit/audit-changes';
 import type { AuthUser } from '../guards/auth.guard';
@@ -19,11 +23,15 @@ import {
   toDate,
 } from '../utils/document/document-lines';
 import { employeeInScope, lockEmployees } from '../employees/employee-scope';
+import { money } from '../journal/balances';
+import { reportBranch } from '../reports/report-query';
+import { nextMonth, toMonth } from '../utils/document/month';
 import { assertMonthOpen } from '../payroll/month-lock';
 import {
   AttendanceRecordDto,
   SaveAttendanceDto,
 } from './dto/save-attendance.dto';
+import { AttendanceSummaryQueryDto } from './dto/attendance-summary-query.dto';
 import { AttendanceQueryDto } from './dto/attendance-query.dto';
 
 const include = {
@@ -191,6 +199,72 @@ export class AttendanceService {
       'Attendance returned successfully',
       paginated(items, total, query),
     );
+  }
+
+  /**
+   * GET /attendance/summary?month&branchId (ملخص الشهر, Week 11 Prompt 2): one
+   * row per active employee of the branch (reportBranch(): no branchId = the
+   * user's branch, or every branch), by name: the days and minutes of the month,
+   * and his bonuses / penalties AS ENTERED (amounts and days apart: turning the
+   * days into money is the payroll's job, and needs the salary).
+   */
+  async summary(query: AttendanceSummaryQueryDto, user: AuthUser) {
+    const month = toMonth(query.month);
+    const branchId = await reportBranch(this.prisma, user, query.branchId);
+    const employees = await this.prisma.employee.findMany({
+      where: { deletedAt: null, ...(branchId && { branchId }) },
+      select: { id: true, code: true, fullName: true, branchId: true },
+      orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
+    });
+    const employeeId = { in: employees.map((e) => e.id) };
+    const [days, adjustments] = await Promise.all([
+      this.prisma.attendance.groupBy({
+        by: ['employeeId', 'status'],
+        where: { employeeId, date: { gte: month, lt: nextMonth(month) } },
+        _count: { _all: true },
+        _sum: { lateMinutes: true, overtimeMinutes: true },
+      }),
+      this.prisma.employeeAdjustment.groupBy({
+        by: ['employeeId', 'type'],
+        where: { employeeId, month, deletedAt: null },
+        _sum: { amount: true, days: true },
+      }),
+    ]);
+    const daysOf = new Map(
+      days.map((d) => [`${d.employeeId} ${d.status}`, d] as const),
+    );
+    const adjustmentsOf = new Map(
+      adjustments.map((a) => [`${a.employeeId} ${a.type}`, a._sum] as const),
+    );
+    const rows = employees.map((employee) => {
+      const count = (status: AttendanceStatus) =>
+        daysOf.get(`${employee.id} ${status}`)?._count._all ?? 0;
+      const minutes = daysOf.get(
+        `${employee.id} ${AttendanceStatus.PRESENT}`,
+      )?._sum; // late / overtime are on PRESENT only
+      const entered = (type: AdjustmentType) => {
+        const sum = adjustmentsOf.get(`${employee.id} ${type}`);
+        return {
+          amount: money(sum?.amount ?? new Prisma.Decimal(0)),
+          days: money(sum?.days ?? new Prisma.Decimal(0)),
+        };
+      };
+      return {
+        employee,
+        absentDays: count(AttendanceStatus.ABSENT),
+        paidLeaveDays: count(AttendanceStatus.PAID_LEAVE),
+        unpaidLeaveDays: count(AttendanceStatus.UNPAID_LEAVE),
+        lateMinutes: minutes?.lateMinutes ?? 0,
+        overtimeMinutes: minutes?.overtimeMinutes ?? 0,
+        bonuses: entered(AdjustmentType.BONUS),
+        penalties: entered(AdjustmentType.PENALTY),
+      };
+    });
+    return ok('Attendance summary returned successfully', {
+      month: query.month,
+      branchId,
+      employees: rows,
+    });
   }
 
   /**

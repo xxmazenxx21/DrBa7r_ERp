@@ -1,5 +1,5 @@
 import { validateSync } from 'class-validator';
-import { IsMonth, monthOf, monthText, toMonth } from './month';
+import { IsMonth, monthOf, monthText, nextMonth, toMonth } from './month';
 
 class MonthDto {
   @IsMonth()
@@ -15,6 +15,11 @@ describe('month helpers ("2026-11" <-> 2026-11-01)', () => {
   it('toMonth = the 1st, UTC midnight; monthText goes back', () => {
     expect(toMonth('2026-11')).toEqual(new Date('2026-11-01T00:00:00.000Z'));
     expect(monthText(toMonth('2026-11'))).toBe('2026-11');
+  });
+
+  it('nextMonth = the 1st of the next one, over the end of the year too', () => {
+    expect(nextMonth(toMonth('2026-11'))).toEqual(toMonth('2026-12'));
+    expect(nextMonth(toMonth('2026-12'))).toEqual(toMonth('2027-01'));
   });
 
   it('monthOf: any day -> the 1st of its month', () => {

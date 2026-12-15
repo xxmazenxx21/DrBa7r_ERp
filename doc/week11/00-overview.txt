@@ -14,7 +14,8 @@ The Week 11 files:
                                             penalties, advances
   doc/week11/CHANGES_TO_PREVIOUS_WEEKS.txt  every change to Weeks 1 - 10
   doc/week5/permissions.txt                 who may call EVERY endpoint (generated)
-  doc/week11/payroll.txt                    the payroll (Prompt 2, not written yet)
+  doc/week11/payroll.txt                    the payroll: the formula, every endpoint,
+                                            the attendance summary
   doc/week11/week11flow.txt                 the story with the real answers (Prompt 3)
 
 The task list is doc/week11/Week_11_Tasks.pdf: 3 prompts (1 and 2 have two parts,
@@ -104,8 +105,8 @@ The 14 decisions (taken by the owner; don't change them without asking)
      of his branch only, and the payrolls of his branch only.
 
 
-The formula (decision 4; computed by the payroll, Prompt 2)
------------------------------------------------------------
+The formula (decision 4; computed by src/payroll/payroll-calc.ts)
+-------------------------------------------------------------------
   Day rate            (basic + allowance) / 30, full precision (30 = payrollDayDivisor)
   Hour rate           day rate / 8 (workHoursPerDay)
   Absence deduction   m2(deducted days x day rate). Deducted days = absence + unpaid

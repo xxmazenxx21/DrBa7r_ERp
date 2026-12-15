@@ -3987,9 +3987,9 @@ Authorization: Bearer {{w10token}}
 # npm run test:e2e (test/e2e/steps/week11.ts, one it() per "W11-N" step).
 # The idea: two new employees of Maadi, their salary data, the attendance
 # EXCEPTIONS of November (a day without a record = a normal present day), a
-# bonus, an advance taken back in installments, then the payroll of 2026-11
-# (Prompt 2). The decisions: doc/week11/00-overview.txt; the API:
-# doc/week11/hr.txt. The dates are fixed (November 2026), "today" is the real
+# bonus, an advance taken back in installments, then the payroll of 2026-11.
+# The decisions: doc/week11/00-overview.txt; the API: doc/week11/hr.txt and
+# doc/week11/payroll.txt. The dates are fixed (November 2026), "today" is the real
 # day here and 2026-12-07 in the e2e.
 
 ### W11-0 Login as admin -> 201, data.access_token (@w11token), 102 permissions
@@ -4417,6 +4417,102 @@ Authorization: Bearer {{w11token}}
 
 ### W11-4 The adjustments -> 200, 1 row: 2026-11 BONUS "200"
 GET {{baseUrl}}/employee-adjustments
+Authorization: Bearer {{w11token}}
+
+### W11-5 Refused: a month after the current one -> 400 BAD_REQUEST field month "month can't be after the current month" (the e2e sends 2027-01; here a far month, so it is refused on any day you run it)
+POST {{baseUrl}}/payrolls
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "month": "2099-01"
+}
+
+### W11-5 Refused: paid before the month starts -> 400 BAD_REQUEST field payDate "payDate can't be before the 1st of the payroll's month"
+POST {{baseUrl}}/payrolls
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "month": "2026-11",
+  "payDate": "2026-10-31"
+}
+
+### W11-5 Refused: Nasr City, nobody has a salary there -> 400 BAD_REQUEST field branchId "No employee with a salary in this branch"
+POST {{baseUrl}}/payrolls
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "branchId": "{{w3nasrBranch.response.body.$.data.id}}",
+  "month": "2026-11"
+}
+
+### W11-5 The payroll of Maadi, November 2026, paid from بنك مصر -> 201 "Payroll created successfully", PY-2026-000001 DRAFT (@w11py1), 2 employees: أحمد absence 220, late 20.63, overtime 82.5, bonuses 200, penalties 0, earned 3341.87, insurance 250, advance 500, net 2591.87 · كريم notEmployedDays 15, absence 1200, earned and net 1200. Totals 4541.87 / 250 / 500 / 3791.87
+# @name w11py1
+POST {{baseUrl}}/payrolls
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "month": "2026-11",
+  "payDate": "2026-12-07",
+  "cashAccountId": "{{w8bank.response.body.$.data.id}}"
+}
+
+### W11-5 Refused: the same branch and month again -> 409 ALREADY_EXISTS field month "This branch already has a payroll for 2026-11: PY-2026-000001 (DRAFT)"
+POST {{baseUrl}}/payrolls
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "month": "2026-11"
+}
+
+### W11-5 The advance -> 200, deducted "0.00", remaining "1500.00" (a draft takes nothing)
+GET {{baseUrl}}/employee-advances/{{w11advance.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-5 Its notes -> 200 "Payroll updated successfully" (payDate, cashAccountId and notes only; null clears)
+PATCH {{baseUrl}}/payrolls/{{w11py1.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "notes": "رواتب نوفمبر"
+}
+
+### W11-5 The payrolls of the month -> 200, 1: PY-2026-000001 DRAFT (the headers only, no lines)
+GET {{baseUrl}}/payrolls?month=2026-11
+Authorization: Bearer {{w11token}}
+
+### W11-6 A penalty of one day for أحمد, «تأخير متكرر» -> 201
+POST {{baseUrl}}/employee-adjustments
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "employeeId": "{{w11ahmed.response.body.$.data.id}}",
+  "month": "2026-11",
+  "type": "PENALTY",
+  "days": 1,
+  "reason": "تأخير متكرر"
+}
+
+### W11-6 The draft -> 200, أحمد still earns 3341.87 (a draft never changes by itself)
+GET {{baseUrl}}/payrolls/{{w11py1.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-6 Recalculate -> 201 "Payroll recalculated successfully": أحمد penalties 110, earned 3231.87, net 2481.87. Totals 4431.87 / 250 / 500 / 3681.87
+POST {{baseUrl}}/payrolls/{{w11py1.response.body.$.data.id}}/recalculate
+Authorization: Bearer {{w11token}}
+
+### W11-6 The month's summary -> 200, 3 employees by name: أحمد absent 2, paid leave 1, unpaid 0, late 90, overtime 240, bonuses { "200.00", "0.00" }, penalties { "0.00", "1.00" } (amount, days); سعيد and كريم all 0
+GET {{baseUrl}}/attendance/summary?month=2026-11&branchId={{w2branch.response.body.$.data.id}}
 Authorization: Bearer {{w11token}}
 
 ### =====================================================================

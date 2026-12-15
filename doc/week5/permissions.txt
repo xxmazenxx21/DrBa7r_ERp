@@ -19,7 +19,7 @@ Last column = which DEFAULT role passes (a role edited later on the roles screen
 may differ): A = role-admin (مدير), C = role-accountant (محاسب),
 S = role-sales (بياع), K = role-storekeeper (أمين مخزن), V = role-viewer (عرض فقط).
 
-Endpoints: 266 (@Permissions 240, @PermissionsAny 8, @AnyUser 15, @Public 3)
+Endpoints: 273 (@Permissions 247, @PermissionsAny 8, @AnyUser 15, @Public 3)
 
 AppController   (src/app.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
@@ -409,6 +409,7 @@ AttendanceController   (src/attendance/attendance.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
   POST    /attendance                                  attendance.manage                                                          A . . . .
   GET     /attendance                                  attendance.view                                                            A C . . .
+  GET     /attendance/summary                          attendance.view                                                            A C . . .
   DELETE  /attendance/:id                              attendance.manage                                                          A . . . .
 
 EmployeeAdjustmentsController   (src/employee-adjustments/employee-adjustments.controller.ts)
@@ -427,3 +428,12 @@ EmployeeAdvancesController   (src/employee-advances/employee-advances.controller
   DELETE  /employee-advances/:id                       payroll.create                                                             A C . . .
   POST    /employee-advances/:id/post                  payroll.post                                                               A C . . .
   POST    /employee-advances/:id/cancel                payroll.cancel                                                             A C . . .
+
+PayrollController   (src/payroll/payroll.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /payrolls                                    payroll.create                                                             A C . . .
+  GET     /payrolls                                    payroll.view                                                               A C . . .
+  GET     /payrolls/:id                                payroll.view                                                               A C . . .
+  PATCH   /payrolls/:id                                payroll.create                                                             A C . . .
+  DELETE  /payrolls/:id                                payroll.create                                                             A C . . .
+  POST    /payrolls/:id/recalculate                    payroll.create                                                             A C . . .

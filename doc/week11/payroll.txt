@@ -1,0 +1,212 @@
+Payroll API Documentation (مسير الرواتب, PY) - Week 11 Prompt 2
+================================================================
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+What is here
+------------
+  A. The formula, with the worked example
+  B. The payroll           POST / GET /payrolls, GET / PATCH / DELETE /:id,
+                           POST /:id/recalculate
+  C. The month's summary   GET /attendance/summary
+Salary data, attendance, bonuses / penalties and advances: doc/week11/hr.txt.
+The 14 decisions: doc/week11/00-overview.txt.
+
+Authentication & access
+-----------------------
+All endpoints require:  Authorization: Bearer <access_token>
+  GET   /payrolls, /payrolls/:id ...................... payroll.view
+  POST  /payrolls, PATCH / DELETE /:id, /recalculate .. payroll.create
+  GET   /attendance/summary ........................... attendance.view
+Default roles: مدير and محاسب have them all; the others none.
+  - no / invalid / expired token -> 401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
+  - the role lacks the permission -> 403 { "statusCode": 403, "message": "You do not have permission to do this", "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+Branch scope (decision 14): a user without branches.all sees and makes the payrolls
+of his branch only: another branch's payroll -> 404 like one that doesn't exist;
+POST with another branch -> 403 field branchId "You can only work on your own branch".
+
+
+=========================================================
+A. THE FORMULA (decision 4)
+=========================================================
+All of it is src/payroll/payroll-calc.ts (calcLine). The 3 settings are in GET
+/settings: payrollDayDivisor 30, workHoursPerDay 8, overtimeMultiplier 1.5.
+m2 = 2 decimals, half-up. Every item is rounded on its own; the rates are NOT
+rounded inside an amount (dayRate / hourRate in the answer are shown with 6 decimals).
+
+  dayRate            (basicSalary + allowance) / 30
+  hourRate           dayRate / 8
+  notEmployedDays    the days of the month before the hire date
+  absenceDeduction   m2(days x dayRate), days = absentDays + unpaidLeaveDays +
+                     notEmployedDays, at most 30
+  lateDeduction      m2(lateMinutes / 60 x hourRate)
+  overtimeAmount     m2(overtimeMinutes / 60 x hourRate x 1.5)
+  bonuses            the sum of: the amount, or m2(days x dayRate)
+  penalties          the same for the penalties
+  earned             basicSalary + allowance + overtimeAmount + bonuses
+                     - absenceDeduction - lateDeduction - penalties
+  advanceDeduction   for each open advance, THE OLDEST FIRST: the smallest of its
+                     installment, what remains of it, and what is left of
+                     (earned - insuranceDeduction). Never below 0
+  netSalary          earned - insuranceDeduction - advanceDeduction
+                     (below 0 when the penalties are big)
+  So always:         earned = insuranceDeduction + advanceDeduction + netSalary
+
+An open advance = POSTED, startMonth not after the payroll's month, and something
+remains (its installments in POSTED payrolls are already taken off).
+A paid leave is counted (paidLeaveDays) and not deducted. The month always counts
+as 30 days: 31 days of absence deduct 30, so the absence never makes earned < 0.
+An attendance record of a day BEFORE the hire date (the hire date was moved later) is
+ignored: that day is already in notEmployedDays.
+
+The example: Maadi, November 2026
+                                                          أحمد سمير     كريم عادل
+  basicSalary + allowance                              3,000 + 300     2,400 + 0
+  dayRate / hourRate                                  110 / 13.75        80 / 10
+  absenceDeduction   2 absent x 110  |  15 not employed x 80   220.00     1,200.00
+  lateDeduction      90 / 60 x 13.75 = 20.625                   20.63         0.00
+  overtimeAmount     240 / 60 x 13.75 x 1.5                     82.50         0.00
+  bonuses            مكافأة جرد                                 200.00         0.00
+  penalties          1 day x 110                               110.00         0.00
+  earned             3,300 + 82.50 + 200 - 220 - 20.63 - 110 3,231.87     1,200.00
+  insuranceDeduction                                           250.00         0.00
+  advanceDeduction   EA-1: min(500, 1,500, 2,981.87)           500.00         0.00
+  netSalary                                                  2,481.87     1,200.00
+  The payroll: earnedTotal 4,431.87 = insuranceTotal 250.00 + advanceTotal 500.00
+  + netTotal 3,681.87.
+Before the penalty (the first draft): أحمد 3,341.87 -> 2,591.87, the payroll 4,541.87
+-> 3,791.87.
+
+
+=========================================================
+B. THE PAYROLL
+=========================================================
+A branch + a month. Numbers PY-2026-000001 (the year = the MONTH's year: December
+2026 paid in January 2027 is PY-2026-...). Only ONE active payroll (DRAFT or POSTED)
+per branch and month.
+
+Who is in it (decision 7): every active employee of the branch with basicSalary > 0,
+hired before the end of the month (or with no hire date). One line each: a SNAPSHOT
+of his salary data and of every computed number.
+
+A DRAFT never changes by itself: after a new absence, a penalty, a salary change or
+an advance, press "recalculate". A draft takes nothing from the advances: deducted /
+remaining count POSTED payrolls only.
+
+The payroll object (POST, GET /:id, PATCH, recalculate):
+{
+  "id": "cmx...", "code": "PY-2026-000001",
+  "month": "2026-11",
+  "status": "DRAFT",                        DRAFT | POSTED | CANCELLED
+  "branchId": "cmx...",
+  "payDate": "2026-12-07T00:00:00.000Z",    null until the user fills it
+  "cashAccountId": "cmx...",                null until the user fills it
+  "employeesCount": 2,
+  "earnedTotal": "4431.87", "insuranceTotal": "250", "advanceTotal": "500",
+  "netTotal": "3681.87",                    = the sums of the lines
+  "notes": null,
+  "postedDate": null, "postedBy": null, "cancelledDate": null, "cancelledBy": null,
+  "createdBy": "<user id>", "createdDate": "...", "modifiedBy": null, "modifiedDate": "...",
+  "deletedAt": null,
+  "branch": { "id": "cmx...", "code": "branch-893926", "name": "فرع المعادي" },
+  "cashAccount": { "id": "cmx...", "code": "110201", "name": "بنك مصر" },
+  "createdByUser": { "id": "...", "username": "admin" },
+  "modifiedByUser": null, "postedByUser": null, "cancelledByUser": null,
+  "lines": [                                by employee name
+    { "id": "cmx...", "payrollId": "cmx...", "employeeId": "cmx...",
+      "employee": { "id": "cmx...", "code": "EMP-571881", "fullName": "أحمد سمير" },
+      "basicSalary": "3000", "allowance": "300", "insuranceDeduction": "250",
+      "dayRate": "110", "hourRate": "13.75",
+      "absentDays": "2", "unpaidLeaveDays": "0", "notEmployedDays": "0", "paidLeaveDays": "1",
+      "lateMinutes": 90, "overtimeMinutes": 240,
+      "bonuses": "200", "penalties": "110",
+      "absenceDeduction": "220", "lateDeduction": "20.63", "overtimeAmount": "82.5",
+      "earned": "3231.87", "advanceDeduction": "500", "netSalary": "2481.87",
+      "advanceDeductions": [
+        { "advanceId": "cmx...", "amount": "500", "advance": { "code": "EA-2026-000001" } } ] },
+    { ... كريم عادل ... } ],
+  "journalEntry": null                      { id, code } once posted
+}
+The numbers are strings without trailing zeros ("250", "82.5"): format them with 2
+decimals on your side. The minutes are numbers.
+
+B1) Create a DRAFT (the lines are computed at once)
+    POST /payrolls
+    { "branchId": "cmx...", "month": "2026-11", "payDate": "2026-12-07",
+      "cashAccountId": "cmx...", "notes": "..." }
+    - branchId: required, active, in the user's scope
+    - month: required, "YYYY-MM", not after the current month
+    - payDate: optional, a date, not before the 1st of the month
+    - cashAccountId: optional, a cash account (GET /accounts/cash)
+    - notes: optional, max 500
+    201 "Payroll created successfully". A refused request uses no number.
+    Errors:
+    - 400 BAD_REQUEST field month "month can't be after the current month"
+    - 400 BAD_REQUEST field payDate "payDate can't be before the 1st of the payroll's month"
+    - 400 BAD_REQUEST field cashAccountId "cashAccountId must be a cash account (a leaf account with isCash)"
+    - 400 BAD_REQUEST field branchId "No employee with a salary in this branch"
+    - 400 DOES_NOT_EXIST field branchId / cashAccountId "... does not exist"
+    - 403 FORBIDDEN field branchId "You can only work on your own branch"
+    - 409 { "statusCode": 409,
+            "message": "This branch already has a payroll for 2026-11: PY-2026-000001 (DRAFT)",
+            "error": "Conflict", "code": "ALREADY_EXISTS", "field": "month" }
+    - 400 VALIDATION_FAILED field month ["month must be a month like \"2026-11\" (YYYY-MM)"]
+
+B2) List
+    GET /payrolls?branchId&month=2026-11&status&page&pageSize
+    200 "Payrolls returned successfully", data { items, meta }, the newest month first.
+    The header only: no "lines" and no "...ByUser" objects.
+
+B3) One payroll
+    GET /payrolls/:id -> 200 "Payroll returned successfully"
+    404 "Payroll with id <id> not found"
+
+B4) Edit / delete (DRAFT only)
+    PATCH /payrolls/:id    { payDate?, cashAccountId?, notes? }    null clears a field
+      The branch and the month can't change ("property month should not exist"): delete
+      the draft and make another. The lines stay as they are.
+      200 "Payroll updated successfully". 400 field payDate / cashAccountId as in B1.
+    DELETE /payrolls/:id -> 200 { "message": "Payroll deleted successfully", "data": null }
+    Not a DRAFT -> 409
+      { "statusCode": 409, "message": "This payroll is POSTED: only a DRAFT payroll can be edited",
+        "error": "Conflict", "code": "INVALID_STATUS", "field": "status" }     (... can be deleted)
+
+B5) Recalculate (DRAFT only)
+    POST /payrolls/:id/recalculate        (no body)
+    Every line is computed again from the data of now (who is paid, the salaries, the
+    attendance, the bonuses / penalties, what remains of the advances, the settings) and
+    REPLACES the saved ones (new line ids). Nothing changed -> the same numbers.
+    201 "Payroll recalculated successfully", the payroll object.
+    Not a DRAFT -> 409 "... only a DRAFT payroll can be recalculated". Nobody left to pay
+    -> 400 field branchId "No employee with a salary in this branch" (delete the draft).
+
+Audit of B: CREATE / UPDATE / DELETE, entityType "Payroll", entityCode the PY number.
+A recalculation = an UPDATE with the totals that changed and lines { from, to } (the
+number of employees).
+
+
+=========================================================
+C. THE MONTH'S SUMMARY (ملخص الحضور)
+=========================================================
+    GET /attendance/summary?month=2026-11&branchId=cmx...        (attendance.view)
+    - month: required, "YYYY-MM"
+    - branchId: optional: not sent = the user's branch, or every branch for a user who
+      sees them all
+    200 { "message": "Attendance summary returned successfully",
+          "data": { "month": "2026-11", "branchId": "cmx...",
+            "employees": [
+              { "employee": { "id": "cmx...", "code": "EMP-571881", "fullName": "أحمد سمير", "branchId": "cmx..." },
+                "absentDays": 2, "paidLeaveDays": 1, "unpaidLeaveDays": 0,
+                "lateMinutes": 90, "overtimeMinutes": 240,
+                "bonuses":   { "amount": "200.00", "days": "0.00" },
+                "penalties": { "amount": "0.00",   "days": "1.00" } }, ... ] } }
+    Every active employee of the branch, by name, also the ones with nothing recorded
+    and the ones with no salary. Not paginated. bonuses / penalties are AS ENTERED: the
+    sum of the amounts and the sum of the days apart (no money computed from the days:
+    that would show the salary to somebody who has attendance.view only).
+    Errors:
+    - 400 VALIDATION_FAILED field month (missing or not "YYYY-MM")
+    - 404 NOT_FOUND "Branch with id <id> not found"
+    - 403 FORBIDDEN field branchId "You can only work on your own branch"

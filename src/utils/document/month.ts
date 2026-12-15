@@ -19,3 +19,7 @@ export const monthOf = (date: Date): Date => toMonth(monthText(date));
 
 /** 2026-11-01 -> "2026-11" (the API form). */
 export const monthText = (date: Date): string => date.toISOString().slice(0, 7);
+
+/** The 1st of the next month: 2026-11-01 -> 2026-12-01 (the exclusive end of a month). */
+export const nextMonth = (month: Date): Date =>
+  new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1));

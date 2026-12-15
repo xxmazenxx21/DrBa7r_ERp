@@ -8,7 +8,7 @@
  * "Today" is the fixed clock 2026-12-07 (test/e2e/env.ts).
  * Tokens: w11token (admin, مدير النظام), ctx.w6sara (sara, بياع, Nasr City:
  * no HR key).
- * Prompt 1 Part A: W11-0, W11-1, W11-3, W11-4; Part B: W11-2 (the advance).
+ * Prompt 1: W11-0 ... W11-4; Prompt 2 Part A: W11-5, W11-6 (the payroll's draft).
  */
 import { expectError, expectStatus, id, list, text, type Json } from '../app';
 import { api, ctx } from '../context';
@@ -48,6 +48,67 @@ const auditOf = async (entityType: string) =>
   list((await get(`/audit-logs?entityType=${entityType}&pageSize=100`)).items)
     .map((l) => [l.action, l.entityCode])
     .reverse();
+
+/** The payroll's totals: earned, insurance, advances, net. */
+const totals = (p: Json) =>
+  [p.earnedTotal, p.insuranceTotal, p.advanceTotal, p.netTotal].map((v) =>
+    Number(v).toFixed(2),
+  );
+
+/** One payroll line by employee: [days, minutes, money] with 2 decimals. */
+const payrollLine = (p: Json, employeeId: string) => {
+  const l = list(p.lines).find((x) => id(x.employeeId) === employeeId)!;
+  const money = (...keys: string[]) => keys.map((k) => Number(l[k]).toFixed(2));
+  return {
+    rates: [Number(l.dayRate), Number(l.hourRate)],
+    days: [
+      l.absentDays,
+      l.unpaidLeaveDays,
+      l.notEmployedDays,
+      l.paidLeaveDays,
+    ].map(Number),
+    minutes: [l.lateMinutes, l.overtimeMinutes],
+    salary: money('basicSalary', 'allowance', 'insuranceDeduction'),
+    // absence, late, overtime, bonuses, penalties
+    items: money(
+      'absenceDeduction',
+      'lateDeduction',
+      'overtimeAmount',
+      'bonuses',
+      'penalties',
+    ),
+    // earned, advances, net
+    result: money('earned', 'advanceDeduction', 'netSalary'),
+    advances: list(l.advanceDeductions).map((a) => [
+      a.advance.code,
+      Number(a.amount),
+    ]),
+  };
+};
+
+const AHMED_LINE = {
+  rates: [110, 13.75],
+  days: [2, 0, 0, 1],
+  minutes: [90, 240],
+  salary: ['3000.00', '300.00', '250.00'],
+  items: ['220.00', '20.63', '82.50', '200.00', '0.00'],
+  result: ['3341.87', '500.00', '2591.87'],
+  advances: [['EA-2026-000001', 500]],
+};
+const AHMED_WITH_PENALTY = {
+  ...AHMED_LINE,
+  items: ['220.00', '20.63', '82.50', '200.00', '110.00'],
+  result: ['3231.87', '500.00', '2481.87'],
+};
+const KAREEM_LINE = {
+  rates: [80, 10],
+  days: [0, 0, 15, 0],
+  minutes: [0, 0],
+  salary: ['2400.00', '0.00', '0.00'],
+  items: ['1200.00', '0.00', '0.00', '0.00', '0.00'],
+  result: ['1200.00', '0.00', '1200.00'],
+  advances: [],
+};
 
 export function week11(): void {
   it('W11-0 Login as admin -> 201 (@w11token), 102 permissions; GET /permissions -> 102 keys, the group الموارد البشرية with 6; GET /roles -> مدير 100, محاسب 68, بياع 14, أمين مخزن 15, عرض فقط 11 (مدير has the 6 HR keys, محاسب all but attendance.manage, the others none); GET /accounts -> 37 default accounts: 2103 التأمينات الاجتماعية المستحقة (LIABILITY, under 21) and 5208 الرواتب والأجور (EXPENSE, under 52); GET /settings -> payrollDayDivisor 30, workHoursPerDay 8, overtimeMultiplier 1.5. Refused PATCH /settings: divisor 0 / 32 / 30.5, hours 25, multiplier 0.5 / 1.555, null -> 400 VALIDATION_FAILED on the field', async () => {
@@ -591,5 +652,192 @@ export function week11(): void {
       'UPDATE',
       'DELETE',
     ]);
+  });
+
+  it('W11-5 POST /payrolls { Maadi, 2026-11, payDate 2026-12-07, بنك مصر }. Refused first (no number taken): month 2027-01 -> 400 field month; payDate 2026-10-31 -> 400 field payDate; a non-cash account -> 400 field cashAccountId; Nasr City (nobody has a salary) -> 400 field branchId; an unknown branch -> 400 DOES_NOT_EXIST; sara -> 403. Then -> 201 PY-2026-000001 DRAFT (@w11py1), 2 employees (سعيد has no salary): أحمد 220.00 / 20.63 / 82.50 / 200.00 / 0.00 -> 3341.87 - 250.00 - 500.00 = 2591.87; كريم 15 days not employed, 1200.00; the totals 4541.87 / 250.00 / 500.00 / 3791.87. The same branch and month again -> 409 ALREADY_EXISTS field month. A draft takes nothing: the advance still has 1500.00; PATCH notes / payDate; the list', async () => {
+    const body = {
+      branchId: ctx.w2branch,
+      month: '2026-11',
+      payDate: '2026-12-07',
+      cashAccountId: ctx.w8bank,
+    };
+    const refused = async (over: object, code: string, field: string) =>
+      expectError(
+        await post('/payrolls', { ...body, ...over }),
+        400,
+        code,
+        field,
+      );
+    await refused({ month: '2027-01' }, 'BAD_REQUEST', 'month');
+    await refused({ month: '2026-11-01' }, 'VALIDATION_FAILED', 'month');
+    await refused({ payDate: '2026-10-31' }, 'BAD_REQUEST', 'payDate');
+    await refused(
+      { cashAccountId: 'acc-1104' },
+      'BAD_REQUEST',
+      'cashAccountId',
+    );
+    await refused({ branchId: 'no-such' }, 'DOES_NOT_EXIST', 'branchId');
+    expectError(
+      await post('/payrolls', { ...body, branchId: ctx.w3nasrBranch }),
+      400,
+      'BAD_REQUEST',
+      'branchId',
+      'No employee with a salary in this branch',
+    );
+    expectError(
+      await api().post('/payrolls', body, ctx.w6sara),
+      403,
+      'FORBIDDEN',
+    );
+    expect((await get('/payrolls')).meta.total).toBe(0);
+
+    const created = await post('/payrolls', body);
+    expectStatus(created, 201);
+    const p = created.body.data;
+    expect(p).toMatchObject({
+      code: 'PY-2026-000001', // the refused ones took no number
+      status: 'DRAFT',
+      month: '2026-11',
+      branchId: ctx.w2branch,
+      employeesCount: 2,
+      journalEntry: null,
+      cashAccount: { id: ctx.w8bank, code: '110201' },
+    });
+    ctx.w11py1 = id(p.id);
+    expect(list(p.lines).map((l) => l.employee.fullName)).toEqual([
+      'أحمد سمير',
+      'كريم عادل',
+    ]);
+    expect(payrollLine(p, ctx.w11ahmed)).toEqual(AHMED_LINE);
+    expect(payrollLine(p, ctx.w11kareem)).toEqual(KAREEM_LINE);
+    expect(totals(p)).toEqual(['4541.87', '250.00', '500.00', '3791.87']);
+
+    expectError(
+      await post('/payrolls', body),
+      409,
+      'ALREADY_EXISTS',
+      'month',
+      'This branch already has a payroll for 2026-11: PY-2026-000001 (DRAFT)',
+    );
+    expect(await get(`/employee-advances/${ctx.w11advance}`)).toMatchObject({
+      deducted: '0.00',
+      remaining: '1500.00',
+    });
+
+    const path = `/payrolls/${ctx.w11py1}`;
+    expectError(
+      await patch(path, { payDate: '2026-10-31' }),
+      400,
+      'BAD_REQUEST',
+      'payDate',
+    );
+    expectError(
+      await patch(path, { month: '2026-10' }),
+      400,
+      'VALIDATION_FAILED',
+      'month',
+    );
+    const cleared = await patch(path, { payDate: null, notes: 'رواتب نوفمبر' });
+    expectStatus(cleared, 200);
+    expect(cleared.body.data).toMatchObject({
+      payDate: null,
+      notes: 'رواتب نوفمبر',
+      cashAccountId: ctx.w8bank,
+    });
+    expectStatus(await patch(path, { payDate: '2026-12-07' }), 200);
+    const found = await get(
+      `/payrolls?branchId=${ctx.w2branch}&month=2026-11&status=DRAFT`,
+    );
+    expect(list(found.items).map((x) => [x.code, x.month, x.lines])).toEqual([
+      ['PY-2026-000001', '2026-11', undefined], // the headers only
+    ]);
+    expect((await get('/payrolls?month=2026-10')).meta.total).toBe(0);
+    expectError(
+      await api().get('/payrolls/no-such', ctx.w11token),
+      404,
+      'NOT_FOUND',
+    );
+  });
+
+  it('W11-6 A penalty of one day for أحمد, «تأخير متكرر» -> 201; the draft still says 3341.87 (it never changes by itself); POST /payrolls/:py1/recalculate -> 201: penalties 110.00, earned 3231.87, net 2481.87, the totals 4431.87 / 250.00 / 500.00 / 3681.87, audit UPDATE with the old and new totals. GET /attendance/summary?month=2026-11&branchId -> أحمد: absent 2, paid leave 1, unpaid 0, late 90, overtime 240, bonuses 200.00, penalties 1 day; month missing -> 400; an unknown branch -> 404; sara -> 403', async () => {
+    const penalty = await post('/employee-adjustments', {
+      employeeId: ctx.w11ahmed,
+      month: '2026-11',
+      type: 'PENALTY',
+      days: 1,
+      reason: 'تأخير متكرر',
+    });
+    expectStatus(penalty, 201);
+    const path = `/payrolls/${ctx.w11py1}`;
+    const still = await get(path);
+    expect(payrollLine(still, ctx.w11ahmed)).toEqual(AHMED_LINE);
+
+    expectError(
+      await api().post(`${path}/recalculate`, undefined, ctx.w6sara),
+      403,
+      'FORBIDDEN',
+    );
+    const again = await post(`${path}/recalculate`);
+    expectStatus(again, 201);
+    expect(again.body.message).toBe('Payroll recalculated successfully');
+    const p = again.body.data;
+    expect([p.code, p.status, p.employeesCount]).toEqual([
+      'PY-2026-000001',
+      'DRAFT',
+      2,
+    ]);
+    expect(payrollLine(p, ctx.w11ahmed)).toEqual(AHMED_WITH_PENALTY);
+    expect(payrollLine(p, ctx.w11kareem)).toEqual(KAREEM_LINE);
+    expect(totals(p)).toEqual(['4431.87', '250.00', '500.00', '3681.87']);
+    const line = list(
+      (await get(`/audit-logs?entityType=Payroll&entityId=${ctx.w11py1}`))
+        .items,
+    )[0];
+    expect([line.action, line.changes]).toEqual([
+      'UPDATE',
+      {
+        earnedTotal: { from: '4541.87', to: '4431.87' },
+        netTotal: { from: '3791.87', to: '3681.87' },
+        lines: { from: 2, to: 2 },
+      },
+    ]);
+
+    const summary = await get(
+      `/attendance/summary?month=2026-11&branchId=${ctx.w2branch}`,
+    );
+    const none = { amount: '0.00', days: '0.00' };
+    expect([summary.month, summary.branchId]).toEqual([
+      '2026-11',
+      ctx.w2branch,
+    ]);
+    const rows = list(summary.employees);
+    expect(rows.map((r) => r.employee.fullName)).toEqual([
+      'أحمد سمير',
+      'سعيد محمود',
+      'كريم عادل',
+    ]);
+    expect(rows[0]).toMatchObject({
+      absentDays: 2,
+      paidLeaveDays: 1,
+      unpaidLeaveDays: 0,
+      lateMinutes: 90,
+      overtimeMinutes: 240,
+      bonuses: { amount: '200.00', days: '0.00' },
+      penalties: { amount: '0.00', days: '1.00' },
+    });
+    expect(rows[2]).toMatchObject({
+      absentDays: 0,
+      lateMinutes: 0,
+      bonuses: none,
+      penalties: none,
+    });
+    expect(
+      (await get('/attendance/summary?month=2026-10')).employees[0],
+    ).toMatchObject({ absentDays: 0, penalties: none });
+    const bad = (query: string, token = ctx.w11token) =>
+      api().get(`/attendance/summary?${query}`, token);
+    expectError(await bad(''), 400, 'VALIDATION_FAILED', 'month');
+    expectError(await bad('month=2026-11&branchId=no-such'), 404, 'NOT_FOUND');
+    expectError(await bad('month=2026-11', ctx.w6sara), 403, 'FORBIDDEN');
   });
 }

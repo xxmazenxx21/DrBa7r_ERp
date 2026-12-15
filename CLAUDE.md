@@ -75,6 +75,7 @@ It DROPS and re-creates the `_test` database every run; the clock is fixed at 20
 - `src/utils/clock.ts` (`now()`, `cairoDate()`, `todayDate()`): the ONLY source of "today" for a business date.
 - `ProductImage.data` (the image bytes) is read ONLY in `ProductImageService.find()` (`src/products`); product answers use `imageSelect` + `withImage()`: never the bytes in an answer, the audit log or the logs.
 - `assertMonthOpen(tx, employeeId, date)` (`src/payroll/month-lock.ts`): the ONE month-lock check; every write of attendance / adjustments calls it, after `lockEmployees()` (`src/employees/employee-scope.ts`, also `employeeInScope()`).
+- `calcLine()` (`src/payroll/payroll-calc.ts`, PURE): the ONLY code that computes a payroll line; `advancesDeducted()` (`src/employee-advances/advance-deducted.ts`): the ONE sum of an advance's installments (POSTED payrolls only).
 - A salary (`SALARY_OMIT` in `employees.service.ts`) is in NO employee answer except `/employees/:id/salary`.
 - An import uses the services' `createWith` / `openWith`, never its own copy of a rule.
 - **Tax per line (Week 9):** reports split a document's tax / base by its line rate groups (`spreadTax` in `trade-grouping.ts`, `vat-report.ts`), one rate = the old numbers; only `calcDocumentTotals` (`src/utils/document/document-tax.ts`) computes a document's totals; every line keeps its own `taxPercent` (a snapshot), the header's = the common rate or null; ONE rate = exactly the old numbers (all 6 documents since Task 3; `calcTotals` is only the property test's reference); `withTaxes` gives the `taxes` of an answer (never stored); a PATCH with lines falls back on the STORED header rate (`patchHeaderRate`).
@@ -151,7 +152,7 @@ It DROPS and re-creates the `_test` database every run; the clock is fixed at 20
 
 ## Modules (one line each; details: `doc/ARCHITECTURE.md` §3.5.N)
 
-Permission groups (`src/utils/permissions/permissions.ts`): البيانات الأساسية · المخزن · المشتريات · المبيعات · حركة المخزن · الحسابات · التقارير · الأسطول · الصيانة · الموارد البشرية · الإدارة · خاصة (102 keys, 12 groups). Dropdown GETs (branch, inventory, categories, item-unit, currency, settings) are `@AnyUser()`. Who may call what: `doc/week5/permissions.txt` (266 endpoints).
+Permission groups (`src/utils/permissions/permissions.ts`): البيانات الأساسية · المخزن · المشتريات · المبيعات · حركة المخزن · الحسابات · التقارير · الأسطول · الصيانة · الموارد البشرية · الإدارة · خاصة (102 keys, 12 groups). Dropdown GETs (branch, inventory, categories, item-unit, currency, settings) are `@AnyUser()`. Who may call what: `doc/week5/permissions.txt` (273 endpoints).
 
 | § | Module | Route prefix | Permissions (group) |
 |---|---|---|---|
@@ -195,9 +196,10 @@ Permission groups (`src/utils/permissions/permissions.ts`): البيانات ا�
 | 3.5.39 | `scrap-notes` | `/scrap-notes` | `scrap-notes.*` (المخزن) |
 | 3.5.40 | `maintenance-orders` | `/maintenance-orders` | `maintenance.*` (الصيانة) |
 | 3.5.41 | `purchase-costs` | `/purchase-costs` (+ `/summary`) | `purchase-costs.*` (المشتريات) |
-| 3.5.42 | `attendance` | `/attendance` | `attendance.view / manage` (الموارد البشرية) |
+| 3.5.42 | `attendance` | `/attendance` (+ `/summary`) | `attendance.view / manage` (الموارد البشرية) |
 | 3.5.43 | `employee-adjustments` | `/employee-adjustments` | `attendance.view / manage` (الموارد البشرية) |
 | 3.5.44 | `employee-advances` | `/employee-advances` | `payroll.*` (الموارد البشرية) |
+| 3.5.45 | `payroll` | `/payrolls` (+ `/:id/recalculate`) | `payroll.*` (الموارد البشرية) |
 
 Special keys (خاصة): `cost.view` (sees the cost keys), `branches.all` (no branch scope). The system administrator (`role-superadmin`, `isSuperAdmin`) passes everything.
 
@@ -215,13 +217,13 @@ Special keys (خاصة): `cost.view` (sees the cost keys), `branches.all` (no br
 **Week 6 (reports, dashboard, delivery; `doc/week6/Week_6_Tasks.pdf`):** Tasks 1 - 9 done on `dev` (setup, e2e, daily, sales / purchases, stock, financial statements + VAT, aging + Dashboard, backup + `/health`, Windows install). **Task 9 fix** (first real install, after Week 7 Task 5): `install.ps1` wrote `.env` inside its comment line (in PowerShell the comma binds tighter than `+`: every array element built with an operator goes in `( )`); now `install.ps1` checks `.env` with `scripts/check-env.js` (bundled node.exe + the app's dotenv, key names only) before creating the service; a failure after `.env` → finish by hand, `doc/INSTALL_AR.md` §9 (ARCHITECTURE §2, week6 CHANGES "Task 9 fix"). **Tasks 10 (update with one command) and 11 (docs + the big test) were postponed for the fleet: they start when the owner asks, after Week 7 is merged; until then don't touch the installer.** The 20 decisions and 7 rules of Week 6: `doc/week6/00-overview.txt` (and `doc/PROJECT_HISTORY.md`).
 ## Week 11 progress
 
-- The task list is `doc/week11/Week_11_Tasks.pdf` (3 prompts: الموارد البشرية والرواتب, HR and payroll; Prompts 1 and 2 = two parts, one commit each). **Done on `dev`: Prompt 1** (Part A: setup, salary data, attendance, adjustments; Part B: advances). **Next: the owner's review, then Prompt 2 (the payroll).** **Week 6 Tasks 10 and 11 stay postponed; don't touch the installer.**
+- The task list is `doc/week11/Week_11_Tasks.pdf` (3 prompts: الموارد البشرية والرواتب, HR and payroll; Prompts 1 and 2 = two parts, one commit each). **Done on `dev`: Prompt 1** (Part A: setup, salary data, attendance, adjustments; Part B: advances) **and Prompt 2 Part A** (the payroll's calculation, draft, recalculate). **Next: Prompt 2 Part B** (post, cancel, the month lock). **Week 6 Tasks 10 and 11 stay postponed; don't touch the installer.**
 - The idea: attendance = the EXCEPTIONS only (no row = present); bonuses / penalties per month; advances EA (1107) taken back in installments; the payroll PY of a branch + month (Prompt 2), posting = paying: 5208 Dr / 2103 + 1107 + cash Cr. The whole schema is in ONE migration `week11_hr`; the next prompts have none.
-- Counts: 102 permissions (roles 100 / 68 / 14 / 15 / 11), 37 default accounts (acc-2103 SOCIAL_INSURANCE_PAYABLE, acc-5208 SALARIES; 25 system keys), 266 endpoints. A month is its 1st in the DB and "2026-11" in the API (`src/utils/document/month.ts`).
-- An advance's `deducted` / `remaining` are never stored: the sum of its `PayrollAdvanceDeduction` in POSTED payrolls; its cancel is refused while there is one. `hr-entries.ts` holds the HR entry builders. Prompt 2 fills `assertMonthOpen()` and must lock the employees (`lockEmployees`) before it posts a payroll.
-- Story so far: EA-2026-000001 1500 → JE-2026-000046, أحمد owes 1500.00.
-- Docs: the 14 decisions, the formula + the story `doc/week11/00-overview.txt`; the API `hr.txt`; `doc/FRONTEND_WEEK11_READ_FIRST.txt`.
-- Tests: e2e 231 + 1 skipped, `npm test` 319. The MORE EXAMPLES comments of `requests.http` are the numbers right after W10-11 (without Week 11) until Prompt 3.
+- Counts: 102 permissions (roles 100 / 68 / 14 / 15 / 11), 37 default accounts (acc-2103 SOCIAL_INSURANCE_PAYABLE, acc-5208 SALARIES; 25 system keys), 273 endpoints. A month is its 1st in the DB and "2026-11" in the API (`src/utils/document/month.ts`).
+- An advance's `deducted` / `remaining` are never stored: the sum of its `PayrollAdvanceDeduction` in POSTED payrolls; its cancel is refused while there is one. `hr-entries.ts` holds the HR entry builders. A payroll DRAFT never changes by itself (`/recalculate`); its number takes the MONTH's year. Part B fills `assertMonthOpen()` and must lock the employees (`lockEmployees`) before it posts a payroll.
+- Story so far: EA-2026-000001 1500 → JE-2026-000046, أحمد owes 1500.00 · PY-2026-000001 DRAFT, earned 4,431.87 = 250 + 500 + net 3,681.87.
+- Docs: the 14 decisions, the formula + the story `doc/week11/00-overview.txt`; the API `hr.txt`, `payroll.txt`; `doc/FRONTEND_WEEK11_READ_FIRST.txt`.
+- Tests: e2e 233 + 1 skipped, `npm test` 332. The MORE EXAMPLES comments of `requests.http` are the numbers right after W10-11 (without Week 11) until Prompt 3.
 
 ## Week 10 progress
 
@@ -257,7 +259,7 @@ Special keys (خاصة): `cost.view` (sees the cost keys), `branches.all` (no br
 - Tasks: 1 setup (ALL the week's schema in ONE migration `week7_fleet` + the 7 accounts + the 11 permissions) + `vehicles` (W7-0 … W7-4), 2 the new entry links (employeeId on 1107, vehicleId on expense lines, the van's custody as the cash box of its sales invoices / returns: `documentCashAccountId`) + `vehicle-expenses` (W7-5 … W7-9), 3 `vehicle-days` (W7-10 … W7-21), 4 fleet reports + the employee statement (W7-22 … W7-30), 5 docs + `week7flow.txt` + the whole big test. Tasks 2 - 4 have NO migration. 28 new endpoints (185 + 28 = 213). Story end: custody 0.00 · سعيد 0.00 · workshop 450.00 · النور 309.40 · الشفاء 559.52 · cash 9,071.56 · trial balance 16,309.80 = 16,309.80 · Maadi brush 48 · van cost 1,490.00 · 12.50 L/100 km.
 - **Small edits after the Week 7 frontend test** (custody of a day hides same-day cancelled pairs, `balance` on `GET /employees`, use the account ids): `doc/week7/SMALL_EDITS_AFTER_WEEK7.txt`.
 - **Done**: all 5 tasks, merged into `main`.
-- **How to run the e2e:** `docker compose up -d db`, `DATABASE_URL_TEST` in `.env` (see "Run"), `npm run test:e2e` → 231 steps green + 1 skipped since Week 11 Prompt 1 (226 after Week 10 Task 4, 223 after Task 3, 217 after Task 2, 215 after Task 1, 214 at the end of Week 9, 202 at the end of Week 8, 169 at the end of Week 7; W6-20, the real backup: only with `E2E_BACKUP=1`). By hand: `requests.http`, "WEEK 2 - THE BIG TEST" … "WEEK 11 - THE BIG TEST" in order on an EMPTY database, then every MORE EXAMPLES (Weeks 2 - 10) to the end of the file (they run after W10-11 and undo themselves; their comments are the numbers of that run).
+- **How to run the e2e:** `docker compose up -d db`, `DATABASE_URL_TEST` in `.env` (see "Run"), `npm run test:e2e` → 233 steps green + 1 skipped since Week 11 Prompt 2 Part A (231 after Prompt 1, 226 after Week 10 Task 4, 223 after Task 3, 217 after Task 2, 215 after Task 1, 214 at the end of Week 9, 202 at the end of Week 8, 169 at the end of Week 7; W6-20, the real backup: only with `E2E_BACKUP=1`). By hand: `requests.http`, "WEEK 2 - THE BIG TEST" … "WEEK 11 - THE BIG TEST" in order on an EMPTY database, then every MORE EXAMPLES (Weeks 2 - 10) to the end of the file (they run after W10-11 and undo themselves; their comments are the numbers of that run).
   - Task 1 setup + vehicles (migration `week7_fleet`: the whole schema of the week, the 7 accounts → 32 default accounts / 20 system keys, the 11 permissions → 79 in 10 groups, roles 77 / 48 / 11 / 12 / 8; module `vehicles` (9 endpoints, 194 in all); the old-module protections of the van's warehouse / custody / driver; e2e W7-0 … W7-4). Full log: `doc/PROJECT_HISTORY.md` "Week 7 progress".
   - Task 2 the journal's new links (employeeId on 1107, vehicleId on expense lines, `documentCashAccountId`), vouchers' party EMPLOYEE, `employeeBalance`, module `vehicle-expenses` (VX, 7 endpoints, 201 in all); e2e W7-5a … W7-9: custody 500.00, workshop 450.00, cash 8,150.88, trial balance 15,500.40, last entry JE-2026-000021.
   - Task 3 module `vehicle-days` (VD, 8 endpoints, 209 in all): open / summary / deliveries / close = the settlement entry (`buildVehicleDayEntry`) / cancel; `custodyBalance()` in `balances.ts`; e2e W7-10 … W7-21: JE-2026-000028 = 920.68, custody 0.00, سعيد 20.68 on 1107, cash 9,050.88, trial balance 16,309.80. No cost key in a day's summary, ever.
