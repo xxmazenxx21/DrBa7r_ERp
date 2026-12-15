@@ -70,7 +70,8 @@ A2) Change
     200: "Employee salary updated successfully" + the same data as A1.
     Audit: ONE line UPDATE, entityType "Employee", with the changes:
       { "basicSalary": { "from": "0", "to": "3000" }, ... }
-      (so a user with audit.view can read the old and the new salary there).
+      GET /audit-logs shows these values only to a user with payroll.view; for the
+      others they are { "from": "***", "to": "***" } (doc/week5/audit.txt).
     A payroll that is already saved keeps its own copy of the salary.
 
     Errors (both):
@@ -294,7 +295,8 @@ D6) Cancel
         "error": "Bad Request", "code": "BAD_REQUEST", "field": "status" }
 
 Audit of D: CREATE / UPDATE / DELETE / POST / CANCEL, entityType "EmployeeAdvance",
-entityCode the EA number.
+entityCode the EA number. In the changes of an UPDATE, amount and installmentAmount are
+{ "from": "***", "to": "***" } for a user without payroll.view.
 
 An advance given before Week 11 with a payment voucher (partyType EMPLOYEE) is NOT an EA:
 it stays on 1107 and the payroll doesn't take it back.

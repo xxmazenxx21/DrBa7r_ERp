@@ -237,7 +237,8 @@ acc-2103 (no new endpoint).
 
 Audit of B: CREATE / UPDATE / DELETE / POST / CANCEL, entityType "Payroll", entityCode the PY number.
 A recalculation = an UPDATE with the totals that changed and lines { from, to } (the
-number of employees).
+number of employees). For a user with audit.view but no payroll.view every total is
+{ "from": "***", "to": "***" } (the counts stay).
 
 
 =========================================================

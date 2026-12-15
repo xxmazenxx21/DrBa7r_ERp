@@ -36,6 +36,46 @@ describe('hideSalary', () => {
     );
   });
 
+  it('no payroll.view: the money of an advance and of a payroll is *** too', () => {
+    const advance = {
+      entityType: 'EmployeeAdvance',
+      changes: {
+        amount: { from: '1500', to: '2000' },
+        installmentAmount: { from: '400', to: '500' },
+        notes: { from: null, to: 'x' },
+      },
+    };
+    expect(hideSalary(advance, auditor).changes).toEqual({
+      amount: hidden,
+      installmentAmount: hidden,
+      notes: { from: null, to: 'x' },
+    });
+    const payroll = {
+      entityType: 'Payroll',
+      changes: {
+        earnedTotal: { from: '4541.87', to: '4431.87' },
+        insuranceTotal: { from: '0', to: '250' },
+        advanceTotal: { from: '0', to: '500' },
+        netTotal: { from: '3791.87', to: '3681.87' },
+        netSalary: { from: '2591.87', to: '2481.87' }, // a line's amount
+        employeesCount: { from: 1, to: 2 },
+        lines: { from: 1, to: 2 },
+      },
+    };
+    expect(hideSalary(payroll, auditor).changes).toEqual({
+      earnedTotal: hidden,
+      insuranceTotal: hidden,
+      advanceTotal: hidden,
+      netTotal: hidden,
+      netSalary: hidden,
+      employeesCount: { from: 1, to: 2 },
+      lines: { from: 1, to: 2 },
+    });
+    const hr = { isSuperAdmin: false, permissions: [P.PAYROLL_VIEW] };
+    expect(hideSalary(advance, hr)).toBe(advance);
+    expect(hideSalary(payroll, hr)).toBe(payroll);
+  });
+
   it('another entity, or no changes: as stored', () => {
     const other = { ...line, entityType: 'Customer' };
     expect(hideSalary(other, auditor)).toBe(other);

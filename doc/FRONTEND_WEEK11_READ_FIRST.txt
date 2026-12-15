@@ -147,6 +147,9 @@ BEFORE: an UPDATE of "Employee" showed basicSalary / allowance / insuranceDeduct
         their old and new numbers to everyone who has audit.view.
 AFTER:  for a user WITHOUT payroll.view the 3 values are stars, the rest is the same:
         "changes": { "basicSalary": { "from": "***", "to": "***" } }
+        The same for the money of the 2 new documents: "Payroll" (earnedTotal,
+        insuranceTotal, advanceTotal, netTotal) and "EmployeeAdvance" (amount,
+        installmentAmount). "lines" and "employeesCount" stay numbers.
 What you must do: nothing if you print from / to as text (like a password change).
 
 

@@ -151,6 +151,8 @@ changes of an UPDATE
   basicSalary / allowance / insuranceDeduction of an Employee (Week 11) ->
   { "from": "***", "to": "***" } for a user without payroll.view (the line is
   there: somebody changed the salary); the real numbers for the others.
+  The same (Week 11) for the money of a Payroll (earnedTotal, insuranceTotal,
+  advanceTotal, netTotal) and of an EmployeeAdvance (amount, installmentAmount).
   Nothing changed (the form was sent back as it was) -> changes null (the
   line is still written).
 

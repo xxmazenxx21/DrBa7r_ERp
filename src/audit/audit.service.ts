@@ -94,7 +94,7 @@ export class AuditService {
 
   /**
    * GET /audit-logs: newest first, paginated, not branch-scoped (audit.view sees everything,
-   * but the salary numbers of an Employee: those need payroll.view, hideSalary()).
+   * but the money of a salary, an advance or a payroll: payroll.view, hideSalary()).
    */
   async findAll(query: AuditLogQueryDto, user: AuthUser) {
     const createdAt: Prisma.DateTimeFilter = {};

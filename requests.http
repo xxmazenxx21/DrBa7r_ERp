@@ -4135,7 +4135,7 @@ Authorization: Bearer {{w11token}}
   "branchId": "{{w2branch.response.body.$.data.id}}"
 }
 
-### W11-1 ... logs in -> 201 (@w11auditor)
+### W11-1 ... logs in -> 201 (@w11auditor; W11-6 uses him again, then deletes him)
 # @name w11auditLogin
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -4153,14 +4153,6 @@ Authorization: Bearer {{w11auditor}}
 
 ### W11-1 The same for the admin -> 200: basicSalary { "from": "0", "to": "3000" } ...
 GET {{baseUrl}}/audit-logs?entityType=Employee&entityId={{w11ahmed.response.body.$.data.id}}
-Authorization: Bearer {{w11token}}
-
-### W11-1 The user deleted -> 200 ...
-DELETE {{baseUrl}}/users/{{w11auditUser.response.body.$.data.id}}
-Authorization: Bearer {{w11token}}
-
-### W11-1 ... and the role -> 200
-DELETE {{baseUrl}}/roles/{{w11auditRole.response.body.$.data.id}}
 Authorization: Bearer {{w11token}}
 
 ### W11-2 Refused: an installment of 2000 on an advance of 1500 -> 400 BAD_REQUEST field installmentAmount "installmentAmount can't be greater than amount" (no EA number taken)
@@ -4570,6 +4562,26 @@ Authorization: Bearer {{w11token}}
 
 ### W11-6 Recalculate -> 201 "Payroll recalculated successfully": أحمد penalties 110, earned 3231.87, net 2481.87. Totals 4431.87 / 250 / 500 / 3681.87
 POST {{baseUrl}}/payrolls/{{w11py1.response.body.$.data.id}}/recalculate
+Authorization: Bearer {{w11token}}
+
+### W11-6 The log of the payroll -> 200, the newest: UPDATE, earnedTotal { "from": "4541.87", "to": "4431.87" }, netTotal { "from": "3791.87", "to": "3681.87" }, lines { "from": 2, "to": 2 }
+GET {{baseUrl}}/audit-logs?action=UPDATE&entityType=Payroll&entityId={{w11py1.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-6 The same for the user of W11-1 (audit.view, no payroll.view) -> 200: earnedTotal and netTotal { "from": "***", "to": "***" }, lines { "from": 2, "to": 2 }
+GET {{baseUrl}}/audit-logs?action=UPDATE&entityType=Payroll&entityId={{w11py1.response.body.$.data.id}}
+Authorization: Bearer {{w11auditor}}
+
+### W11-6 ... and the advance -> 200: installmentAmount { "from": "***", "to": "***" } (400 -> 500 for the admin)
+GET {{baseUrl}}/audit-logs?action=UPDATE&entityType=EmployeeAdvance&entityId={{w11advance.response.body.$.data.id}}
+Authorization: Bearer {{w11auditor}}
+
+### W11-6 The user deleted -> 200 ...
+DELETE {{baseUrl}}/users/{{w11auditUser.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-6 ... and the role -> 200
+DELETE {{baseUrl}}/roles/{{w11auditRole.response.body.$.data.id}}
 Authorization: Bearer {{w11token}}
 
 ### W11-6 The month's summary -> 200, 3 employees by name: أحمد absent 2, paid leave 1, unpaid 0, late 90, overtime 240, bonuses { "200.00", "0.00" }, penalties { "0.00", "1.00" } (amount, days); سعيد and كريم all 0

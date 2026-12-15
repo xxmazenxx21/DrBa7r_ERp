@@ -14,20 +14,54 @@ export const SALARY_OMIT = {
   insuranceDeduction: true,
 } satisfies Prisma.EmployeeOmit;
 
+/**
+ * The money of the payroll in the audit log, per entityType: without
+ * payroll.view every one of these values is "***". A Payroll line has the
+ * header's totals (recalculating writes them); the amounts of a PayrollLine are
+ * listed too, although today only the NUMBER of lines is written ("lines").
+ */
+const PAYROLL_MONEY: Record<string, readonly string[]> = {
+  Employee: Object.keys(SALARY_OMIT),
+  EmployeeAdvance: [
+    'amount',
+    'installmentAmount',
+  ] satisfies (keyof Prisma.EmployeeAdvanceOmit)[],
+  Payroll: [
+    'earnedTotal',
+    'insuranceTotal',
+    'advanceTotal',
+    'netTotal',
+    'basicSalary',
+    'allowance',
+    'insuranceDeduction',
+    'dayRate',
+    'hourRate',
+    'bonuses',
+    'penalties',
+    'absenceDeduction',
+    'lateDeduction',
+    'overtimeAmount',
+    'earned',
+    'advanceDeduction',
+    'netSalary',
+  ] satisfies (keyof Prisma.PayrollOmit | keyof Prisma.PayrollLineOmit)[],
+};
+
 const HIDDEN = { from: '***', to: '***' }; // like a password change
 
 /**
  * An audit line as this user may see it: without payroll.view the old and new
- * salary numbers of an Employee are "***" (the line and the names of the changed
- * fields stay: somebody changed the salary). Only the answer: the stored line
- * never changes.
+ * money of an Employee's salary, an EmployeeAdvance and a Payroll is "***" (the
+ * line and the names of the changed fields stay: somebody changed the salary).
+ * Only the answer: the stored line never changes.
  */
 export function hideSalary<
   T extends { entityType: string; changes: Prisma.JsonValue },
 >(line: T, user: Pick<AuthUser, 'isSuperAdmin' | 'permissions'>): T {
   const { changes } = line;
+  const money = PAYROLL_MONEY[line.entityType];
   if (
-    line.entityType !== 'Employee' ||
+    !money ||
     user.isSuperAdmin ||
     user.permissions.includes(P.PAYROLL_VIEW) ||
     changes === null ||
@@ -41,7 +75,7 @@ export function hideSalary<
     changes: Object.fromEntries(
       Object.entries(changes).map(([field, change]) => [
         field,
-        field in SALARY_OMIT ? HIDDEN : change,
+        money.includes(field) ? HIDDEN : change,
       ]),
     ),
   };

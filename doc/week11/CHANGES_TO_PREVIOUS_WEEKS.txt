@@ -22,7 +22,7 @@ One section per commit. Each entry says:
 Every Week 11 prompt updates this file in the same commit. The files of Weeks 4 -
 10 stay as they are.
 
-Last update: Week 11 Prompt 2 Part B.
+Last update: Week 11 fix (the money of the payroll in the audit log).
 
 
 =====================================================================
@@ -248,3 +248,26 @@ D.6 File / module : doc/week1/employees.txt, doc/week4/statements.txt, doc/week5
 Inside Week 11: assertMonthOpen() now really checks (it did nothing since Prompt 1), so the
 writes of attendance and adjustments can answer 400 field date / month. Not changed on
 purpose: the journal backfill doesn't know PY (like EA and LC).
+
+
+=====================================================================
+Fix before Prompt 3 - the payroll's money in the audit log
+=====================================================================
+Old expected values changed: none. e2e 238 + 1 skipped before and after (W11-6 also
+checks the audit log; the user "auditor" of W11-1 is deleted there). No migration.
+
+E.1 File / module : src/employees/salary-fields.ts (hideSalary), src/audit/audit.service.ts
+                    (a comment)
+    Week          : Week 5 (GET /audit-logs)
+    Change        : BEFORE: without payroll.view only the 3 salary numbers of an Employee were
+                    "***". AFTER: also the totals of a Payroll (earnedTotal, insuranceTotal,
+                    advanceTotal, netTotal, and the amount of a payroll line if one is ever
+                    logged) and amount / installmentAmount of an EmployeeAdvance. Only the
+                    answer: the stored lines don't change.
+    Why           : owner decision: from these numbers one can read what people earn.
+    Frontend      : PART 0 entry 0.8.
+
+E.2 File / module : doc/week5/audit.txt, doc/ARCHITECTURE.md, CLAUDE.md
+    Week          : Week 5
+    Change        : the rule above.
+    Frontend      : not affected.

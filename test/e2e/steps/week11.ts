@@ -33,6 +33,19 @@ const SALARY_KEYS = ['basicSalary', 'allowance', 'insuranceDeduction'];
 /** The 3 salary numbers of an answer of /employees/:id/salary. */
 const salary = (d: Json) => [d.basicSalary, d.allowance, d.insuranceDeduction];
 
+/** An audit value without payroll.view. */
+const HIDDEN = { from: '***', to: '***' };
+
+/** The newest audit UPDATE of an entity, as the token's user sees its changes. */
+const changesSeen = async (token: string, entityType: string, of: string) => {
+  const res = await api().get(
+    `/audit-logs?action=UPDATE&entityType=${entityType}&entityId=${of}`,
+    token,
+  );
+  expectStatus(res, 200);
+  return list(res.body.data.items)[0].changes;
+};
+
 /** The attendance of an employee: [day, status, late, overtime], oldest first. */
 const attendanceOf = async (employeeId: string) =>
   list(
@@ -326,24 +339,20 @@ export function week11(): void {
       username: 'auditor',
       password: 'audit1234',
     });
-    const seen = await api().get(logPath, id(login.body.data.access_token));
+    ctx.w11auditor = id(login.body.data.access_token);
+    ctx.w11auditUser = id(auditor.body.data.id); // both deleted in W11-6
+    ctx.w11auditRole = id(role.body.data.id);
+    const seen = await api().get(logPath, ctx.w11auditor);
     expectStatus(seen, 200);
-    const hidden = { from: '***', to: '***' };
     expect(list(seen.body.data.items)[0]).toMatchObject({
       id: line.id,
       action: 'UPDATE',
       changes: {
-        basicSalary: hidden,
-        allowance: hidden,
-        insuranceDeduction: hidden,
+        basicSalary: HIDDEN,
+        allowance: HIDDEN,
+        insuranceDeduction: HIDDEN,
       },
     });
-    for (const gone of [
-      `/users/${id(auditor.body.data.id)}`,
-      `/roles/${id(role.body.data.id)}`,
-    ]) {
-      expectStatus(await api().delete(gone, ctx.w11token), 200);
-    }
 
     // the old answers never show the salary
     const renamed = await patch(`/employees/${ctx.w11ahmed}`, {
@@ -823,7 +832,7 @@ export function week11(): void {
     );
   });
 
-  it('W11-6 A penalty of one day for أحمد, «تأخير متكرر» -> 201; the draft still says 3341.87 (it never changes by itself); POST /payrolls/:py1/recalculate -> 201: penalties 110.00, earned 3231.87, net 2481.87, the totals 4431.87 / 250.00 / 500.00 / 3681.87, audit UPDATE with the old and new totals. GET /attendance/summary?month=2026-11&branchId -> أحمد: absent 2, paid leave 1, unpaid 0, late 90, overtime 240, bonuses 200.00, penalties 1 day; month missing -> 400; an unknown branch -> 404; sara -> 403', async () => {
+  it('W11-6 A penalty of one day for أحمد, «تأخير متكرر» -> 201; the draft still says 3341.87 (it never changes by itself); POST /payrolls/:py1/recalculate -> 201: penalties 110.00, earned 3231.87, net 2481.87, the totals 4431.87 / 250.00 / 500.00 / 3681.87, audit UPDATE with the old and new totals; the user of W11-1 with audit.view but no payroll.view sees "***" for them, and for the installment of EA-1 (400 -> 500); he and his role are deleted. GET /attendance/summary?month=2026-11&branchId -> أحمد: absent 2, paid leave 1, unpaid 0, late 90, overtime 240, bonuses 200.00, penalties 1 day; month missing -> 400; an unknown branch -> 404; sara -> 403', async () => {
     const penalty = await post('/employee-adjustments', {
       employeeId: ctx.w11ahmed,
       month: '2026-11',
@@ -865,6 +874,27 @@ export function week11(): void {
         lines: { from: 2, to: 2 },
       },
     ]);
+
+    // audit.view without payroll.view: no money of a payroll or an advance
+    expect(await changesSeen(ctx.w11auditor, 'Payroll', ctx.w11py1)).toEqual({
+      earnedTotal: HIDDEN,
+      netTotal: HIDDEN,
+      lines: { from: 2, to: 2 },
+    });
+    const installment = (token: string) =>
+      changesSeen(token, 'EmployeeAdvance', ctx.w11advance);
+    expect(await installment(ctx.w11token)).toMatchObject({
+      installmentAmount: { from: '400', to: '500' },
+    });
+    expect(await installment(ctx.w11auditor)).toMatchObject({
+      installmentAmount: HIDDEN,
+    });
+    for (const gone of [
+      `/users/${ctx.w11auditUser}`,
+      `/roles/${ctx.w11auditRole}`,
+    ]) {
+      expectStatus(await api().delete(gone, ctx.w11token), 200);
+    }
 
     const summary = await get(
       `/attendance/summary?month=2026-11&branchId=${ctx.w2branch}`,
