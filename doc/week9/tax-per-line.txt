@@ -169,6 +169,64 @@ The tax is never part of the stock cost: posting a purchase invoice reads
 lineTotal and the header discount, as before (decision 8). PI-2026-000002:
 paste 12 x 20 @14 + electric 2 x 380 @0 -> the Maadi averages 23.5 and 390.
 
+The reports (Task 4, decision 9)
+--------------------------------
+Reports only read; every number is in the base currency, built from the
+STORED document (subTotal, discountValue, taxValue, the lines' lineTotal and
+taxPercent) like its entry.
+
+Sales / purchases reports (GET /reports/sales, /reports/purchases; also the
+Dashboard, the fleet costs and the scrap rate, which use the same
+computation): src/reports/trade-grouping.ts
+  amount of a line = toBase(subTotal - discountValue) spread over ALL the
+                     document's lines by lineTotal (unchanged)
+  tax of a line    = spreadTax(document):
+    - ONE rate on all the lines: toBase(taxValue) spread over all the lines
+      by lineTotal (exactly the numbers before Week 9);
+    - different rates: taxBreakdown(lines, subTotal, discountValue) gives the
+      rate groups (ascending); toBase(taxValue) is spread over the groups by
+      their taxValue, then each group's share over its OWN lines by lineTotal
+      (spreadByWeight both times, the last takes the rest). A 0% line gets
+      0.00; the lines still add up to toBase(taxValue) = the entry's 2102 /
+      1105.
+  Example SI-2026-000008 (brush 180 @14, paste 140 @14, electric 650 @0, fee
+  150 @0, 5% off, tax 42.56): groups 0% tax 0.00, 14% tax 42.56 ->
+    brush    171.00 / 23.94     (42.56 x 180 / 320)
+    paste    133.00 / 18.62     (the rest of the 14% group)
+    electric 617.50 /  0.00
+    fee      142.50 /  0.00
+  SR-2026-000003 (paste 70 @14, electric 650 @0, discount 36, tax 9.31):
+    paste 66.50 / 9.31, electric 617.50 / 0.00.
+  (Before Task 4 the 42.56 went over the 4 lines by lineTotal: the electric
+  brush and the fee got tax although they are exempt.)
+
+VAT report (GET /reports/vat): src/reports/vat-report.ts (pure)
+  Per document (POSTED, its own date; a return at its invoice's rate):
+    groups          = taxBreakdown of its stored lines (document currency)
+    taxable / group = toBase(subTotal - discountValue) spread over the
+                      groups by their taxableAmount
+    tax / group     = toBase(taxValue) spread over the groups by their taxValue
+    taxableAmount   = the groups with a rate > 0; exemptAmount = the 0% group
+                      (both NEGATIVE for a return, like taxValue)
+    ONE rate > 0 -> one group: taxableAmount = toBase(subTotal -
+    discountValue) exactly as before, exemptAmount 0.00.
+  documents[]       the documents with taxValue != 0 (as before), by date then
+                    code; each with the new exemptAmount
+  taxableSales / taxablePurchases
+                    Σ documents[] taxableAmount (SI + SR / PI + PR), as before
+                    (for a mixed document now the taxed part only)
+  exemptSales / exemptPurchases (new)
+                    Σ the 0% part of ALL the posted documents of the period
+                    (also those with taxValue 0: a fully exempt invoice)
+  byRate (new)      one row per rate of ALL the posted documents, ascending,
+                    0% included: { taxPercent, taxableSales, salesTax,
+                    taxablePurchases, purchasesTax } (SI - SR, PI - PR)
+  matchesLedger     unchanged (Σ documents' tax = 2102 / 1105)
+  Example 2026-12-07 (W9-10): SI-8 304.00 / exempt 760.00 / 42.56; SR-3
+  -66.50 / -617.50 / -9.31; PI-2 240.00 / 760.00 / 33.60; byRate 0%: sales
+  142.50, purchases 760.00; 14%: sales 1747.50 / 244.65, purchases 240.00 /
+  33.60.
+
 What does NOT change (decision 8)
 ---------------------------------
 The entries (2102 / 1105 = the document's taxValue), the credit limit, the

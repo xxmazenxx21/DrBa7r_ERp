@@ -3022,8 +3022,9 @@ Authorization: Bearer {{w8token}}
 # every document LINE (doc/week9/00-overview.txt, doc/week9/tax-per-line.txt).
 # A document whose lines all have ONE rate gives EXACTLY the old numbers.
 # Task 1: W9-0, W9-1 (the rate of the products); Task 2: W9-2 ... W9-6 (the
-# sales documents); Task 3: W9-7, W9-8 (the purchase documents); Task 4 adds
-# W9-9 ... W9-11.
+# sales documents); Task 3: W9-7, W9-8 (the purchase documents); Task 4:
+# W9-9 ... W9-11 (the reports: the tax of the taxed lines only, the VAT
+# report's exempt part and byRate; the trial balance and the books).
 
 ### W9-0 Login as admin -> 201, data.access_token (@w9token)
 # @name w9login
@@ -3038,7 +3039,7 @@ Content-Type: application/json
 ###
 @w9token = {{w9login.response.body.$.data.access_token}}
 
-### W9-0 The VAT report of 2026-12-07 BEFORE Week 9 (W9-10 compares with it) -> 200: outputTax "211.40", inputTax "0.00", netVat "211.40", taxableSales "1510.00", taxablePurchases "0.00", matchesLedger true; documents SI-2026-000005 710.00 / 99.40, SI-2026-000006 1300.00 / 182.00, SI-2026-000007 150.00 / 21.00, SR-2026-000002 -650.00 / -91.00
+### W9-0 The VAT report of 2026-12-07 BEFORE Week 9 (W9-10 compares with it) -> 200: outputTax "211.40", inputTax "0.00", netVat "211.40", taxableSales "1510.00", taxablePurchases "0.00", matchesLedger true; documents SI-2026-000005 710.00 / 99.40, SI-2026-000006 1300.00 / 182.00, SI-2026-000007 150.00 / 21.00, SR-2026-000002 -650.00 / -91.00 (since Week 9 Task 4 also: exemptAmount "0.00" on each, exemptSales "0.00", exemptPurchases "0.00", byRate [{ "14", 1510.00, 211.40, 0.00, 0.00 }])
 # @name w9vatBefore
 GET {{baseUrl}}/reports/vat?dateFrom=2026-12-07&dateTo=2026-12-07
 Authorization: Bearer {{w9token}}
@@ -3382,6 +3383,38 @@ Authorization: Bearer {{w9token}}
 DELETE {{baseUrl}}/purchase-returns/{{w9pr2.response.body.$.data.id}}
 Authorization: Bearer {{w9token}}
 
+### W9-9 Sales by product of الأمل on 2026-12-07 -> 200: the tax goes to the taxed lines only (Week 9 Task 4). Rows (by netSales): فرشة 171.00 / 0.00 / 171.00, taxValue 23.94 · أجرة صيانة 142.50 / 0.00 / 142.50, taxValue 0.00 · معجون نعناع 133.00 / 66.50 / 66.50, taxValue 9.31 (18.62 sold - 9.31 returned) · فرشة كهربائية 617.50 / 617.50 / 0.00, taxValue 0.00; totals 1 invoice / 1 return, 1064.00 - 684.00 = 380.00, taxValue 33.25 (= 42.56 - 9.31), totalWithTax 413.25
+GET {{baseUrl}}/reports/sales?groupBy=product&customerId={{w9customer.response.body.$.data.id}}&dateFrom=2026-12-07&dateTo=2026-12-07
+Authorization: Bearer {{w9token}}
+
+### W9-9 Purchases by product of شركة النيل للأدوات on 2026-12-07 -> 200: فرشة كهربائية netPurchases 760.00, taxValue 0.00 · معجون نعناع 240.00, taxValue 33.60; totals 1000.00 / 33.60
+GET {{baseUrl}}/reports/purchases?groupBy=product&supplierId={{w9supplier.response.body.$.data.id}}&dateFrom=2026-12-07&dateTo=2026-12-07
+Authorization: Bearer {{w9token}}
+
+### W9-10 The VAT report of 2026-12-07 AFTER (compare with W9-0, @w9vatBefore) -> 200: outputTax 244.65 (+33.25), inputTax 33.60 (+33.60), netVat 211.05 (-0.35), taxableSales 1747.50 (+237.50), taxablePurchases 240.00 (+240.00), exemptSales 142.50 (+142.50), exemptPurchases 760.00 (+760.00); byRate [{ "0", 142.50, 0.00, 760.00, 0.00 }, { "14", 1747.50, 244.65, 240.00, 33.60 }] (before: only { "14", 1510.00, 211.40, 0.00, 0.00 }); documents: PI-2026-000002 240.00 / exempt 760.00 / 33.60, SI-5 / 6 / 7 and SR-2 unchanged (exempt 0.00), SI-2026-000008 304.00 / 760.00 / 42.56, SR-2026-000003 -66.50 / -617.50 / -9.31; matchesLedger true
+GET {{baseUrl}}/reports/vat?dateFrom=2026-12-07&dateTo=2026-12-07
+Authorization: Bearer {{w9token}}
+
+### W9-11 The trial balance to 2026-12-07 -> 200, 22002.65 = 22002.65 (movement 44442.19 each side), balanced true: 1101 4742.56 Dr, 110201 4495.00 Dr, 1103 2023.17 Dr, 1104 4049.56 Dr, 1105 222.60 Dr, 110601 0.00, 1107 0.00, 2101 1483.60 Cr, 2102 484.05 Cr, 3101 10000.00 Cr, 3102 4930.00 Cr, 4101 5105.00 Cr, 4102 1505.00 Dr, 5101 2366.36 Dr, 5102 32.04 Dr, 5103 421.36 Dr, 5104 400.00 Dr, 5201 250.00 Dr, 5202 1040.00 Dr, 5203 450.00 Dr, 5207 5.00 Dr
+GET {{baseUrl}}/accounts/trial-balance?dateTo=2026-12-07
+Authorization: Bearer {{w9token}}
+
+### W9-11 The books -> 200, ok true; DOCUMENTS_HAVE_ENTRIES 34 documents; INVENTORY_VALUE: Maadi ledger "3793.20", stockValue "3793.18", difference "0.02"; total "4049.56" / "4049.54", difference "0.02"
+GET {{baseUrl}}/accounts/integrity
+Authorization: Bearer {{w9token}}
+
+### W9-11 Item card: Maadi brush -> 200, quantity "34", avgCost "10.6818"
+GET {{baseUrl}}/stock-movements/item-card?productId={{w2brush.response.body.$.data.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
+Authorization: Bearer {{w9token}}
+
+### W9-11 Item card: Maadi paste -> 200, quantity "40", avgCost "23.5"
+GET {{baseUrl}}/stock-movements/item-card?productId={{w7paste.response.body.$.data.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
+Authorization: Bearer {{w9token}}
+
+### W9-11 Item card: Maadi electric brush -> 200, quantity "4", avgCost "390"
+GET {{baseUrl}}/stock-movements/item-card?productId={{w8electric.response.body.$.data.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
+Authorization: Bearer {{w9token}}
+
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after all the big tests; same data)
 ### =====================================================================
@@ -3390,8 +3423,8 @@ Authorization: Bearer {{w9token}}
 # document and no entry, they only give the brush, the paste and the service
 # the rate 14; since Week 9 Tasks 2 / 3, W9-2 ... W9-8 add SQ-2026-000002,
 # SI-2026-000008 / 000009, SR-2026-000003, PI-2026-000002, PR-2026-000002 and
-# JE-2026-000039 ... 000041: the numbers below are still the ones after
-# W8-23, Week 9 Task 5 rewrites them),
+# JE-2026-000039 ... 000041 (W9-9 ... W9-11 only read): the numbers below are
+# still the ones after W8-23, Week 9 Task 5 rewrites them),
 # from here to the end of the file, in order, on the same data.
 # The numbers in the comments are the ones of that run, checked on 2026-12-07 (the fixed clock of the e2e): trial balance
 # 19,871.80, cash 1101 4,742.56, بنك مصر 110201 4,495.00, Maadi فرشة 46,

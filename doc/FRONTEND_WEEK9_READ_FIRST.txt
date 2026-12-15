@@ -3,13 +3,13 @@ FRONTEND - READ THIS FIRST (Week 9 backend changes: the tax per product and per 
 
 >>> Check the "Last update" line below after every pull.
 
-Last update: Week 9 Task 3 (the PURCHASE documents use the line rates):
-purchase quotations, invoices (+ convert-to-invoice) and returns take a rate
-per LINE exactly like the sales documents (PART 0 entries 0.10 - 0.12,
-PART 3). No old number changes; the purchase cost and the average cost never
-include the tax.
+Last update: Week 9 Task 4 (the REPORTS): the sales / purchases reports give
+the tax only to the taxed lines; the VAT report has the exempt part
+(exemptAmount per document, exemptSales / exemptPurchases) and a table per
+rate (byRate) (PART 0 entries 0.13, 0.14, PART 4). No old number changes.
 (Task 1: the product's rate, PART 1 + entries 0.1 - 0.4. Task 2: the sales
-documents, PART 2 + entries 0.5 - 0.9.)
+documents, PART 2 + entries 0.5 - 0.9. Task 3: the purchase documents,
+PART 3 + entries 0.10 - 0.12.)
 
 HOW TO READ WEEK 9 (in this order):
   1. PART 0 below: the changes to the screens you already built (Weeks 1 - 8).
@@ -20,12 +20,15 @@ HOW TO READ WEEK 9 (in this order):
   4. PART 1 below: the product's rate and the bulk edit.
      PART 2 below: the sales documents (a tax % column on every line).
      PART 3 below: the purchase documents (the same column).
+     PART 4 below: the reports (the VAT report's exempt part and rates).
   5. requests.http "WEEK 9 - THE BIG TEST" (the same steps as the e2e).
 
 The APIs in detail: doc/week1/products.txt (the product's taxPercent + 7)
 PATCH /products/tax-percent); doc/week3/sales-quotations.txt,
 sales-invoices.txt, sales-returns.txt, doc/week2/purchase-quotations.txt,
-purchase-invoices.txt, purchase-returns.txt (section "Week 9").
+purchase-invoices.txt, purchase-returns.txt (section "Week 9");
+doc/week6/accounting-reports.txt (3) VAT REPORT) and doc/week6/reports.txt
+(the sales / purchases reports).
 Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks).
 Week 8 stays in doc/FRONTEND_WEEK8_READ_FIRST.txt.
 
@@ -196,6 +199,44 @@ body, what you must do and a suggested Arabic message.
     You must: linked: show the rate read-only (from the invoice line); not
             linked: an editable rate column filled from the product (PART 3).
 
+0.13 VAT report screen (تقرير الضريبة) - the exempt part and the rates (Task 4)
+    Request: GET /reports/vat?dateFrom&dateTo (reports.accounts)
+    BEFORE: data = { dateFrom, dateTo, outputTax, inputTax, netVat,
+            taxableSales, taxablePurchases, documents: [{ type, id, code, date,
+            taxableAmount, taxValue }], matchesLedger }; taxableAmount =
+            toBase(subTotal - discountValue) of the whole document.
+    AFTER:  the same keys with the same values for every document whose lines
+            have ONE rate (all the documents before Week 9: W6-14 unchanged),
+            plus:
+              documents[].exemptAmount   the 0% part (negative for a return)
+              exemptSales, exemptPurchases
+              byRate: [{ taxPercent, taxableSales, salesTax,
+                         taxablePurchases, purchasesTax }] (ascending, 0%
+                         included)
+            For a document with different line rates taxableAmount = the
+            TAXED part only. Example SI-2026-000008: BEFORE (formula of Week
+            6) it would be 1064.00; AFTER "taxableAmount": "304.00",
+            "exemptAmount": "760.00", "taxValue": "42.56".
+            documents[] still lists only the documents with a tax (taxValue
+            != 0), in the same order; matchesLedger unchanged.
+    You must: an «معفي» column in the documents table (exemptAmount); two
+            rows «المبيعات المعفاة» / «المشتريات المعفاة» in the summary; a
+            table «حسب النسبة» from byRate (PART 4). Nothing to send.
+    Suggested Arabic: «معفي» · «المبيعات المعفاة» · «المشتريات المعفاة» ·
+            «حسب نسبة الضريبة».
+
+0.14 Sales / purchases reports - the tax of each line (Task 4)
+    Requests: GET /reports/sales, GET /reports/purchases (every groupBy),
+              and everything built on them (Dashboard, fleet costs, scrap rate)
+    BEFORE: a document's tax was spread over ALL its lines by lineTotal.
+    AFTER:  a document whose lines have different rates: the tax goes to the
+            taxed lines only (a 0% line gets taxValue 0.00). One-rate
+            documents: the same numbers as before. Same keys, nothing new.
+            Example W9-9 (?groupBy=product&customerId=<الأمل>): فرشة 171.00 /
+            23.94, أجرة صيانة 142.50 / 0.00, معجون نعناع 66.50 / 9.31, فرشة
+            كهربائية 0.00 / 0.00; totals taxValue 33.25.
+    You must: nothing (the screens read the same keys).
+
 =====================================================================
 PART 1 - PRODUCTS: THE TAX RATE (نسبة الضريبة) + THE BULK EDIT (Task 1)
 =====================================================================
@@ -359,3 +400,66 @@ C) Purchase return screen
      "425.6", "taxPercent": null,
      "taxes": [ { "taxPercent": "0", "taxableAmount": "380.00", "taxValue": "0.00" },
                 { "taxPercent": "14", "taxableAmount": "40.00", "taxValue": "5.60" } ]
+
+
+=====================================================================
+PART 4 - REPORTS: THE EXEMPT PART AND THE TAX PER RATE (Task 4)
+=====================================================================
+Screens: تقرير الضريبة (VAT), تقرير المبيعات والأرباح, تقرير المشتريات.
+The APIs: doc/week6/accounting-reports.txt (3) VAT REPORT), doc/week6/
+reports.txt; the rules: doc/week9/tax-per-line.txt "The reports".
+Reports only read: nothing to send, no new permission (reports.accounts for
+the VAT report, as before).
+
+A) VAT report (GET /reports/vat?dateFrom=2026-12-07&dateTo=2026-12-07, after
+   W9-8 = e2e W9-10):
+   {
+     "message": "VAT report returned successfully",
+     "data": {
+       "dateFrom": "2026-12-07", "dateTo": "2026-12-07",
+       "outputTax": "244.65", "inputTax": "33.60", "netVat": "211.05",
+       "taxableSales": "1747.50",        // المبيعات الخاضعة (الجزء اللي عليه ضريبة)
+       "taxablePurchases": "240.00",     // المشتريات الخاضعة
+       "exemptSales": "142.50",          // NEW المبيعات المعفاة (SI − SR)
+       "exemptPurchases": "760.00",      // NEW المشتريات المعفاة (PI − PR)
+       "byRate": [                       // NEW حسب النسبة (ascending, 0% included)
+         { "taxPercent": "0",  "taxableSales": "142.50",  "salesTax": "0.00",
+           "taxablePurchases": "760.00", "purchasesTax": "0.00" },
+         { "taxPercent": "14", "taxableSales": "1747.50", "salesTax": "244.65",
+           "taxablePurchases": "240.00", "purchasesTax": "33.60" }
+       ],
+       "documents": [
+         { "type": "PI", "code": "PI-2026-000002", "date": "2026-12-07",
+           "taxableAmount": "240.00", "exemptAmount": "760.00", "taxValue": "33.60", ... },
+         { "type": "SI", "code": "SI-2026-000005", "taxableAmount": "710.00", "exemptAmount": "0.00", "taxValue": "99.40", ... },
+         { "type": "SI", "code": "SI-2026-000006", "taxableAmount": "1300.00", "exemptAmount": "0.00", "taxValue": "182.00", ... },
+         { "type": "SI", "code": "SI-2026-000007", "taxableAmount": "150.00", "exemptAmount": "0.00", "taxValue": "21.00", ... },
+         { "type": "SI", "code": "SI-2026-000008", "taxableAmount": "304.00", "exemptAmount": "760.00", "taxValue": "42.56", ... },
+         { "type": "SR", "code": "SR-2026-000002", "taxableAmount": "-650.00", "exemptAmount": "0.00", "taxValue": "-91.00", ... },
+         { "type": "SR", "code": "SR-2026-000003", "taxableAmount": "-66.50", "exemptAmount": "-617.50", "taxValue": "-9.31", ... }
+       ],
+       "matchesLedger": true
+     }
+   }
+   How to show it:
+   - The summary: «ضريبة المبيعات» outputTax, «ضريبة المشتريات» inputTax,
+     «صافي الضريبة» netVat (negative = لينا رصيد), «المبيعات الخاضعة»
+     taxableSales, «المبيعات المعفاة» exemptSales, «المشتريات الخاضعة»
+     taxablePurchases, «المشتريات المعفاة» exemptPurchases.
+   - A table «حسب نسبة الضريبة» from byRate, one row per rate in the order
+     given: النسبة (taxPercent + "%"; "0" -> «0% معفي»), المبيعات الخاضعة,
+     ضريبة المبيعات, المشتريات الخاضعة, ضريبة المشتريات. Its rows with a
+     rate > 0 add up to the summary.
+   - The documents table: a new column «معفي» (exemptAmount) next to
+     «الخاضع» (taxableAmount); a return is negative in all three columns.
+     A document with no tax at all (every line 0%) is NOT in this table
+     (taxValue 0, as before) but its amount is in exemptSales /
+     exemptPurchases and in the 0% row of byRate.
+   - matchesLedger false: the same warning as before.
+   - All amounts are strings with 2 decimals; taxPercent is like the lines'
+     ("14", "0", "12.5").
+
+B) Sales / purchases reports: the same keys as before. Only the tax of a
+   document with different line rates moved to its taxed lines (0.14): e.g.
+   by product, the exempt products now show taxValue 0.00 and the
+   totalWithTax of their row = netSales. Nothing to change on the screen.

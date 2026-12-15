@@ -9,7 +9,7 @@
  * w7paste معجون (35), w8electric فرشة كهربائية (650), w8fee أجرة صيانة
  * (service, 150).
  * The steps are added task by task (Task 1: W9-0, W9-1; Task 2: W9-2 ...
- * W9-6; Task 3: W9-7, W9-8; Task 4: W9-9 ... W9-11).
+ * W9-6; Task 3: W9-7, W9-8; Task 4: W9-9 ... W9-11, the end).
  */
 import {
   entriesOf,
@@ -585,6 +585,196 @@ export function week9(): void {
         ctx.w9token,
       );
       expect(card.avgCost).toBe(avgCost);
+    }
+  });
+  it('W9-9 GET /reports/sales?groupBy=product&customerId=<الأمل>&dateFrom=2026-12-07&dateTo=2026-12-07 -> 200: the tax goes to the taxed lines only (Task 4): brush sold 171.00, tax 23.94 · paste sold 133.00 (tax 18.62), returned 66.50 (tax 9.31) -> taxValue 9.31 · electric sold 617.50, returned 617.50, tax 0.00 · fee 142.50, tax 0.00; totals tax 33.25 (= 42.56 - 9.31 = the 2102 of JE-39 / JE-40). The purchases report of النيل: paste 240.00 / 33.60, electric 760.00 / 0.00', async () => {
+    const d = await get(
+      `/reports/sales?groupBy=product&customerId=${ctx.w9customer}&dateFrom=2026-12-07&dateTo=2026-12-07`,
+    );
+    expect(
+      list(d.rows).map((r) => [
+        text(r.name),
+        r.salesAmount,
+        r.returnsAmount,
+        r.netSales,
+        r.taxValue,
+      ]),
+    ).toEqual([
+      [B, '171.00', '0.00', '171.00', '23.94'],
+      [F, '142.50', '0.00', '142.50', '0.00'],
+      [P, '133.00', '66.50', '66.50', '9.31'], // 18.62 sold - 9.31 returned
+      [E, '617.50', '617.50', '0.00', '0.00'],
+    ]);
+    expect([
+      d.totals.invoicesCount,
+      d.totals.returnsCount,
+      d.totals.salesAmount,
+      d.totals.returnsAmount,
+      d.totals.netSales,
+      d.totals.taxValue,
+      d.totals.totalWithTax,
+    ]).toEqual([1, 1, '1064.00', '684.00', '380.00', '33.25', '413.25']);
+
+    const p = await get(
+      `/reports/purchases?groupBy=product&supplierId=${ctx.w9supplier}&dateFrom=2026-12-07&dateTo=2026-12-07`,
+    );
+    expect(
+      list(p.rows).map((r) => [text(r.name), r.netPurchases, r.taxValue]),
+    ).toEqual([
+      [E, '760.00', '0.00'],
+      [P, '240.00', '33.60'],
+    ]);
+    expect([p.totals.netPurchases, p.totals.taxValue]).toEqual([
+      '1000.00',
+      '33.60',
+    ]);
+  });
+
+  it('W9-10 GET /reports/vat for 2026-12-07 -> 200, compared with ctx.w9vatBefore (W9-0): outputTax +33.25, inputTax +33.60, netVat -0.35, taxableSales +237.50, taxablePurchases +240.00, exemptSales +142.50, exemptPurchases +760.00; byRate 14%: sales +237.50 / +33.25, purchases +240.00 / +33.60; byRate 0%: sales +142.50, purchases +760.00; the new documents SI-8 304.00 / exempt 760.00 / 42.56, SR-3 -66.50 / -617.50 / -9.31, PI-2 240.00 / 760.00 / 33.60, the old ones unchanged; matchesLedger true', async () => {
+    const before = ctx.w9vatBefore;
+    const d = await get('/reports/vat?dateFrom=2026-12-07&dateTo=2026-12-07');
+    // in cents (the amounts are strings with 2 decimals; a missing one = 0)
+    const cents = (x: Json) => Math.round(Number(text(x ?? '0')) * 100);
+    const delta = (after: Json, was: Json) =>
+      ((cents(after) - cents(was)) / 100).toFixed(2);
+    const keys = [
+      'outputTax',
+      'inputTax',
+      'netVat',
+      'taxableSales',
+      'taxablePurchases',
+      'exemptSales',
+      'exemptPurchases',
+    ];
+    expect(
+      Object.fromEntries(keys.map((k) => [k, delta(d[k], before[k])])),
+    ).toEqual({
+      outputTax: '33.25',
+      inputTax: '33.60',
+      netVat: '-0.35',
+      taxableSales: '237.50',
+      taxablePurchases: '240.00',
+      exemptSales: '142.50',
+      exemptPurchases: '760.00',
+    });
+
+    const rateRow = (data: Json, rate: string) =>
+      list(data.byRate).find((r) => text(r.taxPercent) === rate) ?? {};
+    const rateDelta = (rate: string) => {
+      const [a, b] = [rateRow(d, rate), rateRow(before, rate)];
+      return [
+        'taxableSales',
+        'salesTax',
+        'taxablePurchases',
+        'purchasesTax',
+      ].map((k) => delta(a[k], b[k]));
+    };
+    expect(list(d.byRate).map((r) => r.taxPercent)).toEqual(['0', '14']);
+    expect(rateDelta('14')).toEqual(['237.50', '33.25', '240.00', '33.60']);
+    expect(rateDelta('0')).toEqual(['142.50', '0.00', '760.00', '0.00']);
+
+    const row = (x: Json) => [
+      x.code,
+      x.taxableAmount,
+      x.exemptAmount,
+      x.taxValue,
+    ];
+    const was = list(before.documents).map(row);
+    const now = list(d.documents).map(row);
+    expect(now.filter((x) => !was.some((w) => w[0] === x[0]))).toEqual([
+      ['PI-2026-000002', '240.00', '760.00', '33.60'],
+      ['SI-2026-000008', '304.00', '760.00', '42.56'],
+      ['SR-2026-000003', '-66.50', '-617.50', '-9.31'],
+    ]);
+    // the old documents: the same numbers, nothing exempt (one rate each)
+    expect(now.filter((x) => was.some((w) => w[0] === x[0]))).toEqual(was);
+    expect(new Set(was.map((w) => w[2]))).toEqual(new Set(['0.00']));
+    expect(list(d.documents).map((x) => x.code)).toEqual([
+      'PI-2026-000002',
+      'SI-2026-000005',
+      'SI-2026-000006',
+      'SI-2026-000007',
+      'SI-2026-000008',
+      'SR-2026-000002',
+      'SR-2026-000003',
+    ]);
+    expect(d.matchesLedger).toBe(true);
+  });
+
+  it('W9-11 The trial balance to 2026-12-07 -> 200, 22002.65 = 22002.65 (movement 44442.19), every account of the story; GET /accounts/integrity -> ok true (34 documents with entries), the inventory difference Maadi 0.02 (the books 3793.20, worked out 3793.18), total 4049.56 / 4049.54 (0.02); item cards in Maadi: brush 34 @ 10.6818, paste 40 @ 23.5, electric 4 @ 390', async () => {
+    const d = await get('/accounts/trial-balance?dateTo=2026-12-07');
+    expect(
+      Object.fromEntries(
+        list(d.accounts).map((a) => [
+          text(a.code),
+          [a.balanceDebit, a.balanceCredit],
+        ]),
+      ),
+    ).toEqual({
+      '1101': ['4742.56', '0.00'], // الخزنة الرئيسية
+      '110201': ['4495.00', '0.00'], // بنك مصر
+      '1103': ['2023.17', '0.00'], // العملاء (+ الأمل 413.25)
+      '1104': ['4049.56', '0.00'], // المخزون
+      '1105': ['222.60', '0.00'], // ضريبة المشتريات (+ 33.60)
+      '110601': ['0.00', '0.00'], // عهدة العربية
+      '1107': ['0.00', '0.00'], // سلف وعهد الموظفين
+      '2101': ['0.00', '1483.60'], // الموردين (+ النيل 1033.60)
+      '2102': ['0.00', '484.05'], // ضريبة المبيعات (+ 33.25)
+      '3101': ['0.00', '10000.00'], // رأس المال
+      '3102': ['0.00', '4930.00'], // أرصدة افتتاحية
+      '4101': ['0.00', '5105.00'], // المبيعات
+      '4102': ['1505.00', '0.00'], // مردودات المبيعات
+      '5101': ['2366.36', '0.00'], // تكلفة البضاعة المباعة
+      '5102': ['32.04', '0.00'], // فروق وتسويات المخزون
+      '5103': ['421.36', '0.00'], // الهالك والتالف
+      '5104': ['400.00', '0.00'], // مصروفات الضمان
+      '5201': ['250.00', '0.00'], // مصروفات عامة
+      '5202': ['1040.00', '0.00'], // وقود العربيات
+      '5203': ['450.00', '0.00'], // صيانة العربيات
+      '5207': ['5.00', '0.00'], // مصروفات بنكية
+    });
+    expect([
+      d.totals.debit,
+      d.totals.credit,
+      d.totals.balanceDebit,
+      d.totals.balanceCredit,
+      d.balanced,
+    ]).toEqual(['44442.19', '44442.19', '22002.65', '22002.65', true]);
+
+    const integrity = await get('/accounts/integrity');
+    expect(integrity.ok).toBe(true);
+    const checks = list(integrity.checks);
+    expect(new Set(checks.map((c) => c.ok))).toEqual(new Set([true]));
+    const named = (name: string) =>
+      checks.find((c) => text(c.name) === name)!.details;
+    expect(named('DOCUMENTS_HAVE_ENTRIES').documents).toBe(34);
+    const inventory = named('INVENTORY_VALUE');
+    const maadi = list(inventory.warehouses).find(
+      (w) => text(w.warehouseId) === ctx.w2warehouse,
+    )!;
+    expect([maadi.ledger, maadi.stockValue, maadi.difference]).toEqual([
+      '3793.20',
+      '3793.18',
+      '0.02',
+    ]);
+    expect([
+      inventory.total.ledger,
+      inventory.total.stockValue,
+      inventory.total.difference,
+    ]).toEqual(['4049.56', '4049.54', '0.02']);
+
+    for (const [productId, quantity, avgCost] of [
+      [ctx.w2brush, '34', '10.6818'],
+      [ctx.w7paste, '40', '23.5'],
+      [ctx.w8electric, '4', '390'],
+    ]) {
+      const card = await itemCard(
+        api(),
+        productId,
+        ctx.w2warehouse,
+        ctx.w9token,
+      );
+      expect([card.quantity, card.avgCost]).toEqual([quantity, avgCost]);
     }
   });
 }

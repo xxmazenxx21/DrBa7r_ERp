@@ -1,5 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { toBase } from '../journal/document-entries';
+import { taxBreakdown } from '../utils/document/document-tax';
 import { spreadByWeight } from './report-query';
 
 /**
@@ -10,9 +11,14 @@ import { spreadByWeight } from './report-query';
  * Per document (decision 4 / rule 4, the same numbers as its entry):
  *   net = toBase(subTotal - discountValue, rate), tax = toBase(taxValue, rate)
  *   (rate = the invoice's exchangeRate; a return = its invoice's, see
- *   returnRate()). Both are spread over ALL the document's lines with
+ *   returnRate()). The net is spread over ALL the document's lines with
  *   spreadByWeight() by lineTotal (decision 6: the last line takes the
  *   rounding), so the lines of a document always add up to its entry.
+ *   The tax (Week 9 Task 4, decision 9): a document whose lines all have the
+ *   SAME rate -> exactly the same spread by lineTotal over all its lines (the
+ *   old numbers). Lines with different rates -> spreadTax(): the tax goes to
+ *   the lines of each rate group only (a 0% line gets 0), and the lines
+ *   still add up to toBase(taxValue).
  * Then every line goes to its group (its product / category, the document's
  * party / branch / user / day / month); a product / category filter keeps
  * only the matching lines AFTER the spread (the totals are then those
@@ -33,6 +39,7 @@ export interface Named {
 /** One document line as the grouping needs it. */
 export interface TradeLine {
   lineTotal: Decimal; // in the document currency: the weight of the spread
+  taxPercent: Decimal; // the line's own rate (Week 9: a snapshot)
   baseQuantity: Decimal; // in the primary unit
   lineCost: Decimal; // base currency (0 for purchases: not used)
   product: Named;
@@ -87,8 +94,56 @@ export function spreadDoc(doc: TradeDoc): SpreadLine[] {
     toBase(doc.subTotal.minus(doc.discountValue), doc.rate),
     weights,
   );
-  const taxes = spreadByWeight(toBase(doc.taxValue, doc.rate), weights);
+  const taxes = spreadTax(doc);
   return doc.lines.map((l, i) => ({ ...l, amount: amounts[i], tax: taxes[i] }));
+}
+
+/** true when every line of the document has the same rate (14 = "14.00"). */
+const oneRate = (lines: TradeLine[]) =>
+  lines.every((l) => l.taxPercent.equals(lines[0].taxPercent));
+
+/**
+ * The tax of every line (in the document's line order), base currency
+ * (Week 9 Task 4, decision 9):
+ *   - ONE rate on all the lines: toBase(taxValue) spread over all the lines
+ *     by lineTotal: exactly the numbers before Week 9;
+ *   - different rates: the document's taxBreakdown() (its rate groups,
+ *     ascending, in the document currency); toBase(taxValue) is spread over
+ *     the groups by their taxValue, then each group's share over its OWN
+ *     lines by lineTotal (spreadByWeight both times, the last takes the
+ *     rest). A 0% group's taxValue is 0, so its lines get 0; the parts still
+ *     add up to toBase(taxValue), the entry's 2102 / 1105.
+ * @example brush 180 @14, paste 140 @14, electric 650 @0, fee 150 @0, net
+ *   1064, tax 42.56: groups 0% (tax 0.00), 14% (42.56) -> brush 23.94,
+ *   paste 18.62, electric 0.00, fee 0.00
+ */
+export function spreadTax(doc: TradeDoc): Decimal[] {
+  const total = toBase(doc.taxValue, doc.rate);
+  const lines = doc.lines;
+  if (lines.length === 0) return [];
+  if (oneRate(lines)) {
+    return spreadByWeight(
+      total,
+      lines.map((l) => l.lineTotal),
+    );
+  }
+  const groups = taxBreakdown(lines, doc.subTotal, doc.discountValue);
+  const groupTax = spreadByWeight(
+    total,
+    groups.map((g) => g.taxValue),
+  );
+  const taxes: Decimal[] = lines.map(() => ZERO);
+  groups.forEach((group, g) => {
+    const mine = lines
+      .map((l, i) => ({ l, i }))
+      .filter(({ l }) => l.taxPercent.equals(group.taxPercent));
+    const parts = spreadByWeight(
+      groupTax[g],
+      mine.map(({ l }) => l.lineTotal),
+    );
+    mine.forEach(({ i }, k) => (taxes[i] = parts[k]));
+  });
+  return taxes;
 }
 
 /** The running sums of one row (or of the totals). */

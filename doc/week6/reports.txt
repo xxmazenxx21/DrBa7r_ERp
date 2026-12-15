@@ -68,6 +68,11 @@ The rules of every report (decision 4, rules 3 - 4)
   - The invoice discount is spread over the lines by their lineTotal, the
     last line takes the rounding (spreadByWeight), so the lines of a document
     always add up to its entry (decision 6).
+  - Week 9 Task 4: the TAX of a document whose lines have DIFFERENT rates goes
+    to the taxed lines only (spreadTax: first over its rate groups by their
+    tax, then over each group's lines by lineTotal; a 0% line gets 0.00). A
+    document with ONE rate on all its lines: exactly as before. Details:
+    doc/week9/tax-per-line.txt "The reports".
   - The cost is the one stored when the goods moved (the line's lineCost /
     the invoice's totalCost, from the stock movements); a report never
     recomputes a cost.
@@ -361,7 +366,13 @@ invoice lines + ONE for the return lines, each with its header fields):
   2. Per document: net = toBase(subTotal − discountValue, rate) and tax =
      toBase(taxValue, rate) (a return: its invoice's rate), each spread over
      ALL its lines by lineTotal (spreadByWeight: the last line takes the
-     rounding).
+     rounding). Week 9 Task 4: when the lines have DIFFERENT rates the tax is
+     spread over the rate groups (by their taxValue, from taxBreakdown) and
+     then over each group's own lines by lineTotal (spreadTax): a 0% line
+     gets 0.00, the lines still add up to the entry. Example W9-9 (الأمل,
+     groupBy=product, 2026-12-07): brush 171.00 / tax 23.94 · fee 142.50 /
+     0.00 · paste 133.00 − 66.50 = 66.50 / tax 18.62 − 9.31 = 9.31 · electric
+     617.50 − 617.50 = 0.00 / 0.00; totals tax 33.25 (= 2102 of SI-8 − SR-3).
   3. Every line goes to its group: its product / its product's category / the
      document's customer / creator / branch / date (day) / "YYYY-MM" (month).
      A RETURN counts for the user who created the RETURN, on the return's date,
@@ -449,6 +460,9 @@ Response 200 (W6-8, groupBy=supplier):
   (PI-2026-000001: 10 cartons × 12).
   PR-2026-000001 was CANCELLED in W2: it is not counted (returnsCount 0).
   taxValue 189.00 = 1105 in the trial balance (checked by the e2e on W6-8).
+  Week 9 Task 4: the tax goes to the taxed lines only, as in sales. W9-9:
+  ?groupBy=product&supplierId=<شركة النيل للأدوات> on 2026-12-07 -> فرشة
+  كهربائية 760.00 / tax 0.00, معجون نعناع 240.00 / tax 33.60 (PI-2026-000002).
 
 Errors (besides the common ones):
   - groupBy=user -> 400 VALIDATION_FAILED field groupBy

@@ -241,16 +241,23 @@ Response 200 (W6-14, mona, November):
     "netVat": "2.52",                   // صافي الضريبة المستحقة = output − input (سالب = لينا رصيد)
     "taxableSales": "1368.00",          // المبيعات الخاضعة (SI − SR, قبل الضريبة)
     "taxablePurchases": "1350.00",      // المشتريات الخاضعة (PI − PR)
+    "exemptSales": "0.00",              // المبيعات المعفاة (Week 9 Task 4: الجزء اللي نسبته 0%)
+    "exemptPurchases": "0.00",          // المشتريات المعفاة (Week 9 Task 4)
+    "byRate": [                         // حسب النسبة (Week 9 Task 4), ascending, 0% included
+      { "taxPercent": "14", "taxableSales": "1368.00", "salesTax": "191.52",
+        "taxablePurchases": "1350.00", "purchasesTax": "189.00" }
+    ],
     "documents": [                      // المستندات
       { "type": "PI",                   // النوع: SI فاتورة بيع · SR مرتجع بيع · PI فاتورة شراء · PR مرتجع شراء
         "id": "cmxdmsgmv000z2qrwc7xc2a7d",
         "code": "PI-2026-000001",       // الرقم
         "date": "2026-11-24",           // التاريخ
-        "taxableAmount": "1350.00",     // المبلغ الخاضع (بعد الخصم، قبل الضريبة)
+        "taxableAmount": "1350.00",     // المبلغ الخاضع (بعد الخصم، قبل الضريبة؛ Week 9: الجزء اللي عليه ضريبة بس)
+        "exemptAmount": "0.00",         // المعفي (Week 9 Task 4: الجزء اللي نسبته 0%)
         "taxValue": "189.00" },         // الضريبة
-      { "type": "SI", "id": "cmxdmsh3h002k2qrw6yap9338", "code": "SI-2026-000001", "date": "2026-11-27", "taxableAmount": "855.00", "taxValue": "119.70" },
-      { "type": "SR", "id": "cmxdmsh9b00352qrwe45gwaov", "code": "SR-2026-000001", "date": "2026-11-27", "taxableAmount": "-171.00", "taxValue": "-23.94" },
-      { "type": "SI", "id": "cmxdmshrz00532qrw8gmfhkmi", "code": "SI-2026-000003", "date": "2026-11-30", "taxableAmount": "684.00", "taxValue": "95.76" }
+      { "type": "SI", "id": "cmxdmsh3h002k2qrw6yap9338", "code": "SI-2026-000001", "date": "2026-11-27", "taxableAmount": "855.00", "exemptAmount": "0.00", "taxValue": "119.70" },
+      { "type": "SR", "id": "cmxdmsh9b00352qrwe45gwaov", "code": "SR-2026-000001", "date": "2026-11-27", "taxableAmount": "-171.00", "exemptAmount": "0.00", "taxValue": "-23.94" },
+      { "type": "SI", "id": "cmxdmshrz00532qrw8gmfhkmi", "code": "SI-2026-000003", "date": "2026-11-30", "taxableAmount": "684.00", "exemptAmount": "0.00", "taxValue": "95.76" }
     ],
     "matchesLedger": true               // مطابق للقيود
   }
@@ -264,7 +271,28 @@ Where it comes from (ONE accountTotals() groupBy + one query per document type):
                          (a return at its invoice's rate) and NEGATIVE for a return;
                          by date, then code. A cancelled document is not listed
                          (PR-2026-000001: its entry and its reversal cancel out on 1105).
+                         Week 9 Task 4: a document whose lines have DIFFERENT rates is
+                         split by its rate groups (see below): taxableAmount = the part
+                         with a rate > 0 only, exemptAmount = the 0% part. A one-rate
+                         document: exactly the numbers above, exemptAmount "0.00".
   taxableSales           Σ taxableAmount of SI + SR (SR negative); taxablePurchases of PI + PR.
+  exemptSales            (Week 9) Σ the 0% part of ALL the POSTED SI − SR of the period,
+                         also those with taxValue 0 (a fully exempt invoice is not in
+                         documents[] but counts here); exemptPurchases the same for PI − PR.
+  byRate                 (Week 9) one row per rate of ALL the POSTED documents of the
+                         period, ascending, 0% included: taxableSales / salesTax (SI − SR),
+                         taxablePurchases / purchasesTax (PI − PR). Rows with a rate > 0
+                         add up to taxableSales / taxablePurchases and the documents' tax
+                         (the only exception: a taxed document whose whole tax rounds to
+                         0.00 is in byRate but not in documents[]).
+  The split of one document (Week 9, src/reports/vat-report.ts): its rate groups =
+                         taxBreakdown of its stored lines; toBase(subTotal − discountValue)
+                         spread over the groups by their taxableAmount, toBase(taxValue)
+                         by their taxValue (spreadByWeight, the last takes the rest).
+                         Example SI-2026-000008 (2026-12-07, W9-10): 304.00 taxed / 760.00
+                         exempt / 42.56; SR-2026-000003: −66.50 / −617.50 / −9.31;
+                         PI-2026-000002: 240.00 / 760.00 / 33.60.
+                         Details: doc/week9/tax-per-line.txt "The reports".
   matchesLedger          Σ taxValue of SI + SR = outputTax AND Σ of PI + PR = inputTax.
                          false = a VAT line that no document explains (e.g. a manual
                          entry on 2102 / 1105): show "الضريبة في المستندات مش مطابقة للقيود".
@@ -275,6 +303,11 @@ MORE EXAMPLES:
   no dates -> 5 documents (November's 4 + SI-2026-000004); outputTax 239.40 ·
     inputTax 189.00 · netVat 50.40 · taxableSales 1710.00 · taxablePurchases
     1350.00 · matchesLedger true.
+  (Those two are the numbers at the end of Week 6. At the end of Week 9 (after
+  W9-11), no dates -> 12 documents; outputTax 484.05 · inputTax 222.60 · netVat
+  261.45 · taxableSales 3457.50 · taxablePurchases 1590.00 · exemptSales 142.50
+  · exemptPurchases 760.00 · byRate [0%: 142.50 / 0.00 / 760.00 / 0.00, 14%:
+  3457.50 / 484.05 / 1590.00 / 222.60] · matchesLedger true.)
 
 
 ---------------------------------------------------------

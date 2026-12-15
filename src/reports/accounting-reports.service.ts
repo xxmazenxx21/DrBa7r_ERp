@@ -22,9 +22,10 @@ import {
   supplierBalances,
   type Totals,
 } from '../journal/balances';
-import { returnRate, toBase } from '../journal/document-entries';
+import { returnRate } from '../journal/document-entries';
 import { assertHistoryId, assertQueryId, reportPeriod } from './report-query';
 import { ageParty, type AgingItem, type AgingResult } from './aging-allocation';
+import { vatSums } from './vat-report';
 import {
   AgingReportQueryDto,
   BalanceSheetQueryDto,
@@ -247,11 +248,15 @@ export class AccountingReportsService {
    * GET /reports/vat?dateFrom&dateTo (تقرير الضريبة, decision 13): the tax
    * from the journal (VAT_OUTPUT 2102 credit - debit, VAT_INPUT 1105 debit -
    * credit, found by systemKey), the base and the documents from the POSTED
-   * SI / SR / PI / PR of the period (their own date) with taxValue != 0:
-   * taxableAmount = toBase(subTotal - discountValue), taxValue =
-   * toBase(taxValue) (a return at its invoice's rate, negative), by date
-   * then code. matchesLedger = the documents' tax (SI - SR) = outputTax AND
-   * (PI - PR) = inputTax. ONE groupBy + one query per document type.
+   * SI / SR / PI / PR of the period (their own date). documents[] = those
+   * with taxValue != 0, by date then code: taxableAmount = the part with a
+   * rate > 0, exemptAmount = the 0% part (Week 9 Task 4), taxValue =
+   * toBase(taxValue) (a return at its invoice's rate, negative); a
+   * one-rate document keeps taxableAmount = toBase(subTotal - discountValue).
+   * exemptSales / exemptPurchases and byRate: over ALL the POSTED documents
+   * of the period (vat-report.ts). matchesLedger = the documents' tax
+   * (SI - SR) = outputTax AND (PI - PR) = inputTax. ONE groupBy + one query
+   * per document type (with its lines' lineTotal / taxPercent).
    */
   async vat(query: VatReportQueryDto) {
     const period = reportPeriod(query);
@@ -262,10 +267,11 @@ export class AccountingReportsService {
             ...(period.dateTo && { lte: period.dateTo }),
           }
         : undefined;
+    // ALL the posted documents (Week 9 Task 4: the exempt part also counts
+    // those with taxValue 0); documents[] keeps taxValue != 0 (vatSums)
     const posted = {
       status: DocumentStatus.POSTED,
       deletedAt: null,
-      taxValue: { not: 0 },
     };
     const amounts = {
       id: true,
@@ -273,6 +279,10 @@ export class AccountingReportsService {
       subTotal: true,
       discountValue: true,
       taxValue: true,
+      lines: {
+        select: { lineTotal: true, taxPercent: true },
+        orderBy: { id: 'asc' },
+      },
     } as const;
     const [vatAccounts, totals, si, sr, pi, pr] = await Promise.all([
       this.prisma.account.findMany({
@@ -321,55 +331,32 @@ export class AccountingReportsService {
     const outputTax = balance(SystemAccount.VAT_OUTPUT, 'CREDIT');
     const inputTax = balance(SystemAccount.VAT_INPUT, 'DEBIT');
 
-    type Doc = {
-      type: 'SI' | 'SR' | 'PI' | 'PR';
-      id: string;
-      code: string;
-      date: Date;
-      taxableAmount: Decimal;
-      taxValue: Decimal;
-    };
-    const docOf = (
-      type: Doc['type'],
-      d: {
-        id: string;
-        code: string;
-        subTotal: Decimal;
-        discountValue: Decimal;
-        taxValue: Decimal;
-      },
-      date: Date,
-      rate: Decimal,
-      sign: 1 | -1,
-    ): Doc => ({
-      type,
-      id: d.id,
-      code: d.code,
-      date,
-      taxableAmount: toBase(d.subTotal.minus(d.discountValue), rate).times(
-        sign,
-      ),
-      taxValue: toBase(d.taxValue, rate).times(sign),
-    });
-    const documents = [
-      ...si.map((d) => docOf('SI', d, d.invoiceDate, d.exchangeRate, 1)),
-      ...sr.map((d) =>
-        docOf('SR', d, d.returnDate, returnRate(d.salesInvoice), -1),
-      ),
-      ...pi.map((d) => docOf('PI', d, d.invoiceDate, d.exchangeRate, 1)),
-      ...pr.map((d) =>
-        docOf('PR', d, d.returnDate, returnRate(d.purchaseInvoice), -1),
-      ),
-    ].sort(
-      (a, b) =>
-        a.date.getTime() - b.date.getTime() || a.code.localeCompare(b.code),
-    );
-    const sum = (types: Doc['type'][], key: 'taxableAmount' | 'taxValue') =>
-      documents
-        .filter((d) => types.includes(d.type))
-        .reduce((s, d) => s.plus(d[key]), ZERO);
-    const salesTax = sum(['SI', 'SR'], 'taxValue');
-    const purchasesTax = sum(['PI', 'PR'], 'taxValue');
+    const sums = vatSums([
+      ...si.map((d) => ({
+        ...d,
+        type: 'SI' as const,
+        date: d.invoiceDate,
+        rate: d.exchangeRate,
+      })),
+      ...sr.map((d) => ({
+        ...d,
+        type: 'SR' as const,
+        date: d.returnDate,
+        rate: returnRate(d.salesInvoice),
+      })),
+      ...pi.map((d) => ({
+        ...d,
+        type: 'PI' as const,
+        date: d.invoiceDate,
+        rate: d.exchangeRate,
+      })),
+      ...pr.map((d) => ({
+        ...d,
+        type: 'PR' as const,
+        date: d.returnDate,
+        rate: returnRate(d.purchaseInvoice),
+      })),
+    ]);
 
     return ok('VAT report returned successfully', {
       dateFrom: query.dateFrom ?? null,
@@ -377,18 +364,28 @@ export class AccountingReportsService {
       outputTax: money(outputTax),
       inputTax: money(inputTax),
       netVat: money(outputTax.minus(inputTax)),
-      taxableSales: money(sum(['SI', 'SR'], 'taxableAmount')),
-      taxablePurchases: money(sum(['PI', 'PR'], 'taxableAmount')),
-      documents: documents.map((d) => ({
+      taxableSales: money(sums.taxableSales),
+      taxablePurchases: money(sums.taxablePurchases),
+      exemptSales: money(sums.exemptSales),
+      exemptPurchases: money(sums.exemptPurchases),
+      byRate: sums.byRate.map((r) => ({
+        taxPercent: r.taxPercent.toString(),
+        taxableSales: money(r.taxableSales),
+        salesTax: money(r.salesTax),
+        taxablePurchases: money(r.taxablePurchases),
+        purchasesTax: money(r.purchasesTax),
+      })),
+      documents: sums.documents.map((d) => ({
         type: d.type,
         id: d.id,
         code: d.code,
         date: ymdOf(d.date),
         taxableAmount: money(d.taxableAmount),
+        exemptAmount: money(d.exemptAmount),
         taxValue: money(d.taxValue),
       })),
       matchesLedger:
-        salesTax.equals(outputTax) && purchasesTax.equals(inputTax),
+        sums.salesTax.equals(outputTax) && sums.purchasesTax.equals(inputTax),
     });
   }
 

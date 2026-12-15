@@ -125,6 +125,7 @@ const productSelect = {
 /** The columns of a document line the grouping reads. */
 interface SoldLine {
   lineTotal: Decimal;
+  taxPercent: Decimal;
   baseQuantity: Decimal;
   lineCost: Decimal;
   product: Named & { category: Named };
@@ -428,9 +429,11 @@ export class ReportsService {
    * &categoryId&userId (تقرير المبيعات والأرباح): POSTED sales invoices and
    * returns by their own date (invoiceDate / returnDate), net and tax per
    * document in the base currency (the same toBase / returnRate as the
-   * entries), spread over its lines by lineTotal (spreadByWeight), then
-   * grouped (trade-grouping.ts). ONE query for the invoice lines + ONE for
-   * the return lines (with their header fields); nothing per document.
+   * entries), spread over its lines by lineTotal (spreadByWeight; the tax of
+   * a document with different line rates goes to each rate's lines only,
+   * Week 9 Task 4: spreadTax), then grouped (trade-grouping.ts). ONE query
+   * for the invoice lines + ONE for the return lines (with their header
+   * fields); nothing per document.
    * The totals agree with the journal: netSales = 4101 - 4102, totalCost =
    * 5101, taxValue = 2102 (for the same documents).
    */
@@ -496,6 +499,7 @@ export class ReportsService {
     const lineCols = {
       id: true,
       lineTotal: true,
+      taxPercent: true, // Week 9 Task 4: the tax goes to the taxed lines only
       baseQuantity: true,
       lineCost: true,
       product: productSelect,
@@ -546,6 +550,7 @@ export class ReportsService {
 
     const lineOf = (l: SoldLine): TradeLine => ({
       lineTotal: l.lineTotal,
+      taxPercent: l.taxPercent,
       baseQuantity: l.baseQuantity,
       lineCost: l.lineCost,
       product: l.product,
@@ -616,6 +621,7 @@ export class ReportsService {
     const lineCols = {
       id: true,
       lineTotal: true,
+      taxPercent: true, // Week 9 Task 4: the tax goes to the taxed lines only
       baseQuantity: true,
       product: productSelect,
     } as const;
@@ -665,6 +671,7 @@ export class ReportsService {
 
     const lineOf = (l: Omit<SoldLine, 'lineCost'>): TradeLine => ({
       lineTotal: l.lineTotal,
+      taxPercent: l.taxPercent,
       baseQuantity: l.baseQuantity,
       lineCost: ZERO, // not used: purchases have no cost keys
       product: l.product,

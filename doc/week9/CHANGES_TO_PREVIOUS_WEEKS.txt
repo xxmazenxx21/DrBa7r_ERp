@@ -22,7 +22,7 @@ One section per task. Each entry says:
 Every Week 9 task updates this file in the same commit. The files of Weeks 4 -
 8 stay as they are.
 
-Last update: Week 9 Task 3 (tax per line - purchase quotations, invoices, returns).
+Last update: Week 9 Task 4 (reports - tax per line, exempt and by rate).
 
 
 =====================================================================
@@ -330,5 +330,85 @@ helpers as Task 2).)
     Change        : "Week 9 progress": Task 3 done; the tax-per-line rule
                     line (no document uses calcTotals); the log; the purchase
                     modules' sections.
+    Why           : the project rules.
+    Frontend      : no.
+
+
+=====================================================================
+Task 4 - the reports: the tax of the taxed lines, exempt and by rate
+=====================================================================
+(Weeks 2 - 8 of the big test and W9-0 ... W9-8 end with the SAME numbers:
+old expected values changed: none; W6-14 unchanged. e2e 211 + 1 skipped
+before, 214 + 1 skipped after: W9-9 ... W9-11 added; npm test 225 -> 242.)
+
+4.1 File / module : src/reports/trade-grouping.ts, src/reports/reports.service.ts
+    Week          : Week 6 (Task 4: the sales / purchases reports)
+    Change        : BEFORE: a document's tax was spread over ALL its lines by
+                    lineTotal. AFTER: TradeLine has taxPercent (the loaders
+                    select lines[].taxPercent); spreadDoc's tax = spreadTax: a
+                    document whose lines all have ONE rate -> exactly the old
+                    spread; different rates -> over the rate groups by their
+                    taxValue (taxBreakdown), then over each group's lines by
+                    lineTotal (a 0% line gets 0). The net spread is unchanged.
+                    Also used by the Dashboard, the fleet costs and the scrap
+                    rate (salesTrade): their numbers are the same for
+                    one-rate documents.
+    Why           : Week 9 decision 9.
+    Frontend      : yes (numbers only, no key): see PART 0 entry 0.14.
+
+4.2 File / module : src/reports/accounting-reports.service.ts (vat) + the new
+                    src/reports/vat-report.ts
+    Week          : Week 6 (Task 6: GET /reports/vat)
+    Change        : BEFORE: documents[] = { type, id, code, date,
+                    taxableAmount = toBase(subTotal - discountValue),
+                    taxValue }, loaded with taxValue != 0 in the query. AFTER:
+                    ALL the POSTED documents of the period are loaded with
+                    their lines (lineTotal, taxPercent); documents[] keep the
+                    filter taxValue != 0 (now in memory) and the order, get
+                    exemptAmount (the 0% part), taxableAmount = the part with
+                    a rate > 0 (a one-rate document: the old number); new
+                    data keys exemptSales, exemptPurchases, byRate. Every old
+                    key keeps its name; matchesLedger unchanged.
+    Why           : Week 9 decision 9.
+    Frontend      : yes: see PART 0 entry 0.13 and PART 4.
+
+4.3 File / module : src/reports/trade-grouping.spec.ts
+    Week          : Week 6 (Task 4 unit test)
+    Change        : the helper line() got an optional last parameter
+                    taxPercent (default 14) and puts it on the TradeLine
+                    (every real line has a rate since Week 9). No expected
+                    value changed.
+    Why           : TradeLine.taxPercent is required now.
+    Frontend      : no.
+
+4.4 File / module : doc/week6/accounting-reports.txt (3) VAT REPORT),
+                    doc/week6/reports.txt
+    Week          : Week 6
+    Change        : the W6-14 answer shows the new keys (exemptSales /
+                    exemptPurchases "0.00", byRate [14%], exemptAmount
+                    "0.00" on each document: the real answer, the same old
+                    numbers); "Where it comes from" explains the split of a
+                    mixed-rate document, exemptSales and byRate; the MORE
+                    EXAMPLES get the numbers at the end of Week 9; reports.txt:
+                    a rule line + step 2 of "How it is computed" (spreadTax,
+                    the W9-9 example) + a purchases note.
+    Why           : the docs follow the code.
+    Frontend      : yes: see PART 0 entries 0.13, 0.14.
+
+4.5 File / module : requests.http
+    Week          : Weeks 2 - 8 (the file)
+    Change        : "WEEK 9 - THE BIG TEST" gets W9-9 ... W9-11 (the sales /
+                    purchases reports, the VAT report after, the trial
+                    balance, the books, 3 item cards); the W9-0 VAT line
+                    mentions the new keys; the first note of the MORE
+                    EXAMPLES says W9-9 ... W9-11 only read. No old step
+                    changed.
+    Why           : W9-9 ... W9-11.
+    Frontend      : no.
+
+4.6 File / module : CLAUDE.md, doc/PROJECT_HISTORY.md, doc/ARCHITECTURE.md
+    Week          : all
+    Change        : "Week 9 progress": Task 4 done; the log; the reports
+                    section (3.5.30) gets the Week 9 Task 4 bullet.
     Why           : the project rules.
     Frontend      : no.

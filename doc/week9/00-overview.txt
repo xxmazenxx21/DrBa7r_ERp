@@ -246,3 +246,24 @@ Task 3 (done) - the purchase documents
   - The cost never includes the tax: PI-2026-000002 -> Maadi paste 23.5,
     electric 390; the entry 1105 = taxValue (JE-2026-000041). e2e W9-7,
     W9-8; no old number changed.
+
+
+Task 4 (done) - the reports
+---------------------------
+  - Sales / purchases reports (src/reports/trade-grouping.ts, spreadTax):
+    the net is spread over the lines as before. The tax: a document whose
+    lines all have ONE rate -> exactly the old spread (by lineTotal over all
+    its lines); different rates -> toBase(taxValue) over the rate groups by
+    their taxValue, then each group's share over its own lines by lineTotal:
+    a 0% line gets 0, the lines still add up to the entry (2102 / 1105).
+  - GET /reports/vat (src/reports/vat-report.ts, pure): documents[] get
+    exemptAmount (the 0% part); taxableAmount = the taxed part only (a
+    one-rate document: exactly the old toBase(subTotal - discountValue)).
+    New: exemptSales, exemptPurchases (ALL the posted documents of the
+    period, also those with taxValue 0) and byRate (one row per rate,
+    ascending, 0% included). documents[] keep their filter (taxValue != 0)
+    and order; matchesLedger unchanged; W6-14 unchanged.
+  - e2e W9-9 (sales by product of الأمل: brush 23.94, paste 9.31 = 18.62 -
+    9.31, electric / fee 0.00, total 33.25), W9-10 (VAT deltas from W9-0),
+    W9-11 (trial balance 22,002.65 = 22,002.65, integrity ok, 34
+    documents); no old number changed.

@@ -24,8 +24,10 @@ const line = (
   lineTotal: number | string,
   baseQuantity: number,
   lineCost: number | string = 0,
+  taxPercent: number | string = 14, // Week 9: every line has its rate
 ): TradeLine => ({
   lineTotal: D(lineTotal),
+  taxPercent: D(taxPercent),
   baseQuantity: D(baseQuantity),
   lineCost: D(lineCost),
   product,
