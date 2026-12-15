@@ -109,6 +109,8 @@ export interface Context {
   w10token: string;
   w10shipper: string; // شركة السريع للشحن (W10-1)
   w10lc1: string; // the shipping LC-2026-000001 on PI-2026-000002 (W10-2)
+  w10si10: string; // the sale SI-2026-000010 to الأمل (W10-4)
+  w10lc2: string; // the customs + clearance LC-2026-000002 on PI-2026-000002 (W10-5)
 }
 
 export const ctx = {} as Context;

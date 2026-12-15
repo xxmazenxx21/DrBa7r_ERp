@@ -251,5 +251,9 @@ describe('StockService.movementsAfter', () => {
       select: { quantity: true, balanceAfter: true },
       orderBy: [{ movementDate: 'asc' }, { createdDate: 'asc' }, { id: 'asc' }],
     });
+    // the balance row is locked first (Week 10 Task 3), nothing is written
+    expect(calls.locks).toBe(1);
+    expect(calls.createMany).not.toHaveBeenCalled();
+    expect(calls.movements).toEqual([]);
   });
 });

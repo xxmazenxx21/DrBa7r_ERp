@@ -401,6 +401,11 @@ PURCHASE INVOICE APIs
      { "statusCode": 400, "message": "Insufficient stock: available 50, requested 120", "error": "Bad Request", "code": "INSUFFICIENT_STOCK", "field": "lines.0.quantity" }
    - 400 a POSTED purchase return points to the invoice (cancel the return first)
      { "statusCode": 400, "message": "This invoice has 1 POSTED purchase return(s): cancel the return(s) first", "error": "Bad Request", "code": "BAD_REQUEST", "field": "status" }
+   - 400 a POSTED purchase cost (مصاريف شراء, Week 10 Task 3) points to the
+     invoice: checked right after the returns, before any stock movement
+     (cancel the purchase costs first; a DRAFT or CANCELLED one doesn't block;
+     doc/week10/purchase-costs.txt)
+     { "statusCode": 400, "message": "This invoice has 2 POSTED purchase cost(s): cancel them first", "error": "Bad Request", "code": "BAD_REQUEST", "field": "status" }
 
 8) Returnable quantities (for purchase returns)
    Method: GET

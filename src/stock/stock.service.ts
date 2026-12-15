@@ -497,14 +497,18 @@ export class StockService {
    * The movements of the same product in the same warehouse AFTER
    * `movement`, in the item card order (movementDate, createdDate, id):
    * their quantity and balanceAfter (what onHandShare() of
-   * src/purchase-costs/landed-cost.ts reads). Read only, inside the
-   * caller's tx (after the balance rows are locked, nothing can slip in).
+   * src/purchase-costs/landed-cost.ts reads). Inside the caller's tx; it
+   * LOCKS the balance row of (product, warehouse) first (FOR UPDATE, like
+   * stockIn; Week 10 Task 3), so no sale can slip in between the share it
+   * gives and the addCost / removeCost that follows: the lock is held until
+   * the transaction ends. Writes nothing.
    */
-  movementsAfter(
+  async movementsAfter(
     tx: Tx,
     movement: CardMovement,
   ): Promise<{ quantity: Prisma.Decimal; balanceAfter: Prisma.Decimal }[]> {
     const { movementDate, createdDate, id } = movement;
+    await this.lockBalance(tx, movement.productId, movement.warehouseId, false);
     return tx.stockMovement.findMany({
       where: {
         productId: movement.productId,

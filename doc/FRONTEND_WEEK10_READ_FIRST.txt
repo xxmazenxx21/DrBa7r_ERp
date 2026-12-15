@@ -3,11 +3,14 @@ FRONTEND - READ THIS FIRST (Week 10 backend changes: landed cost, مصاريف �
 
 >>> Check the "Last update" line below after every pull.
 
-Last update: Week 10 Task 2 (the draft): the new screen «مصاريف الشراء»
-(PART 2, the API in doc/week10/purchase-costs.txt): create, list, details,
-edit and delete a DRAFT, with the live allocation table. No answer of an old
-endpoint changes (no new PART 0 entry). Post / cancel come with Task 3
-(PART 3).
+Last update: Week 10 Task 3 (post / cancel): the buttons «ترحيل» and «إلغاء»
+of «مصاريف الشراء» (PART 3; the API in doc/week10/purchase-costs.txt), the
+filled allocation columns, the 2 item-card rows. Old screens: the purchase
+invoice cancel has a new refusal (PART 0 0.4), the supplier delete /
+opening-balance lock and the cash-account delete count the purchase costs
+(0.5, 0.6), the item card shows the new movements (0.2 now applies).
+Task 2 (the draft): the new screen «مصاريف الشراء» (PART 2): create, list,
+details, edit and delete a DRAFT, with the live allocation table.
 Task 1 (setup): the 4 new permissions (PART 1), the new enum values and cost
 keys (PART 0 entries 0.1 - 0.3).
 
@@ -18,7 +21,8 @@ HOW TO READ WEEK 10 (in this order):
   3. doc/week10/landed-cost.txt: how the amount is spread over the invoice
      lines and what happens to the stock (with the examples).
   4. PART 1 below: the permissions.
-  5. PART 2 below + doc/week10/purchase-costs.txt: the new screen and its API.
+  5. PART 2 and PART 3 below + doc/week10/purchase-costs.txt: the new screen
+     and its API (the draft, then post / cancel).
   6. requests.http "WEEK 10 - THE BIG TEST" (the same steps as the e2e).
 
 Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks).
@@ -37,6 +41,9 @@ THE CHECKLIST (every old screen that changes in Week 10, and its entries):
   [ ] stock movements list + item card (the type) ... 0.2
   [ ] journal entries list (the sourceType) ......... 0.2
   [ ] any screen that hides the cost ................ 0.3 (nothing to do)
+  [ ] purchase invoice screen: the cancel button ..... 0.4
+  [ ] supplier screen: delete + opening balance ...... 0.5
+  [ ] chart of accounts: delete a cash account ....... 0.6 (message unchanged)
 
 
 0.1 Roles screen - 4 new permissions in المشتريات (Task 1)
@@ -78,6 +85,15 @@ item card; on the item card show a LANDED_COST row with an empty / 0
 quantity column (the balance doesn't move, the average does). The ?type=
 and ?sourceType= filters accept the new values already.
 Suggested Arabic: «مصاريف شراء» / «إلغاء مصاريف شراء».
+Since Task 3 these rows really appear. The item card of the paste in Maadi
+after the big test (W10-3 ... W10-7), the new rows:
+  type                 quantity  unitCost  totalCost  balanceAfter  avgCostAfter  sourceCode
+  LANDED_COST          "0"       "0"       "36"       "40"          "24.4"        LC-2026-000001
+  SALE                 "-10"     "24.4"    "-244"     "30"          "24.4"        SI-2026-000010
+  LANDED_COST          "0"       "0"       "45"       "30"          "25.9"        LC-2026-000002
+  LANDED_COST_CANCEL   "0"       "0"       "-27"      "30"          "25"          LC-2026-000001
+A cancel of a purchase cost writes its LANDED_COST_CANCEL rows with the
+sourceCode of the cancelled document (LC-2026-000001 above).
 
 
 0.3 Hidden cost - 4 new cost keys (Task 1)
@@ -89,6 +105,55 @@ AFTER:  14: + landedCost (a line's share of a purchase cost), landedUnitCost
         stock), cogsCost (the part on 5101). No OLD answer has these keys, so
         nothing changes on the screens you built; the new screens must treat
         them like totalCost (the key is ABSENT, not null, for such a user).
+
+
+0.4 Purchase invoice screen - cancel refused while a purchase cost is POSTED (Task 3)
+--------------------------------------------------------------------------------------
+Request: POST /purchase-invoices/:id/cancel (unchanged request).
+BEFORE: refused only while a POSTED purchase return points to the invoice
+        (400 "This invoice has N POSTED purchase return(s): cancel the
+        return(s) first"); else the goods go out and the entry is reversed.
+AFTER:  ALSO refused while a POSTED purchase cost (مصاريف شراء) points to it,
+        checked right after the returns, before any stock movement (nothing
+        changes):
+          400 { "statusCode": 400,
+                "message": "This invoice has 2 POSTED purchase cost(s): cancel them first",
+                "error": "Bad Request", "code": "BAD_REQUEST", "field": "status" }
+        A DRAFT purchase cost doesn't block (delete it, or it can't be posted
+        any more after the invoice is cancelled: 400 "The purchase invoice
+        must be POSTED"). A CANCELLED one doesn't block.
+What you must do: show the message on the invoice screen, and a link to its
+«مصاريف الشراء» tab (GET /purchase-costs?purchaseInvoiceId=<id>&status=POSTED)
+so the user cancels them first.
+Suggested Arabic: «الفاتورة عليها مصاريف شراء مرحّلة: الغيها الأول».
+
+
+0.5 Supplier screen - delete and the opening balance count the purchase costs (Task 3)
+----------------------------------------------------------------------------------------
+Request: DELETE /supplier/:id, PATCH /supplier/:id { openingBalance }
+(unchanged requests).
+BEFORE: a supplier was locked by his purchase invoices / returns, vouchers and
+        POSTED / CANCELLED vehicle expenses.
+AFTER:  also by a purchase cost paid ON CREDIT to him (supplierId) that is
+        POSTED or CANCELLED (not a DRAFT one, like VX):
+          DELETE -> 400 { "message": "Supplier is used by 1 purchase cost(s) and cannot be deleted",
+                          "code": "BAD_REQUEST", "field": null }
+          PATCH a different openingBalance -> 400 BAD_REQUEST field openingBalance
+                "openingBalance can't change after the supplier has posted documents"
+                (the old message)
+What you must do: show the message (the same handling as the other "used by"
+messages).
+Suggested Arabic: «المورد عليه مصاريف شراء: مايتمسحش».
+
+
+0.6 Chart of accounts - a cash account used by a purchase cost (Task 3)
+------------------------------------------------------------------------
+Request: DELETE /accounts/:id (unchanged request, unchanged answer).
+BEFORE / AFTER: a cash account (cash box / bank) used by a POSTED or
+        CANCELLED purchase cost has the lines of its entry, so DELETE answers
+        the EXISTING refusal (like a vehicle expense):
+          400 BAD_REQUEST field id "This account has journal entries and can't be deleted"
+What you must do: nothing new (the message you already show).
 
 
 =====================================================================
@@ -109,8 +174,8 @@ administrator (مدير النظام) passes everything.
 What each key will open (the endpoints come with Tasks 2 - 4):
   purchase-costs.view     the list and the details of the purchase costs (Task 2)
   purchase-costs.create   create, edit and delete a DRAFT (Task 2)
-  purchase-costs.post     post it: the stock and the entry (Task 3)
-  purchase-costs.cancel   cancel a posted one (Task 3)
+  purchase-costs.post     post it: the stock and the entry (Task 3, PART 3)
+  purchase-costs.cancel   cancel a posted one (Task 3, PART 3)
 A user without the key gets 403 { "code": "FORBIDDEN" } (the protection is in
 the backend; hide the buttons too).
 The cost keys of the document (landedCost, stockCost, cogsCost) also need
@@ -180,7 +245,7 @@ The buttons (DRAFT)
 -------------------
   حفظ    POST (new) / PATCH (edit; "lines" replaces all the lines: send the full list)
   حذف    DELETE (DRAFT only)
-  (ترحيل / إلغاء: Task 3)
+  (ترحيل / إلغاء: PART 3)
 A POSTED or CANCELLED document is read-only: PATCH / DELETE answer 409
 INVALID_STATUS.
 
@@ -197,3 +262,66 @@ The errors to show (field -> the input)
   allocationMethod   400 "The stock lines have no value ..." «أصناف الفاتورة من غير قيمة: وزّع بالكمية»
   lines / lines.N.amount / lines.N.type  400 VALIDATION_FAILED «راجع البنود»
   409 INVALID_STATUS «المستند مش مسودة: مايتعدلش ولا يتمسح»
+
+
+=====================================================================
+PART 3 - POST AND CANCEL (Task 3)
+=====================================================================
+2 new endpoints (249 in all), no body:
+  POST /purchase-costs/:id/post     purchase-costs.post     201 "Purchase cost posted successfully"
+  POST /purchase-costs/:id/cancel   purchase-costs.cancel   201 "Purchase cost cancelled successfully"
+data = the whole document (as GET /purchase-costs/:id). Every rule, number
+and error: doc/week10/purchase-costs.txt; the why and the entry:
+doc/week10/landed-cost.txt sections 7 - 9.
+
+The buttons
+-----------
+  status     buttons                                  key
+  DRAFT      حفظ · حذف · «ترحيل»                       .create / .post
+  POSTED     «إلغاء»                                   .cancel
+  CANCELLED  none (read-only)
+Ask before both: «ترحيل» changes the average cost of the invoice's products
+and writes the entry; «إلغاء» takes off the average what is still in the
+warehouse and reverses the entry. After the answer, reload the document
+(the data of the answer is enough) and the invoice's «مصاريف الشراء» tab.
+
+The allocation table after the post
+-----------------------------------
+The 3 columns are filled on post and never change again (a cancel leaves
+them as they were):
+  الصنف | الكمية | نصيب الصنف (landedCost) | الموجود في المخزن (onHandShare) |
+  على المخزون (stockCost) | على تكلفة المبيعات (cogsCost)
+onHandShare is a fraction ("1", "0.75", "0.25"): show it as a percent
+(100% / 75% / 25%): «نسبة البضاعة اللي لسه في المخزن وقت الترحيل». The
+example (LC-2026-000002, posted after 10 paste and 3 electric brushes were
+sold):
+  معجون نعناع      12   60.00    75%    45.00    15.00
+  فرشة كهربائية     2   190.00   25%    47.50    142.50
+                        250.00          92.50    157.50
+landedCost / stockCost / cogsCost are cost keys (absent without cost.view:
+hide those columns; onHandShare is not a cost key).
+
+The item card
+-------------
+LANDED_COST «مصاريف شراء» and LANDED_COST_CANCEL «إلغاء مصاريف شراء»: quantity
+"0" (show it empty or 0), unitCost "0", the value in totalCost (+ / -),
+balanceAfter unchanged, avgCostAfter = the new average (PART 0 0.2 has the
+paste's rows). sourceType LC, sourceCode = the purchase cost's number: link
+it to the document like the other sources.
+
+The journal entry
+-----------------
+sourceType LC, sourceCode LC-2026-000001, description
+"مصاريف شراء LC-2026-000001 - PI-2026-000002 - شركة السريع للشحن".
+A cancel = a reversing entry (same date) and the original CANCELLED, like
+every document; its 5102 line is the part of the cost the goods sold had
+already taken (doc/week10/landed-cost.txt section 9: the 94.50 of the story).
+
+The errors to show
+------------------
+  post    409 INVALID_STATUS «المستند مش مسودة»
+          400 field purchaseInvoiceId "The purchase invoice must be POSTED"
+              «الفاتورة اتلغت: المصاريف ماتترحلش»
+          400 DOES_NOT_EXIST field supplierId / cashAccountId «المورد / الخزنة اتمسحت»
+  cancel  409 INVALID_STATUS «المستند مش مرحّل»
+  both    404 NOT_FOUND «المستند غير موجود»; 403 FORBIDDEN «مالكش صلاحية»

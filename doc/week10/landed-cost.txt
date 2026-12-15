@@ -1,12 +1,15 @@
 ERP API - Week 10: the rules of the landed cost (مصاريف الشراء)
 ================================================================
 
-This file explains HOW a purchase cost (LC) is spread and what it does to the
-stock. The API of the document is in doc/week10/purchase-costs.txt (Task 2);
-why and the decisions are in doc/week10/00-overview.txt.
+This file explains HOW a purchase cost (LC) is spread, what it does to the
+stock and which entry it writes. The API of the document is in
+doc/week10/purchase-costs.txt (Tasks 2, 3); why and the decisions are in
+doc/week10/00-overview.txt.
 The code: src/purchase-costs/landed-cost.ts (the pure rules, no database,
-+ landed-cost.spec.ts) and src/stock/stock.service.ts (addCost, removeCost,
-movementsAfter, + stock.service.spec.ts).
++ landed-cost.spec.ts), src/stock/stock.service.ts (addCost, removeCost,
+movementsAfter, + stock.service.spec.ts), src/purchase-costs/
+purchase-costs.service.ts (post / cancel, Task 3) and
+src/journal/purchase-cost-entries.ts (the entry, + its spec, Task 3).
 
 Rounding words used below:
   m2(x) = x rounded to 2 decimals, half up (money)
@@ -138,7 +141,9 @@ removeCost(value): value = min(value, m2(quantity x average))   (never more than
 movementsAfter(movement): the movements of the same product in the same
 warehouse AFTER the given one, in the item card order (movementDate,
 createdDate, id), with their quantity and balanceAfter: the input of
-onHandShare().
+onHandShare(). It LOCKS the balance row of (product, warehouse) first
+(Task 3), so no sale can slip in between the share it gives and the addCost /
+removeCost that follows (the lock is held until the transaction ends).
 
 
 6) The numbers of the story (W10-3 ... W10-7)
@@ -149,3 +154,113 @@ onHandShare().
   SI-10 (-10 / -3)          30 @ 24.4                     1 @ 418.5
   LC-2 posted (+45 / +47.5) 30 @ 25.9                     1 @ 466
   LC-1 cancelled (-27 / -28.5) 30 @ 25                    1 @ 437.5
+
+
+7) Posting (Task 3): POST /purchase-costs/:id/post
+--------------------------------------------------
+ONE transaction, in this order:
+  a. DRAFT -> POSTED (+ postedBy / postedDate), ONE conditional update
+     (not DRAFT -> 409 INVALID_STATUS).
+  b. The purchase invoice row is locked (SELECT ... FOR NO KEY UPDATE): a
+     cancel of the invoice and this post can't happen at the same moment.
+     The invoice must still be POSTED (else 400 field purchaseInvoiceId);
+     the payee is checked again (like VX's post).
+  c. The allocation is computed again with allocate() (the same numbers:
+     a POSTED invoice can't change) and saved.
+  d. For every allocation, in the lock order (productId, then the invoice
+     line id, the order of every stock write):
+       the line's PURCHASE movement (sourceType PI, sourceLineId = the line)
+       -> share = onHandShare(movementsAfter(it))
+       -> { stockCost, cogsCost } = splitCost(landedCost, share)
+       -> saved on the allocation: onHandShare (6 decimals, display only),
+          stockCost, cogsCost
+       -> stockCost > 0: StockService.addCost(stockCost) (a LANDED_COST
+          movement, sourceType LC, sourceLineId = the allocation id).
+     The average is computed ONLY by StockService.
+  e. The entry (below), then the audit line POST.
+
+
+8) The entry of a purchase cost (buildPurchaseCostEntry)
+--------------------------------------------------------
+Built ONLY from the stored numbers (the header, the allocations' cogsCost,
+the LANDED_COST movements), never recomputed:
+
+  #  account                              side    amount
+  1  1104 المخزون (warehouseId)            debit   sum(totalCost) of its LANDED_COST movements
+                                                  (Week 4 rule 7: the value that really went on the stock)
+  2  5101 تكلفة البضاعة المباعة             debit   sum(cogsCost) of its allocations
+  3  the cash account (cashAccountId)     credit  totalAmount (paid now), or
+     2101 الموردين + supplierId                    totalAmount (on credit)
+  4  5102 فروق وتسويات المخزون             either  whatever balances 1 - 3: always 0 (stockCost + cogsCost =
+                                                  landedCost, the shares add up to the total), dropped
+
+entryDate = costDate, branch = the document's (the invoice's), sourceType LC
+(sourceKey "LC:<id>"), description
+"مصاريف شراء LC-2026-000001 - PI-2026-000002 - شركة السريع للشحن"
+(the supplier's name, or the cash account's name). A line of 0 is dropped
+(nothing sold: no 5101 line; nothing left: no 1104 line).
+
+  JE-2026-000042 (LC-1, 150 on credit, before any sale)   1104 Dr 150.00 (Maadi) · 2101 Cr 150.00 (السريع)
+  JE-2026-000044 (LC-2, 250 cash, after SI-10)            1104 Dr 92.50 (Maadi) · 5101 Dr 157.50 · 1101 Cr 250.00
+
+
+9) Cancelling (Task 3): POST /purchase-costs/:id/cancel (decision 7)
+--------------------------------------------------------------------
+ONE transaction:
+  1. POSTED -> CANCELLED (+ cancelledBy / cancelledDate), ONE conditional
+     update (not POSTED -> 409 INVALID_STATUS).
+  2. For every allocation with stockCost > 0 (same lock order): its
+     LANDED_COST movement -> share = onHandShare(movementsAfter(it)) (what is
+     still in the warehouse of THAT cost) -> StockService.removeCost(
+     m2(stockCost x share)) (a LANDED_COST_CANCEL movement; StockService
+     never takes off more than the stock is worth).
+  3. The entry is reversed (JournalService.reverseDocument 'LC', the code of
+     every document whose cancel moves stock): the mirror of the original
+     entry, but its 1104 line = the value of the LANDED_COST_CANCEL
+     movements, and whatever is then needed to balance -> ONE 5102 line
+     "فرق تكلفة إلغاء LC-...". Same date as the original; the original
+     becomes CANCELLED.
+  4. The audit line CANCEL.
+The allocations don't change (they stay as posted).
+
+  LC-1 cancelled after SI-10 and LC-2:
+    paste    36 x 0.75 = 27.00 off  (30 @ 25.9 -> 30 @ 25)
+    electric 114 x 0.25 = 28.50 off (1 @ 466 -> 1 @ 437.5)
+    JE-2026-000045 (150.00): 1104 Cr 55.50 (Maadi) · 2101 Dr 150.00 (السريع) · 5102 Cr 94.50
+
+Why 94.50 on 5102? LC-1's 150 went on the stock (24.4 instead of 23.5 for the
+paste, 418.5 instead of 390 for the electric brush). SI-10 then sold 10 paste
+and 3 electric brushes at those HIGHER averages, so 5101 already carried
+10 x 0.90 + 3 x 28.50 = 9.00 + 85.50 = 94.50 of the shipping. Only 55.50 is
+still in the warehouse, so only 55.50 comes off the stock; the 94.50 comes
+back through 5102 (debit 32.04 -> credit 62.46 in the story). LC-1's effect on
+the profit in the end = 0: what the sale took through the average, the
+cancel gives back.
+
+
+10) What else posting a purchase cost changes (earlier weeks)
+-------------------------------------------------------------
+  - Purchase invoice cancel (Week 2): refused while a POSTED purchase cost
+    points to it: 400 BAD_REQUEST field status "This invoice has 2 POSTED
+    purchase cost(s): cancel them first", checked right after the purchase
+    returns, before any stock movement. A purchase RETURN stays allowed
+    (the goods leave at the average that includes the costs).
+  - Supplier (Weeks 1, 4): a purchase cost that is not DRAFT (POSTED or
+    CANCELLED) on the supplier locks his openingBalance and blocks DELETE
+    ("Supplier is used by N purchase cost(s) and cannot be deleted"), like VX.
+  - Cash account (Week 4): a purchase cost that is not DRAFT wrote a line on
+    its cash account, so DELETE /accounts/:id is refused by the existing rule
+    "This account has journal entries and can't be deleted" (like VX).
+  - The item card / GET /stock-movements show the 2 new types (quantity 0,
+    the value in totalCost).
+
+
+11) The numbers of the story (W10-3 ... W10-8)
+----------------------------------------------
+  W10-3  post LC-1        JE-2026-000042  1104 Dr 150 / 2101 Cr 150          السريع 150.00
+  W10-4  SI-2026-000010   JE-2026-000043  1103 Dr 2349, 4101 Cr 2300, 2102 Cr 49, 5101 Dr 1499.50, 1104 Cr 1499.50
+                                          (= 10 x 24.4 + 3 x 418.5)          الأمل 2,762.25
+  W10-5  post LC-2        JE-2026-000044  1104 Dr 92.50, 5101 Dr 157.50, 1101 Cr 250
+  W10-6  cancel PI-2      400 "This invoice has 2 POSTED purchase cost(s): cancel them first"
+  W10-7  cancel LC-1      JE-2026-000045  1104 Cr 55.50, 2101 Dr 150, 5102 Cr 94.50   السريع 0.00
+  W10-8  LC-2026-000003 DRAFT (loading 30 by QUANTITY: 25.71 / 4.29), deleted: no entry, no movement

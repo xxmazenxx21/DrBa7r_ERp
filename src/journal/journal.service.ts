@@ -43,6 +43,7 @@ import {
   buildVehicleDayEntry,
   buildVehicleExpenseEntry,
 } from './fleet-entries';
+import { buildPurchaseCostEntry } from './purchase-cost-entries';
 import type { StockResult } from '../stock/stock.service';
 
 type Tx = Prisma.TransactionClient;
@@ -126,6 +127,7 @@ const KEYED_SOURCES: ReadonlySet<JournalSource> = new Set<JournalSource>([
   JournalSource.CT,
   JournalSource.SW,
   JournalSource.MO,
+  JournalSource.LC,
   JournalSource.OPENING_STOCK,
   JournalSource.STOCK_ADJUSTMENT,
 ]);
@@ -141,7 +143,7 @@ type TradeDocumentType = 'PI' | 'PR' | 'SI' | 'SR';
  * receipt voucher RV and payment voucher PV (Task 7) + vehicle expense VX
  * (Week 7 Task 2) + vehicle day VD (Week 7 Task 3) + cash transfer CT
  * (Week 8 Task 1) + scrap note SW (Week 8 Task 2) + maintenance order MO
- * (Week 8 Task 3).
+ * (Week 8 Task 3) + purchase cost LC (Week 10 Task 3).
  */
 export type EntryDocumentType =
   | TradeDocumentType
@@ -153,7 +155,8 @@ export type EntryDocumentType =
   | 'VD'
   | 'CT'
   | 'SW'
-  | 'MO';
+  | 'MO'
+  | 'LC';
 
 /**
  * A maintenance order that was delivered, as the document it is for the
@@ -166,8 +169,12 @@ export const deliveredDocStatus = (
     ? DocumentStatus.CANCELLED
     : DocumentStatus.POSTED;
 
-/** The documents whose cancel moves stock (reverseDocument() reads those movements). */
-type StockDocumentType = TradeDocumentType | 'ST' | 'SW' | 'MO';
+/**
+ * The documents whose cancel moves stock (reverseDocument() reads those
+ * movements). LC (Week 10): its cancel moves a VALUE (LANDED_COST_CANCEL,
+ * quantity 0), read the same way.
+ */
+type StockDocumentType = TradeDocumentType | 'ST' | 'SW' | 'MO' | 'LC';
 
 /** The voucherType that each voucher document type must have. */
 const VOUCHER_TYPE = { RV: VoucherType.RECEIPT, PV: VoucherType.PAYMENT };
@@ -201,6 +208,9 @@ const CANCEL_MOVEMENTS: Record<
   ],
   SW: [StockMovementType.SCRAP_CANCEL], // the cost they left with
   MO: [StockMovementType.MAINTENANCE_CANCEL], // the cost they left with
+  // Week 10 decision 7: only the part still in the warehouse is taken off
+  // the average; the rest (already charged to the goods sold) -> 5102.
+  LC: [StockMovementType.LANDED_COST_CANCEL],
 };
 
 /** A line of a reversing entry (no index: it is never a user's input). */
@@ -277,8 +287,9 @@ const fail = (message: string, code: ErrorCode, field: string) =>
  *   also 'ST' | 'SC' (stock transfer / count, stock-entries.ts, Task 5),
  *   'RV' | 'PV' (receipt / payment voucher, voucher-entries.ts, Task 7),
  *   'VX' / 'VD' (vehicle expense / day, fleet-entries.ts, Week 7 Tasks 2, 3)
- *   'CT' (cash transfer, cash-entries.ts, Week 8 Task 1) and 'SW' (scrap
- *   note, service-entries.ts, Week 8 Task 2).
+ *   'CT' (cash transfer, cash-entries.ts, Week 8 Task 1), 'SW' (scrap
+ *   note, service-entries.ts, Week 8 Task 2) and 'LC' (purchase cost,
+ *   purchase-cost-entries.ts, Week 10 Task 3).
  * - recordStockAdjustment(tx, result, 'OPENING' | 'ADJUSTMENT', userId): the
  *   entry of POST / PATCH / DELETE product-inventory (Task 5).
  * - recordPartyOpening / replacePartyOpening: the opening balance of a
@@ -660,7 +671,7 @@ export class JournalService {
 
   /**
    * The reversing lines of a document whose cancel moved stock (PI PR SI SR
-   * ST SW MO): the mirror of the original, but every INVENTORY line is replaced by
+   * ST SW MO, and LC: a value without a quantity): the mirror of the original, but every INVENTORY line is replaced by
    * the value of the document's CANCEL movements in that warehouse
    * (Σ totalCost: + = goods came back in = debit, - = goods went out =
    * credit; the line keeps the original line's place, branch and
@@ -819,7 +830,9 @@ export class JournalService {
                   ? await this.scrapNoteEntryInput(tx, id, userId)
                   : type === 'MO'
                     ? await this.maintenanceEntryInput(tx, id, userId)
-                    : await this.tradeEntryInput(tx, type, id, userId);
+                    : type === 'LC'
+                      ? await this.purchaseCostEntryInput(tx, id, userId)
+                      : await this.tradeEntryInput(tx, type, id, userId);
   }
 
   /** Writes the entry, unless every amount is 0 (then nothing, null). */
@@ -1191,11 +1204,59 @@ export class JournalService {
   }
 
   /**
+   * LC (Week 10 Task 3): the purchase cost as posting stored it: the header,
+   * its invoice's code, the payee's name (supplier or cash account), the
+   * cogsCost of its allocations and its LANDED_COST movements (the value
+   * that really went on the stock, Week 4 rule 7). Nothing is recomputed.
+   */
+  private async purchaseCostEntryInput(
+    tx: Tx,
+    id: string,
+    userId: string,
+  ): Promise<RecordEntryInput> {
+    const name = { select: { name: true } };
+    const doc = await tx.purchaseCost.findUniqueOrThrow({
+      where: { id },
+      include: {
+        purchaseInvoice: { select: { code: true } },
+        supplier: name,
+        cashAccount: name,
+        allocations: { select: { cogsCost: true }, orderBy: { id: 'asc' } },
+      },
+    });
+    this.assertHasEffect('LC', doc);
+    const movements = await tx.stockMovement.findMany({
+      where: {
+        sourceType: 'LC',
+        sourceId: id,
+        type: StockMovementType.LANDED_COST,
+      },
+      select: { totalCost: true },
+      orderBy: { id: 'asc' },
+    });
+    return buildPurchaseCostEntry({
+      id: doc.id,
+      code: doc.code,
+      date: doc.costDate,
+      branchId: doc.branchId,
+      warehouseId: doc.warehouseId,
+      invoiceCode: doc.purchaseInvoice.code,
+      payeeName: (doc.supplier ?? doc.cashAccount)?.name ?? '',
+      cashAccountId: doc.cashAccountId,
+      supplierId: doc.supplierId,
+      totalAmount: doc.totalAmount,
+      movements,
+      allocations: doc.allocations,
+      userId,
+    });
+  }
+
+  /**
    * Cancels the automatic entry of a document: the LAST step of its cancel(),
    * in the same transaction, AFTER its cancel movements (the backfill of
    * Task 6 calls it too, for CANCELLED documents). The entry becomes
    * CANCELLED and a reversing entry with the same date is POSTED.
-   * PI PR SI SR ST SW MO: the reversal's INVENTORY lines = the document's CANCEL
+   * PI PR SI SR ST SW MO LC: the reversal's INVENTORY lines = the document's CANCEL
    * movements, the difference -> one 5102 line (cancelReversalLines, rule 7).
    * RV PV VX VD CT (no stock): the pure mirror (reverseBySource). SC has no cancel.
    * A document with no entry (posted before Task 4 and not backfilled yet)

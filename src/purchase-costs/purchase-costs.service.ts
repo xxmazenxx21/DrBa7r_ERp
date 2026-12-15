@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
@@ -11,10 +12,14 @@ import {
   DocumentStatus,
   ItemType,
   PurchaseCostType,
+  StockMovementType,
 } from '../../generated/prisma/enums.js';
 import { NumberingService } from '../numbering/numbering.service';
 import { AccountsService } from '../accounts/accounts.service';
 import { AuditService } from '../audit/audit.service';
+import { StockService } from '../stock/stock.service';
+import { JournalService } from '../journal/journal.service';
+import { m2 } from '../journal/document-entries';
 import { auditChangesWithLines } from '../audit/audit-changes';
 import type { AuthUser } from '../guards/auth.guard';
 import {
@@ -37,7 +42,15 @@ import {
   mergePayee,
 } from '../utils/document/payee';
 import type { DecimalInput } from '../utils/document/document-totals';
-import { NO_STOCK_LINES, allocate, allocationWeights } from './landed-cost';
+import {
+  NO_STOCK_LINES,
+  allocate,
+  allocationWeights,
+  displayShare,
+  onHandShare,
+  splitCost,
+  type CostLine,
+} from './landed-cost';
 import { CreatePurchaseCostDto } from './dto/create-purchase-cost.dto';
 import { UpdatePurchaseCostDto } from './dto/update-purchase-cost.dto';
 import { PurchaseCostQueryDto } from './dto/purchase-cost-query.dto';
@@ -69,6 +82,57 @@ const badRequest = (message: string, field: string) =>
   );
 
 const ZERO = new Prisma.Decimal(0);
+
+/** A STOCK line of the invoice, as the allocation reads it. */
+interface InvoiceStockLine extends CostLine {
+  productId: string;
+  baseQuantity: Prisma.Decimal;
+}
+
+/**
+ * The allocation rows of a document (decision 4): `total` spread over the
+ * invoice's STOCK lines by allocate(), one row per line in the invoice-line
+ * id order, with the line's product and baseQuantity. Used by every save of
+ * a DRAFT and again by the post (the same numbers).
+ */
+function allocationRows(
+  method: CostAllocationMethod,
+  lines: InvoiceStockLine[],
+  total: Prisma.Decimal,
+) {
+  const shares = allocate(allocationWeights(method, lines), total);
+  const byId = new Map(lines.map((line) => [line.id, line]));
+  return shares.map((share) => {
+    const line = byId.get(share.id)!;
+    return {
+      purchaseInvoiceLineId: line.id,
+      productId: line.productId,
+      baseQuantity: line.baseQuantity,
+      landedCost: share.landedCost,
+    };
+  });
+}
+
+/** The lock order of the stock rows everywhere: productId, then the invoice-line id. */
+const lockOrder = (
+  a: { productId: string; purchaseInvoiceLineId: string },
+  b: { productId: string; purchaseInvoiceLineId: string },
+) =>
+  a.productId.localeCompare(b.productId) ||
+  a.purchaseInvoiceLineId.localeCompare(b.purchaseInvoiceLineId);
+
+/** The STOCK lines of a purchase invoice (a SERVICE line never takes a share). */
+const stockLinesSelect = {
+  where: { product: { itemType: { not: ItemType.SERVICE } } },
+  select: {
+    id: true,
+    productId: true,
+    baseQuantity: true,
+    stockUnitCost: true,
+  },
+  orderBy: { id: 'asc' },
+} satisfies Prisma.PurchaseInvoice$linesArgs;
+
 const code3 = { select: { id: true, code: true, name: true } };
 const idName = { select: { id: true, name: true } };
 
@@ -111,9 +175,12 @@ const detailInclude = {
  * allocation (src/purchase-costs/landed-cost.ts) is computed and SAVED on
  * every create / PATCH (one row per stock line of the invoice, in the
  * invoice-line id order; onHandShare / stockCost / cogsCost stay null until
- * the post of Task 3). Every status change is ONE conditional updateMany
- * (409 INVALID_STATUS when not DRAFT). Branch scope by the document's
- * branchId (= the invoice's).
+ * the post). Task 3 = post / cancel: the stock (StockService.addCost /
+ * removeCost, the ONLY code that changes an average without a quantity)
+ * and the entry (JournalService.recordDocument / reverseDocument 'LC'), in
+ * ONE transaction each. Every status change is ONE conditional updateMany
+ * (409 INVALID_STATUS). Branch scope by the document's branchId (= the
+ * invoice's).
  */
 @Injectable()
 export class PurchaseCostsService {
@@ -122,6 +189,8 @@ export class PurchaseCostsService {
     private readonly numbering: NumberingService,
     private readonly accounts: AccountsService,
     private readonly audit: AuditService,
+    private readonly stock: StockService,
+    private readonly journal: JournalService,
   ) {}
 
   // ------------------------------------------------------------ helpers
@@ -177,16 +246,7 @@ export class PurchaseCostsService {
         invoiceDate: true,
         branchId: true,
         warehouseId: true,
-        lines: {
-          where: { product: { itemType: { not: ItemType.SERVICE } } },
-          select: {
-            id: true,
-            productId: true,
-            baseQuantity: true,
-            stockUnitCost: true,
-          },
-          orderBy: { id: 'asc' },
-        },
+        lines: stockLinesSelect,
       },
     });
     if (invoice.status !== DocumentStatus.POSTED) {
@@ -236,21 +296,6 @@ export class PurchaseCostsService {
       ZERO,
     );
 
-    const shares = allocate(
-      allocationWeights(input.allocationMethod, invoice.lines),
-      totalAmount,
-    );
-    const byId = new Map(invoice.lines.map((line) => [line.id, line]));
-    const allocationRows = shares.map((share) => {
-      const line = byId.get(share.id)!;
-      return {
-        purchaseInvoiceLineId: line.id,
-        productId: line.productId,
-        baseQuantity: line.baseQuantity,
-        landedCost: share.landedCost,
-      };
-    });
-
     return {
       header: {
         costDate: input.costDate,
@@ -265,7 +310,11 @@ export class PurchaseCostsService {
         notes: input.notes,
       },
       lineRows,
-      allocationRows,
+      allocationRows: allocationRows(
+        input.allocationMethod,
+        invoice.lines,
+        totalAmount,
+      ),
     };
   }
 
@@ -445,5 +494,231 @@ export class PurchaseCostsService {
       });
     });
     return ok('Purchase cost deleted successfully', null);
+  }
+
+  // ------------------------------------------------------------ post / cancel
+
+  /**
+   * POST /:id/post (ترحيل), ONE transaction (Week 10 Task 3):
+   * a. DRAFT -> POSTED (+ postedBy / postedDate), ONE conditional updateMany
+   *    (not DRAFT -> 409 INVALID_STATUS; missing / out of scope -> 404).
+   * b. The purchase invoice row is locked (FOR NO KEY UPDATE): an invoice
+   *    cancel and this post can't run at the same moment (the cancel counts
+   *    the POSTED purchase costs). It must still be POSTED, else 400
+   *    BAD_REQUEST field purchaseInvoiceId; the payee is checked again (like
+   *    VX: a supplier / cash account deleted since the draft -> 400).
+   * c. The allocation is computed again from the invoice (the same numbers,
+   *    the invoice can't change while POSTED) and saved.
+   * d. For every allocation, in the lock order (productId, then the invoice
+   *    line id): the line's PURCHASE movement -> share = onHandShare() of
+   *    the movements after it (StockService.movementsAfter, which locks the
+   *    balance row first) -> splitCost() -> onHandShare (6 decimals, display
+   *    only), stockCost, cogsCost saved on the row -> stockCost > 0:
+   *    StockService.addCost (LANDED_COST, quantity 0, sourceLineId = the
+   *    allocation id). The average is computed ONLY by StockService.
+   * e. The entry (JournalService.recordDocument 'LC', built from the stored
+   *    numbers by buildPurchaseCostEntry), then the audit line POST.
+   */
+  async post(id: string, authUser: AuthUser) {
+    const userId = authUser.sub;
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.purchaseCost.updateMany({
+        where: {
+          id,
+          deletedAt: null,
+          status: DocumentStatus.DRAFT,
+          ...branchWhere(authUser),
+        },
+        data: {
+          status: DocumentStatus.POSTED,
+          postedBy: userId,
+          postedDate: new Date(),
+        },
+      });
+      if (claimed.count === 0) {
+        throw await this.refuse(id, authUser, 'DRAFT', 'posted');
+      }
+      const cost = await tx.purchaseCost.findUniqueOrThrow({
+        where: { id },
+        include: { allocations: true },
+      });
+
+      // b. the invoice: locked, still POSTED; the payee still there
+      await tx.$executeRaw`SELECT 1 FROM "PurchaseInvoice" WHERE "id" = ${cost.purchaseInvoiceId} FOR NO KEY UPDATE`;
+      const invoice = await tx.purchaseInvoice.findUniqueOrThrow({
+        where: { id: cost.purchaseInvoiceId },
+        select: {
+          id: true,
+          status: true,
+          deletedAt: true,
+          lines: stockLinesSelect,
+        },
+      });
+      if (invoice.status !== DocumentStatus.POSTED || invoice.deletedAt) {
+        throw badRequest(
+          'The purchase invoice must be POSTED',
+          'purchaseInvoiceId',
+        );
+      }
+      await assertPayeeExists(tx, this.accounts, cost);
+
+      // c. the allocation again (the same numbers as the draft's)
+      const fresh = new Map(
+        allocationRows(
+          cost.allocationMethod,
+          invoice.lines,
+          cost.totalAmount,
+        ).map((row) => [row.purchaseInvoiceLineId, row]),
+      );
+      if (
+        fresh.size !== cost.allocations.length ||
+        cost.allocations.some((a) => !fresh.has(a.purchaseInvoiceLineId))
+      ) {
+        throw new InternalServerErrorException(
+          `The allocation of ${cost.code} does not match the stock lines of its invoice`,
+        );
+      }
+
+      // d. every line: its share still in the warehouse -> the stock / 5101
+      for (const row of [...cost.allocations].sort(lockOrder)) {
+        const landedCost = fresh.get(row.purchaseInvoiceLineId)!.landedCost;
+        const purchase = await tx.stockMovement.findFirst({
+          where: {
+            sourceType: 'PI',
+            sourceId: invoice.id,
+            sourceLineId: row.purchaseInvoiceLineId,
+            type: StockMovementType.PURCHASE,
+          },
+          orderBy: { id: 'asc' },
+        });
+        if (!purchase) {
+          throw new InternalServerErrorException(
+            `The purchase movement of invoice line ${row.purchaseInvoiceLineId} is missing`,
+          );
+        }
+        const share = onHandShare(
+          await this.stock.movementsAfter(tx, purchase),
+        );
+        const { stockCost, cogsCost } = splitCost(landedCost, share);
+        await tx.purchaseCostAllocation.update({
+          where: { id: row.id },
+          data: {
+            landedCost,
+            onHandShare: displayShare(share),
+            stockCost,
+            cogsCost,
+          },
+        });
+        if (stockCost.gt(0)) {
+          await this.stock.addCost(tx, {
+            productId: purchase.productId,
+            warehouseId: purchase.warehouseId,
+            value: stockCost,
+            type: StockMovementType.LANDED_COST,
+            userId,
+            sourceType: 'LC',
+            sourceId: id,
+            sourceLineId: row.id,
+            sourceCode: cost.code,
+          });
+        }
+      }
+
+      // e. the entry, last step, same transaction (Week 4 rule 3)
+      await this.journal.recordDocument(tx, 'LC', id, userId);
+      await this.audit.log(tx, {
+        user: authUser,
+        action: AuditAction.POST,
+        entityType: 'PurchaseCost',
+        entityId: id,
+        entityCode: cost.code,
+        branchId: cost.branchId,
+      });
+    });
+    return ok('Purchase cost posted successfully', await this.getDetail(id));
+  }
+
+  /**
+   * POST /:id/cancel (إلغاء), ONE transaction (decision 7):
+   * 1. POSTED -> CANCELLED (+ cancelledBy / cancelledDate), ONE conditional
+   *    updateMany (not POSTED -> 409 INVALID_STATUS).
+   * 2. For every allocation with stockCost > 0, in the lock order: its
+   *    LANDED_COST movement -> share = onHandShare() of the movements after
+   *    it (what is still in the warehouse of that cost) ->
+   *    StockService.removeCost(m2(stockCost x share)) (LANDED_COST_CANCEL;
+   *    StockService never removes more than the stock is worth).
+   * 3. The entry is reversed (JournalService.reverseDocument 'LC'): its
+   *    INVENTORY line = the LANDED_COST_CANCEL movements, the rest (the part
+   *    already charged to the goods sold through the higher average) -> 5102
+   *    (cancelReversalLines, Week 4 rule 7). Then the audit line CANCEL.
+   * The allocations stay as they were posted.
+   */
+  async cancel(id: string, authUser: AuthUser) {
+    const userId = authUser.sub;
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.purchaseCost.updateMany({
+        where: {
+          id,
+          deletedAt: null,
+          status: DocumentStatus.POSTED,
+          ...branchWhere(authUser),
+        },
+        data: {
+          status: DocumentStatus.CANCELLED,
+          cancelledBy: userId,
+          cancelledDate: new Date(),
+        },
+      });
+      if (claimed.count === 0) {
+        throw await this.refuse(id, authUser, 'POSTED', 'cancelled');
+      }
+      const cost = await tx.purchaseCost.findUniqueOrThrow({
+        where: { id },
+        include: { allocations: true },
+      });
+
+      const onStock = cost.allocations
+        .filter((row) => row.stockCost?.gt(0))
+        .sort(lockOrder);
+      for (const row of onStock) {
+        const landed = await tx.stockMovement.findFirst({
+          where: {
+            sourceType: 'LC',
+            sourceId: id,
+            sourceLineId: row.id,
+            type: StockMovementType.LANDED_COST,
+          },
+        });
+        if (!landed) {
+          throw new InternalServerErrorException(
+            `The LANDED_COST movement of ${cost.code} (allocation ${row.id}) is missing`,
+          );
+        }
+        const share = onHandShare(await this.stock.movementsAfter(tx, landed));
+        await this.stock.removeCost(tx, {
+          productId: landed.productId,
+          warehouseId: landed.warehouseId,
+          value: m2(row.stockCost!.times(share)),
+          type: StockMovementType.LANDED_COST_CANCEL,
+          userId,
+          sourceType: 'LC',
+          sourceId: id,
+          sourceLineId: row.id,
+          sourceCode: cost.code,
+        });
+      }
+
+      // the reversal, last step, same transaction (Week 4 rule 4)
+      await this.journal.reverseDocument(tx, 'LC', id, userId);
+      await this.audit.log(tx, {
+        user: authUser,
+        action: AuditAction.CANCEL,
+        entityType: 'PurchaseCost',
+        entityId: id,
+        entityCode: cost.code,
+        branchId: cost.branchId,
+      });
+    });
+    return ok('Purchase cost cancelled successfully', await this.getDetail(id));
   }
 }

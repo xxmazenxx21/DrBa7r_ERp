@@ -4,6 +4,8 @@ import type { AuthUser } from '../guards/auth.guard';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { AccountsService } from '../accounts/accounts.service';
 import type { AuditService } from '../audit/audit.service';
+import type { StockService } from '../stock/stock.service';
+import type { JournalService } from '../journal/journal.service';
 
 /**
  * The checks of the purchase invoice that the big test doesn't reach (Week 10
@@ -39,6 +41,8 @@ function service(invoice: object | null) {
     { next },
     {} as AccountsService,
     {} as AuditService,
+    {} as StockService,
+    {} as JournalService,
   );
   return { svc, next, prisma };
 }

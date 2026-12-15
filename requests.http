@@ -3697,6 +3697,131 @@ Authorization: Bearer {{w10token}}
 GET {{baseUrl}}/purchase-costs
 Authorization: Bearer {{w6sara}}
 
+### W10-3 Post LC-1 -> 201 "Purchase cost posted successfully", POSTED; allocations: paste landedCost "36", onHandShare "1", stockCost "36", cogsCost "0"; electric "114" / "1" / "114" / "0" (nothing has left the warehouse since PI-2: everything goes on the stock). JE-2026-000042 (150): 1104 Dr 150 (Maadi) / 2101 Cr 150 (السريع)
+POST {{baseUrl}}/purchase-costs/{{w10lc1.response.body.$.data.id}}/post
+Authorization: Bearer {{w10token}}
+
+### W10-3 The entry of LC-1 -> 200: JE-2026-000042 "مصاريف شراء LC-2026-000001 - PI-2026-000002 - شركة السريع للشحن", 1104 Dr 150 (warehouseId Maadi), 2101 Cr 150 (supplierId السريع)
+GET {{baseUrl}}/journal-entries?sourceCode=LC-2026-000001&pageSize=100
+Authorization: Bearer {{w10token}}
+
+### W10-3 السريع -> 200, balance "150.00"
+GET {{baseUrl}}/supplier/{{w10shipper.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-3 Item card: Maadi paste -> 200, quantity "40", avgCost "24.4" ((40 x 23.5 + 36) / 40); the last movement LANDED_COST: quantity "0", unitCost "0", totalCost "36", balanceAfter "40", avgCostAfter "24.4", sourceCode LC-2026-000001
+GET {{baseUrl}}/stock-movements/item-card?productId={{w7paste.response.body.$.data.product.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-3 Item card: Maadi electric brush -> 200, quantity "4", avgCost "418.5" ((4 x 390 + 114) / 4); the last movement LANDED_COST 0 / "114"
+GET {{baseUrl}}/stock-movements/item-card?productId={{w8electric.response.body.$.data.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-3 Post again -> 409 INVALID_STATUS "This purchase cost is POSTED: only a DRAFT purchase cost can be posted"
+POST {{baseUrl}}/purchase-costs/{{w10lc1.response.body.$.data.id}}/post
+Authorization: Bearer {{w10token}}
+
+### W10-4 A credit sale to الأمل from Maadi: 10 paste x 35 + 3 electric x 650 -> 201 SI-2026-000010 DRAFT (@w10si10)
+# @name w10si10
+POST {{baseUrl}}/sales-invoices
+Content-Type: application/json
+Authorization: Bearer {{w10token}}
+
+{
+  "invoiceDate": "2026-12-07",
+  "paymentType": "CREDIT",
+  "customerId": "{{w9customer.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "lines": [
+    { "productId": "{{w7paste.response.body.$.data.product.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 10, "unitPrice": 35 },
+    { "productId": "{{w8electric.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 3, "unitPrice": 650 }
+  ]
+}
+
+### W10-4 Post it -> 201: subTotal "2300", taxValue "49", netTotal "2349", taxes [{ 0, 1950.00, 0.00 }, { 14, 350.00, 49.00 }], totalCost "1499.5" (10 x 24.4 + 3 x 418.5: the sale takes the cost WITH the shipping). JE-2026-000043 (3848.50): 1103 Dr 2349, 4101 Cr 2300, 2102 Cr 49, 5101 Dr 1499.50, 1104 Cr 1499.50. الأمل 2,762.25; Maadi paste 30, electric 1 (the averages don't move)
+POST {{baseUrl}}/sales-invoices/{{w10si10.response.body.$.data.id}}/post
+Authorization: Bearer {{w10token}}
+
+### W10-5 Customs 200 + clearance 50 paid from the main cash box -> 201 LC-2026-000002 DRAFT (@w10lc2), totalAmount "250", allocation paste "60" (250 x 240 / 1000), electric "190"
+# @name w10lc2
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{w10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{w9pi2.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "lines": [
+    { "type": "CUSTOMS", "amount": 200 },
+    { "type": "CLEARANCE", "amount": 50 }
+  ]
+}
+
+### W10-5 Post LC-2 -> 201 POSTED: paste onHandShare "0.75" (40 -> 30 by the sale), stockCost "45", cogsCost "15"; electric "0.25" (4 -> 1), "47.5", "142.5". JE-2026-000044 (250): 1104 Dr 92.50, 5101 Dr 157.50, 1101 Cr 250. Maadi paste 30 @ 25.9 ((30 x 24.4 + 45) / 30), electric 1 @ 466 (418.5 + 47.50)
+POST {{baseUrl}}/purchase-costs/{{w10lc2.response.body.$.data.id}}/post
+Authorization: Bearer {{w10token}}
+
+### W10-5 The entry of LC-2 -> 200: JE-2026-000044 "مصاريف شراء LC-2026-000002 - PI-2026-000002 - الخزنة الرئيسية"
+GET {{baseUrl}}/journal-entries?sourceCode=LC-2026-000002&pageSize=100
+Authorization: Bearer {{w10token}}
+
+### W10-6 Cancel PI-2 -> 400 BAD_REQUEST field status "This invoice has 2 POSTED purchase cost(s): cancel them first" (PI-2 stays POSTED, no entry, no movement)
+POST {{baseUrl}}/purchase-invoices/{{w9pi2.response.body.$.data.id}}/cancel
+Authorization: Bearer {{w10token}}
+
+### W10-6 PATCH LC-1 (POSTED) -> 409 INVALID_STATUS "This purchase cost is POSTED: only a DRAFT purchase cost can be edited"
+PATCH {{baseUrl}}/purchase-costs/{{w10lc1.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w10token}}
+
+{
+  "notes": "تعديل"
+}
+
+### W10-6 DELETE LC-1 (POSTED) -> 409 INVALID_STATUS "This purchase cost is POSTED: only a DRAFT purchase cost can be deleted"
+DELETE {{baseUrl}}/purchase-costs/{{w10lc1.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-7 Cancel LC-1 (the bill of lading was wrong) -> 201 "Purchase cost cancelled successfully", CANCELLED (the allocations stay as posted). LANDED_COST_CANCEL: paste "-27" (36 x 0.75 still in the warehouse) -> 30 @ 25; electric "-28.5" (114 x 0.25) -> 1 @ 437.5. JE-2026-000045 (150), the reversal: 1104 Cr 55.50, 2101 Dr 150, 5102 Cr 94.50 (the part of the shipping the sale already took through the higher average: 10 x 0.90 + 3 x 28.50); JE-2026-000042 CANCELLED; السريع 0.00
+POST {{baseUrl}}/purchase-costs/{{w10lc1.response.body.$.data.id}}/cancel
+Authorization: Bearer {{w10token}}
+
+### W10-7 The entries of LC-1 -> 200: JE-2026-000042 CANCELLED + JE-2026-000045 (isReversal)
+GET {{baseUrl}}/journal-entries?sourceCode=LC-2026-000001&pageSize=100
+Authorization: Bearer {{w10token}}
+
+### W10-7 Cancel again -> 409 INVALID_STATUS "This purchase cost is CANCELLED: only a POSTED purchase cost can be cancelled"
+POST {{baseUrl}}/purchase-costs/{{w10lc1.response.body.$.data.id}}/cancel
+Authorization: Bearer {{w10token}}
+
+### W10-8 Loading 30 on credit to النيل, by quantity -> 201 LC-2026-000003 DRAFT: paste "25.71" (30 x 12 / 14), electric "4.29" (the rest)
+# @name w10lc3
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{w10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{w9pi2.response.body.$.data.id}}",
+  "supplierId": "{{w9supplier.response.body.$.data.id}}",
+  "allocationMethod": "QUANTITY",
+  "lines": [{ "type": "LOADING", "amount": 30 }]
+}
+
+### W10-8 GET it -> 200
+GET {{baseUrl}}/purchase-costs/{{w10lc3.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-8 DELETE it -> 200 "Purchase cost deleted successfully" (a DRAFT: no entry, no movement)
+DELETE {{baseUrl}}/purchase-costs/{{w10lc3.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-8 GET it again -> 404 NOT_FOUND
+GET {{baseUrl}}/purchase-costs/{{w10lc3.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after all the big tests; same data)
 ### =====================================================================

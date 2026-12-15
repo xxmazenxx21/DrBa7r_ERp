@@ -18,8 +18,8 @@ import { CurrentUser } from '../decorators/current-user.decorator';
 import type { AuthUser } from '../guards/auth.guard';
 
 /**
- * /purchase-costs (مصاريف الشراء, numbers LC-2026-000001, Week 10 Task 2:
- * the DRAFT side; post / cancel come with Task 3).
+ * /purchase-costs (مصاريف الشراء, numbers LC-2026-000001, Week 10): the
+ * DRAFT side (Task 2) + post / cancel (Task 3: the stock and the entry).
  */
 @Controller('purchase-costs')
 export class PurchaseCostsController {
@@ -57,5 +57,17 @@ export class PurchaseCostsController {
   @Permissions(P.PURCHASE_COSTS_CREATE)
   remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.costs.remove(id, user);
+  }
+
+  @Post(':id/post')
+  @Permissions(P.PURCHASE_COSTS_POST)
+  post(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.costs.post(id, user);
+  }
+
+  @Post(':id/cancel')
+  @Permissions(P.PURCHASE_COSTS_CANCEL)
+  cancel(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.costs.cancel(id, user);
   }
 }

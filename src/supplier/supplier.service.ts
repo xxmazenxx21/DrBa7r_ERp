@@ -193,8 +193,9 @@ export class SupplierService {
   /**
    * openingBalance is locked once the supplier has a posted document: a
    * not-deleted purchase invoice or purchase return or voucher (سند قبض / صرف, Task 7)
-   * or vehicle expense (مصروف عربية, Week 7 Task 2) that is not DRAFT
-   * (POSTED or CANCELLED). -> 400 BAD_REQUEST field openingBalance.
+   * or vehicle expense (مصروف عربية, Week 7 Task 2) or purchase cost
+   * (مصاريف شراء, Week 10 Task 3) that is not DRAFT (POSTED or CANCELLED).
+   * -> 400 BAD_REQUEST field openingBalance.
    * The counts run one after the other: `tx` is ONE connection and can't run
    * two queries at the same time.
    */
@@ -208,7 +209,8 @@ export class SupplierService {
     const returns = await tx.purchaseReturn.count({ where });
     const vouchers = await tx.voucher.count({ where });
     const vehicleExpenses = await tx.vehicleExpense.count({ where });
-    if (invoices + returns + vouchers + vehicleExpenses > 0) {
+    const purchaseCosts = await tx.purchaseCost.count({ where });
+    if (invoices + returns + vouchers + vehicleExpenses + purchaseCosts > 0) {
       throw new BadRequestException(
         errorBody(
           400,
@@ -226,6 +228,7 @@ export class SupplierService {
     // supplier used by a (not deleted) purchase invoice, purchase return or
     // voucher, in any status, can't be deleted; nor while its balance != 0.
     // Week 7 Task 2: nor when a vehicle expense that is not DRAFT uses it.
+    // Week 10 Task 3: nor a purchase cost that is not DRAFT (like VX).
     const where = { supplierId: id, deletedAt: null };
     const used: [number, string][] = [
       [await this.prisma.purchaseInvoice.count({ where }), 'purchase invoice'],
@@ -236,6 +239,12 @@ export class SupplierService {
           where: { ...where, status: { not: DocumentStatus.DRAFT } },
         }),
         'vehicle expense',
+      ],
+      [
+        await this.prisma.purchaseCost.count({
+          where: { ...where, status: { not: DocumentStatus.DRAFT } },
+        }),
+        'purchase cost',
       ],
     ];
     for (const [count, what] of used) {

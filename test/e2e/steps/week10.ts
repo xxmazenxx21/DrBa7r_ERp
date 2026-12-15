@@ -14,7 +14,17 @@
  * The steps are added task by task (Task 1: W10-0; Task 2: W10-1, W10-2;
  * Task 3: W10-3 ... W10-8; Task 4: W10-9 ... W10-11, the end).
  */
-import { expectError, expectStatus, id, list, text, type Json } from '../app';
+import {
+  entriesOf,
+  entryLines,
+  expectError,
+  expectStatus,
+  id,
+  itemCard,
+  list,
+  text,
+  type Json,
+} from '../app';
 import { api, ctx } from '../context';
 
 const post = (path: string, body?: object) =>
@@ -59,6 +69,49 @@ const costAudit = async () =>
   list((await get('/audit-logs?entityType=PurchaseCost&pageSize=100')).items)
     .map((l) => [l.action, l.entityCode])
     .reverse();
+
+/** The entries of a document: [code, totalDebit, lines in short form], oldest first. */
+const entries = async (sourceCode: string) =>
+  (await entriesOf(api(), sourceCode, ctx.w10token)).map((e) => [
+    e.code,
+    e.totalDebit,
+    entryLines(e),
+  ]);
+
+/** The item card of a product in Maadi (read-only). */
+const card = (productId: string) =>
+  itemCard(api(), productId, ctx.w2warehouse, ctx.w10token);
+
+/** The quantity and average of the paste and the electric brush in Maadi. */
+const averages = async () => [
+  [(await card(ctx.w7paste)).quantity, (await card(ctx.w7paste)).avgCost],
+  [(await card(ctx.w8electric)).quantity, (await card(ctx.w8electric)).avgCost],
+];
+
+/** The newest movement of a product in Maadi, in short form. */
+const lastMove = async (productId: string) => {
+  const movements = list((await card(productId)).movements);
+  const m = movements[movements.length - 1];
+  return [
+    m.type,
+    m.quantity,
+    m.unitCost,
+    m.totalCost,
+    m.balanceAfter,
+    m.avgCostAfter,
+    m.sourceType,
+    m.sourceCode,
+  ];
+};
+
+/** How many journal entries and stock movements exist (read-only). */
+const counts = async () => [
+  (await get('/journal-entries?pageSize=1')).meta.total,
+  (await get('/stock-movements?pageSize=1')).meta.total,
+];
+
+/** A balance as GET /supplier/:id or /customer/:id gives it. */
+const balance = async (path: string) => (await get(path)).balance;
 
 /** Every account of the chart (the tree of GET /accounts, flattened). */
 const flatten = (nodes: Json[]): Json[] =>
@@ -316,5 +369,363 @@ export function week10(): void {
 
     const sara = await api().get('/purchase-costs', ctx.w6sara);
     expectError(sara, 403, 'FORBIDDEN');
+  });
+
+  it('W10-3 POST /purchase-costs/:lc1/post -> 201 "Purchase cost posted successfully", POSTED; allocations paste 12 / 36 / share 1 / stock 36 / 5101 0, electric 2 / 114 / 1 / 114 / 0 (nothing left the warehouse yet); JE-2026-000042 (150): 1104 Dr 150 (Maadi), 2101 Cr 150 (السريع); السريع 150.00; Maadi paste 40 @ 24.4 (a LANDED_COST movement: quantity 0, unitCost 0, totalCost +36, balance 40), electric 4 @ 418.5 (+114); post again -> 409 INVALID_STATUS; audit POST', async () => {
+    const res = await post(`/purchase-costs/${ctx.w10lc1}/post`);
+    expectStatus(res, 201);
+    expect(res.body.message).toBe('Purchase cost posted successfully');
+    const d = res.body.data;
+    expect([d.code, d.status, d.totalAmount]).toEqual([
+      'LC-2026-000001',
+      'POSTED',
+      '150',
+    ]);
+    expect(d.postedBy).toBeTruthy();
+    expect(d.postedDate).toBeTruthy();
+    expect(allocations(d)).toEqual({
+      'معجون نعناع': ['12', '36', '1', '36', '0'],
+      'فرشة كهربائية': ['2', '114', '1', '114', '0'],
+    });
+
+    expect(await entries('LC-2026-000001')).toEqual([
+      ['JE-2026-000042', '150', ['1104 Dr 150', '2101 Cr 150']],
+    ]);
+    const [entry] = await entriesOf(api(), 'LC-2026-000001', ctx.w10token);
+    expect([
+      entry.entryDate,
+      entry.sourceType,
+      entry.branchId,
+      entry.description,
+      list(entry.lines).map((l) => [l.warehouseId, l.supplierId]),
+    ]).toEqual([
+      '2026-12-07T00:00:00.000Z',
+      'LC',
+      ctx.w2branch,
+      'مصاريف شراء LC-2026-000001 - PI-2026-000002 - شركة السريع للشحن',
+      [
+        [ctx.w2warehouse, null],
+        [null, ctx.w10shipper],
+      ],
+    ]);
+    expect(await balance(`/supplier/${ctx.w10shipper}`)).toBe('150.00');
+
+    expect(await averages()).toEqual([
+      ['40', '24.4'], // (40 x 23.5 + 36) / 40
+      ['4', '418.5'], // (4 x 390 + 114) / 4
+    ]);
+    expect(await lastMove(ctx.w7paste)).toEqual([
+      'LANDED_COST',
+      '0',
+      '0',
+      '36',
+      '40',
+      '24.4',
+      'LC',
+      'LC-2026-000001',
+    ]);
+    expect(await lastMove(ctx.w8electric)).toEqual([
+      'LANDED_COST',
+      '0',
+      '0',
+      '114',
+      '4',
+      '418.5',
+      'LC',
+      'LC-2026-000001',
+    ]);
+
+    expectError(
+      await post(`/purchase-costs/${ctx.w10lc1}/post`),
+      409,
+      'INVALID_STATUS',
+      'status',
+      'This purchase cost is POSTED: only a DRAFT purchase cost can be posted',
+    );
+    expect((await costAudit()).slice(-1)).toEqual([['POST', 'LC-2026-000001']]);
+  });
+
+  it("W10-4 POST /sales-invoices CREDIT to الأمل, Maadi: 10 paste x 35 + 3 electric x 650 -> post (@w10si10): SI-2026-000010 subTotal 2300, tax 49, net 2349, taxes [{ 0, 1950.00, 0.00 }, { 14, 350.00, 49.00 }]; JE-2026-000043 (3848.50): 1103 Dr 2349, 4101 Cr 2300, 2102 Cr 49, 5101 Dr 1499.50, 1104 Cr 1499.50 (= 10 x 24.4 + 3 x 418.5: the sale takes the cost WITH the shipping); الأمل 2762.25; Maadi paste 30, electric 1 (the averages don't move)", async () => {
+    const created = await post('/sales-invoices', {
+      invoiceDate: '2026-12-07',
+      paymentType: 'CREDIT',
+      customerId: ctx.w9customer,
+      branchId: ctx.w2branch,
+      warehouseId: ctx.w2warehouse,
+      lines: [
+        {
+          productId: ctx.w7paste,
+          itemUnitId: ctx.w2piece,
+          quantity: 10,
+          unitPrice: 35,
+        },
+        {
+          productId: ctx.w8electric,
+          itemUnitId: ctx.w2piece,
+          quantity: 3,
+          unitPrice: 650,
+        },
+      ],
+    });
+    expectStatus(created, 201);
+    ctx.w10si10 = id(created.body.data.id);
+    const res = await post(`/sales-invoices/${ctx.w10si10}/post`);
+    expectStatus(res, 201);
+    const d = res.body.data;
+    expect([
+      d.code,
+      d.status,
+      d.subTotal,
+      d.taxValue,
+      d.netTotal,
+      d.totalCost,
+    ]).toEqual(['SI-2026-000010', 'POSTED', '2300', '49', '2349', '1499.5']);
+    expect(
+      list(d.taxes).map((t) => [t.taxPercent, t.taxableAmount, t.taxValue]),
+    ).toEqual([
+      ['0', '1950.00', '0.00'],
+      ['14', '350.00', '49.00'],
+    ]);
+    expect(await entries('SI-2026-000010')).toEqual([
+      [
+        'JE-2026-000043',
+        '3848.5',
+        [
+          '1103 Dr 2349',
+          '4101 Cr 2300',
+          '2102 Cr 49',
+          '5101 Dr 1499.5',
+          '1104 Cr 1499.5',
+        ],
+      ],
+    ]);
+    expect(await balance(`/customer/${ctx.w9customer}`)).toBe('2762.25');
+    expect(await averages()).toEqual([
+      ['30', '24.4'],
+      ['1', '418.5'],
+    ]);
+  });
+
+  it('W10-5 POST /purchase-costs { PI-2, cashAccountId acc-1101, CUSTOMS 200 + CLEARANCE 50 } -> 201 LC-2026-000002 (@w10lc2), 250, allocation 60 / 190 -> post: paste share 0.75 (40 -> 30), stock 45, 5101 15; electric 0.25 (4 -> 1), 47.50 / 142.50; JE-2026-000044 (250): 1104 Dr 92.50, 5101 Dr 157.50, 1101 Cr 250; Maadi paste 30 @ 25.9, electric 1 @ 466', async () => {
+    const created = await post('/purchase-costs', {
+      costDate: '2026-12-07',
+      purchaseInvoiceId: ctx.w9pi2,
+      cashAccountId: 'acc-1101',
+      lines: [
+        { type: 'CUSTOMS', amount: 200 },
+        { type: 'CLEARANCE', amount: 50 },
+      ],
+    });
+    expectStatus(created, 201);
+    const draft = created.body.data;
+    ctx.w10lc2 = id(draft.id);
+    expect([
+      draft.code,
+      draft.status,
+      draft.totalAmount,
+      draft.allocationMethod,
+      draft.cashAccount.code,
+      draft.supplier,
+    ]).toEqual(['LC-2026-000002', 'DRAFT', '250', 'VALUE', '1101', null]);
+    expect(allocations(draft)).toEqual({
+      'معجون نعناع': ['12', '60', null, null, null],
+      'فرشة كهربائية': ['2', '190', null, null, null],
+    });
+
+    const res = await post(`/purchase-costs/${ctx.w10lc2}/post`);
+    expectStatus(res, 201);
+    expect(res.body.data.status).toBe('POSTED');
+    expect(allocations(res.body.data)).toEqual({
+      'معجون نعناع': ['12', '60', '0.75', '45', '15'],
+      'فرشة كهربائية': ['2', '190', '0.25', '47.5', '142.5'],
+    });
+    expect(await entries('LC-2026-000002')).toEqual([
+      [
+        'JE-2026-000044',
+        '250',
+        ['1104 Dr 92.5', '5101 Dr 157.5', '1101 Cr 250'],
+      ],
+    ]);
+    const [entry] = await entriesOf(api(), 'LC-2026-000002', ctx.w10token);
+    expect(entry.description).toBe(
+      'مصاريف شراء LC-2026-000002 - PI-2026-000002 - الخزنة الرئيسية',
+    );
+    expect(await averages()).toEqual([
+      ['30', '25.9'], // (30 x 24.4 + 45) / 30
+      ['1', '466'], // 418.5 + 47.50
+    ]);
+    expect(await lastMove(ctx.w7paste)).toEqual([
+      'LANDED_COST',
+      '0',
+      '0',
+      '45',
+      '30',
+      '25.9',
+      'LC',
+      'LC-2026-000002',
+    ]);
+    expect(await lastMove(ctx.w8electric)).toEqual([
+      'LANDED_COST',
+      '0',
+      '0',
+      '47.5',
+      '1',
+      '466',
+      'LC',
+      'LC-2026-000002',
+    ]);
+  });
+
+  it('W10-6 POST /purchase-invoices/:pi2/cancel -> 400 BAD_REQUEST field status "This invoice has 2 POSTED purchase cost(s): cancel them first": PI-2 still POSTED, no new entry, no new movement; PATCH LC-1 (POSTED) -> 409 INVALID_STATUS; DELETE LC-1 -> 409 INVALID_STATUS', async () => {
+    const before = await counts();
+    expectError(
+      await post(`/purchase-invoices/${ctx.w9pi2}/cancel`),
+      400,
+      'BAD_REQUEST',
+      'status',
+      'This invoice has 2 POSTED purchase cost(s): cancel them first',
+    );
+    expect((await get(`/purchase-invoices/${ctx.w9pi2}`)).status).toBe(
+      'POSTED',
+    );
+    expect(await counts()).toEqual(before);
+    expect(await averages()).toEqual([
+      ['30', '25.9'],
+      ['1', '466'],
+    ]);
+
+    expectError(
+      await patch(`/purchase-costs/${ctx.w10lc1}`, { notes: 'تعديل' }),
+      409,
+      'INVALID_STATUS',
+      'status',
+      'This purchase cost is POSTED: only a DRAFT purchase cost can be edited',
+    );
+    expectError(
+      await api().delete(`/purchase-costs/${ctx.w10lc1}`, ctx.w10token),
+      409,
+      'INVALID_STATUS',
+      'status',
+      'This purchase cost is POSTED: only a DRAFT purchase cost can be deleted',
+    );
+    expect(await counts()).toEqual(before);
+  });
+
+  it('W10-7 POST /purchase-costs/:lc1/cancel -> 201 "Purchase cost cancelled successfully", CANCELLED (the allocations stay as posted); LANDED_COST_CANCEL movements: paste -27.00 (36 x 0.75), electric -28.50 (114 x 0.25); JE-2026-000045 (150), the reversal: 1104 Cr 55.50, 2101 Dr 150, 5102 Cr 94.50 (the part of the shipping the sale already took through the higher average: 10 x 0.90 + 3 x 28.50); JE-2026-000042 CANCELLED; السريع 0.00; Maadi paste 30 @ 25, electric 1 @ 437.5; cancel again -> 409 INVALID_STATUS; audit CANCEL', async () => {
+    const res = await post(`/purchase-costs/${ctx.w10lc1}/cancel`);
+    expectStatus(res, 201);
+    expect(res.body.message).toBe('Purchase cost cancelled successfully');
+    const d = res.body.data;
+    expect(d.status).toBe('CANCELLED');
+    expect(d.cancelledBy).toBeTruthy();
+    expect(d.cancelledDate).toBeTruthy();
+    expect(allocations(d)).toEqual({
+      'معجون نعناع': ['12', '36', '1', '36', '0'],
+      'فرشة كهربائية': ['2', '114', '1', '114', '0'],
+    });
+
+    expect(await lastMove(ctx.w7paste)).toEqual([
+      'LANDED_COST_CANCEL',
+      '0',
+      '0',
+      '-27',
+      '30',
+      '25', // (30 x 25.9 - 27) / 30
+      'LC',
+      'LC-2026-000001',
+    ]);
+    expect(await lastMove(ctx.w8electric)).toEqual([
+      'LANDED_COST_CANCEL',
+      '0',
+      '0',
+      '-28.5',
+      '1',
+      '437.5', // 466 - 28.50
+      'LC',
+      'LC-2026-000001',
+    ]);
+    expect(await averages()).toEqual([
+      ['30', '25'],
+      ['1', '437.5'],
+    ]);
+
+    const all = await entriesOf(api(), 'LC-2026-000001', ctx.w10token);
+    expect(
+      all.map((e) => [
+        e.code,
+        e.status,
+        e.isReversal,
+        e.totalDebit,
+        entryLines(e),
+      ]),
+    ).toEqual([
+      [
+        'JE-2026-000042',
+        'CANCELLED',
+        false,
+        '150',
+        ['1104 Dr 150', '2101 Cr 150'],
+      ],
+      [
+        'JE-2026-000045',
+        'POSTED',
+        true,
+        '150',
+        ['1104 Cr 55.5', '2101 Dr 150', '5102 Cr 94.5'],
+      ],
+    ]);
+    expect(all[1].entryDate).toBe('2026-12-07T00:00:00.000Z');
+    expect(await balance(`/supplier/${ctx.w10shipper}`)).toBe('0.00');
+
+    expectError(
+      await post(`/purchase-costs/${ctx.w10lc1}/cancel`),
+      409,
+      'INVALID_STATUS',
+      'status',
+      'This purchase cost is CANCELLED: only a POSTED purchase cost can be cancelled',
+    );
+    expect((await costAudit()).slice(-1)).toEqual([
+      ['CANCEL', 'LC-2026-000001'],
+    ]);
+  });
+
+  it('W10-8 POST /purchase-costs { PI-2, supplierId النيل, QUANTITY, LOADING 30 } -> 201 LC-2026-000003 DRAFT, allocation 25.71 / 4.29 (30 x 12 / 14, the electric takes the rest) -> GET 200 -> DELETE 200 "Purchase cost deleted successfully" -> GET 404; no entry, no movement', async () => {
+    const before = await counts();
+    const created = await post('/purchase-costs', {
+      costDate: '2026-12-07',
+      purchaseInvoiceId: ctx.w9pi2,
+      supplierId: ctx.w9supplier,
+      allocationMethod: 'QUANTITY',
+      lines: [{ type: 'LOADING', amount: 30 }],
+    });
+    expectStatus(created, 201);
+    const d = created.body.data;
+    const lc3 = id(d.id);
+    expect([d.code, d.status, d.totalAmount, d.supplier.name]).toEqual([
+      'LC-2026-000003',
+      'DRAFT',
+      '30',
+      'شركة النيل للأدوات',
+    ]);
+    expect(allocations(d)).toEqual({
+      'معجون نعناع': ['12', '25.71', null, null, null],
+      'فرشة كهربائية': ['2', '4.29', null, null, null],
+    });
+
+    expect((await get(`/purchase-costs/${lc3}`)).code).toBe('LC-2026-000003');
+    const del = await api().delete(`/purchase-costs/${lc3}`, ctx.w10token);
+    expectStatus(del, 200);
+    expect(del.body.message).toBe('Purchase cost deleted successfully');
+    expectError(
+      await api().get(`/purchase-costs/${lc3}`, ctx.w10token),
+      404,
+      'NOT_FOUND',
+    );
+    expect(await entries('LC-2026-000003')).toEqual([]);
+    expect(await counts()).toEqual(before);
+    expect((await costAudit()).slice(-2)).toEqual([
+      ['CREATE', 'LC-2026-000003'],
+      ['DELETE', 'LC-2026-000003'],
+    ]);
   });
 }

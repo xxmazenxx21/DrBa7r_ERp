@@ -22,7 +22,7 @@ One section per task. Each entry says:
 Every Week 10 task updates this file in the same commit. The files of Weeks 4 -
 9 stay as they are.
 
-Last update: Week 10 Task 2 (purchase costs: the draft document and the allocation).
+Last update: Week 10 Task 3 (purchase costs: post and cancel).
 
 
 =====================================================================
@@ -200,5 +200,92 @@ No PART 0 entry: no answer of an old endpoint changes.
                     to doc/week10/purchase-costs.txt;
                     ARCHITECTURE.md: §3.5.41 purchase-costs + the payee helper
                     in VX's section; the Task 2 log.
+    Why           : the docs follow the code.
+    Frontend      : not affected.
+
+
+=====================================================================
+Task 3 - purchase costs: post and cancel
+=====================================================================
+Old expected values changed: NONE (e2e 217 + 1 skipped before, 223 + 1
+skipped after: W10-3 ... W10-8 added; every W2 ... W10-2 step unchanged).
+
+3.1 File / module : src/purchase-invoices/purchase-invoices.service.ts,
+                    doc/week2/purchase-invoices.txt
+    Week          : Week 2 (the purchase invoice cancel)
+    Change        : BEFORE: the cancel was refused only while a POSTED
+                    purchase return pointed to the invoice. AFTER: also while
+                    a POSTED purchase cost (LC) points to it: 400 BAD_REQUEST
+                    field status "This invoice has N POSTED purchase cost(s):
+                    cancel them first", checked right after the purchase
+                    returns check, before any stock movement (nothing
+                    changes). A DRAFT or CANCELLED purchase cost doesn't block.
+                    The post of a purchase cost locks the invoice row (FOR NO
+                    KEY UPDATE), so the two never cross.
+    Why           : Task 3 point 3, decision 10.
+    Frontend      : yes, see PART 0 entry 0.4.
+
+3.2 File / module : src/supplier/supplier.service.ts, doc/week1/supplier.txt
+    Week          : Week 1 / Week 4 (Tasks 5, 8), Week 7 (VX)
+    Change        : a POSTED / CANCELLED purchase cost on credit to the
+                    supplier locks his openingBalance (the old message) and
+                    blocks DELETE ("Supplier is used by N purchase cost(s) and
+                    cannot be deleted", after the vehicle expenses). A DRAFT
+                    one doesn't block (like VX).
+    Why           : Task 3 point 3.
+    Frontend      : yes, see PART 0 entry 0.5.
+
+3.3 File / module : src/accounts/accounts.service.ts (NOT changed)
+    Week          : Week 4 (DELETE /accounts/:id)
+    Change        : none in the code. A cash account used by a POSTED /
+                    CANCELLED purchase cost has the lines of its entry, so
+                    DELETE /accounts/:id refuses it with the existing 400
+                    field id "This account has journal entries and can't be
+                    deleted": exactly how a vehicle expense protects its cash
+                    account (VX has no check of its own either). A DRAFT one
+                    doesn't block; posting it after the account was deleted ->
+                    400 DOES_NOT_EXIST field cashAccountId (the payee is
+                    checked again at posting).
+    Why           : Task 3 point 3 ("like VX").
+    Frontend      : documented, see PART 0 entry 0.6 (the answer is unchanged).
+
+3.4 File / module : src/journal/journal.service.ts, src/journal/document-entries.ts
+    Week          : Week 4 (JournalService), Weeks 7 - 8 (the document types)
+    Change        : + 'LC': in KEYED_SOURCES (sourceKey "LC:<id>"),
+                    EntryDocumentType, StockDocumentType, CANCEL_MOVEMENTS
+                    (LC: [LANDED_COST_CANCEL]), buildDocumentEntry ->
+                    purchaseCostEntryInput -> the new pure
+                    buildPurchaseCostEntry (src/journal/purchase-cost-entries.ts).
+                    differenceLine() of document-entries.ts is now exported
+                    (used by the new builder; no change to the old entries).
+    Why           : Task 3 points 1e and 2.
+    Frontend      : the item card / journal source labels: PART 0 entry 0.2.
+
+3.5 File / module : src/stock/stock.service.ts (movementsAfter, Week 10 Task 1)
+    Week          : Week 2 (StockService), Week 10 Task 1
+    Change        : movementsAfter() now locks the balance row of (product,
+                    warehouse) first (FOR UPDATE, the same lock as stockIn /
+                    addCost), so no sale can slip in between the share it
+                    gives and the addCost / removeCost that follows. Writes
+                    nothing; stockIn / stockOut / adjust unchanged.
+    Why           : Task 3 point 1d (the share and the cost in the same lock).
+    Frontend      : not affected.
+
+3.6 File / module : test/e2e/context.ts, requests.http
+    Week          : Week 6 (the e2e harness), Week 2
+    Change        : ctx.w10si10, ctx.w10lc2; requests.http "WEEK 10 - THE BIG
+                    TEST" + W10-3 ... W10-8 (before "WEEK 2 - MORE EXAMPLES",
+                    whose comments still give the numbers after W9-11 until
+                    Task 5).
+    Why           : the Task 3 steps.
+    Frontend      : not affected.
+
+3.7 File / module : doc/week5/permissions.txt (generated), CLAUDE.md,
+                    doc/ARCHITECTURE.md, doc/PROJECT_HISTORY.md
+    Week          : Week 5, all
+    Change        : 247 -> 249 endpoints (POST /purchase-costs/:id/post,
+                    /:id/cancel); CLAUDE.md "Week 10 progress"; ARCHITECTURE
+                    §3.5.41 (post / cancel), the LC entry in the journal
+                    section, movementsAfter's lock; the Task 3 log.
     Why           : the docs follow the code.
     Frontend      : not affected.

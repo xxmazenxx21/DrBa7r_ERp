@@ -1,10 +1,11 @@
-PURCHASE COSTS (مصاريف الشراء, LC) - Week 10 Task 2 (the draft)
-================================================================
+PURCHASE COSTS (مصاريف الشراء, LC) - Week 10 Tasks 2 (the draft) and 3 (post / cancel)
+=========================================================================================
 
 Access (Week 5 permissions, see doc/week5/permissions.txt):
   GET /purchase-costs, GET /purchase-costs/:id            : purchase-costs.view
   POST /purchase-costs, PATCH / DELETE /purchase-costs/:id : purchase-costs.create
-  (post / cancel: purchase-costs.post / .cancel, Task 3)
+  POST /purchase-costs/:id/post                            : purchase-costs.post
+  POST /purchase-costs/:id/cancel                          : purchase-costs.cancel
   - the four keys: مدير and محاسب (and the system administrator).
   - branch scope (like a document, Week 5), by the document's branchId = its
     purchase invoice's branch: a user without branches.all sees only his
@@ -25,8 +26,11 @@ warehouse: shipping, customs, clearance, insurance, loading. A document like
 a voucher, numbers LC-2026-000001 (by costDate's year),
 DRAFT -> POSTED -> CANCELLED:
   - DRAFT     (مسودة): no effect on the stock or the books. Edit and delete only here.
-  - POSTED    (مرحّل): Task 3 (the stock's average and the entry).
-  - CANCELLED (ملغي): Task 3.
+  - POSTED    (مرحّل): the share of the goods still in the warehouse raised
+                their average (a LANDED_COST movement), the rest went to
+                5101; one journal entry. Never edited or deleted: cancelled.
+  - CANCELLED (ملغي): what is still in the warehouse of that cost came off the
+                average (a LANDED_COST_CANCEL movement), the entry reversed.
 It is PAID from a cash account (cash box / bank), OR ON CREDIT to a supplier
 (the shipping company, the clearance agent, or the goods' own supplier):
 exactly one of the two, with the checks and messages of a vehicle expense
@@ -58,7 +62,7 @@ Fields (Arabic label = what the screen shows)
   totalAmount       "150"                       الإجمالي (server: the sum of the lines)
   reference         string | null               المرجع: رقم البوليصة / الإيصال (max 100)
   notes             string | null               ملاحظات (max 500)
-  postedDate / postedBy, cancelledDate / cancelledBy (Task 3), createdDate /
+  postedDate / postedBy, cancelledDate / cancelledBy, createdDate /
   createdBy, modifiedDate / modifiedBy, deletedAt (null)
   + objects (list and one document): purchaseInvoice, branch { id, code,
     name }, warehouse { id, name }, cashAccount { id, code, name } | null,
@@ -77,9 +81,11 @@ Fields (Arabic label = what the screen shows)
     productId + product { id, code, name }
     baseQuantity  "12"     the line's quantity in the primary unit
     landedCost    "36"     نصيب الصنف (COST KEY)
-    onHandShare   null     نسبة الموجود في المخزن (set on post, Task 3; 6 decimals)
-    stockCost     null     على المخزون (COST KEY, set on post)
-    cogsCost      null     على تكلفة المبيعات (COST KEY, set on post)
+    onHandShare   null     نسبة الموجود في المخزن (set on post; 6 decimals, display only:
+                           "1", "0.75", "0.25"; null while DRAFT)
+    stockCost     null     على المخزون (COST KEY, set on post: "45")
+    cogsCost      null     على تكلفة المبيعات (COST KEY, set on post: "15")
+    Once posted, the allocations never change (a cancel leaves them as posted).
 
   The list item: the header + purchaseInvoice { id, code } + the payee (no
   lines, no allocations). One document: + purchaseInvoice { id, code,
@@ -202,8 +208,85 @@ DELETE /purchase-costs/:id   (purchase-costs.create)
 DRAFT only, a soft delete (deletedAt). 200 "Purchase cost deleted
 successfully", data null. Not DRAFT -> 409 INVALID_STATUS "This purchase cost
 is POSTED: only a DRAFT purchase cost can be deleted" (a POSTED one is
-cancelled, Task 3). Missing / another branch's -> 404.
+cancelled). Missing / another branch's -> 404.
 Audit: DELETE PurchaseCost.
+
+
+POST /purchase-costs/:id/post   (purchase-costs.post)   ترحيل
+-------------------------------------------------------------
+No body. ONE transaction (the rules and the entry: doc/week10/landed-cost.txt
+sections 7 and 8):
+  1. DRAFT -> POSTED (postedBy / postedDate).
+  2. The purchase invoice is locked and must still be POSTED; the payee is
+     checked again.
+  3. The allocation is computed again (the same numbers) and, for every
+     stock line, the share still in the warehouse (onHandShare) splits its
+     landedCost into stockCost (on the stock: the average goes up, a
+     LANDED_COST movement of quantity 0) and cogsCost (5101).
+  4. The journal entry: 1104 Dr sum(stockCost) (the warehouse) + 5101 Dr
+     sum(cogsCost) / the cash account (or 2101 + the supplier) Cr totalAmount;
+     description "مصاريف شراء LC-2026-000001 - PI-2026-000002 - شركة السريع للشحن".
+201 "Purchase cost posted successfully", data = the whole document (as GET
+/:id), with the allocations filled:
+    "allocations": [
+      { "product": { "name": "معجون نعناع", ... }, "baseQuantity": "12",
+        "landedCost": "60", "onHandShare": "0.75", "stockCost": "45", "cogsCost": "15", ... },
+      { "product": { "name": "فرشة كهربائية", ... }, "baseQuantity": "2",
+        "landedCost": "190", "onHandShare": "0.25", "stockCost": "47.5", "cogsCost": "142.5", ... }
+    ]
+Refused (nothing changes):
+  not DRAFT                      -> 409 INVALID_STATUS field status
+                                    "This purchase cost is POSTED: only a DRAFT purchase cost can be posted"
+                                    (CANCELLED the same)
+  missing / deleted / another    -> 404 NOT_FOUND "Purchase cost with id <id> not found"
+  branch's
+  the invoice is no longer       -> 400 BAD_REQUEST field purchaseInvoiceId
+  POSTED                            "The purchase invoice must be POSTED"
+  the supplier / cash account    -> 400 DOES_NOT_EXIST field supplierId / cashAccountId (or 400
+  was deleted since the draft       BAD_REQUEST "cashAccountId must be a cash account ..."), like VX
+Audit: POST PurchaseCost.
+
+
+POST /purchase-costs/:id/cancel   (purchase-costs.cancel)   إلغاء
+-----------------------------------------------------------------
+No body. ONE transaction (doc/week10/landed-cost.txt section 9):
+  1. POSTED -> CANCELLED (cancelledBy / cancelledDate).
+  2. For every line whose stockCost > 0: the part of it still in the
+     warehouse (onHandShare from its LANDED_COST movement on) comes off the
+     average: a LANDED_COST_CANCEL movement (quantity 0, totalCost -value;
+     never more than the stock is worth).
+  3. The entry is reversed (same date): its 1104 line = what really came off
+     the stock; the rest (already charged to the goods sold through the
+     higher average) -> 5102. The original entry becomes CANCELLED.
+The allocations stay as they were posted.
+201 "Purchase cost cancelled successfully", data = the whole document.
+Refused (nothing changes):
+  not POSTED                     -> 409 INVALID_STATUS field status
+                                    "This purchase cost is CANCELLED: only a POSTED purchase cost can be cancelled"
+                                    (DRAFT the same: a draft is deleted, not cancelled)
+  missing / deleted / another    -> 404 NOT_FOUND
+  branch's
+Audit: CANCEL PurchaseCost.
+
+
+What a purchase cost changes elsewhere
+--------------------------------------
+  - The purchase invoice can't be CANCELLED while a POSTED purchase cost
+    points to it: 400 BAD_REQUEST field status "This invoice has N POSTED
+    purchase cost(s): cancel them first" (cancel the purchase costs first).
+    A purchase return stays allowed.
+  - A supplier used by a POSTED or CANCELLED purchase cost: his
+    openingBalance is locked and he can't be deleted ("Supplier is used by N
+    purchase cost(s) and cannot be deleted"). A DRAFT one doesn't block; posting
+    it after the supplier was deleted -> 400 DOES_NOT_EXIST field supplierId.
+  - A cash account used by a POSTED or CANCELLED purchase cost has journal
+    lines: DELETE /accounts/:id -> 400 "This account has journal entries and
+    can't be deleted" (the existing rule, like VX).
+  - The item card (GET /stock-movements/item-card) and GET /stock-movements
+    show the movements LANDED_COST (مصاريف شراء) and LANDED_COST_CANCEL
+    (إلغاء مصاريف شراء): quantity 0, unitCost 0, the value in totalCost
+    (+ / -), avgCostAfter = the new average; sourceType LC, sourceCode
+    LC-2026-000001.
 
 
 The example (the big test, W10-1 and W10-2; requests.http "WEEK 10 - THE BIG TEST")
@@ -216,3 +299,25 @@ The example (the big test, W10-1 and W10-2; requests.http "WEEK 10 - THE BIG TES
   PATCH { allocationMethod: QUANTITY } -> paste 128.57, electric 21.43.
   PATCH { allocationMethod: VALUE }    -> paste 36.00, electric 114.00.
   GET ?purchaseInvoiceId=PI-2 -> 1 item. sara (بياع) -> 403.
+
+
+The example of Task 3 (the big test, W10-3 ... W10-8)
+-----------------------------------------------------
+  W10-3  POST /purchase-costs/<LC-1>/post -> 201 POSTED: paste 36 / share 1 /
+         36 / 0, electric 114 / 1 / 114 / 0. JE-2026-000042: 1104 Dr 150 /
+         2101 Cr 150 (السريع 150.00). Maadi paste 40 @ 24.4, electric 4 @ 418.5.
+         Post again -> 409.
+  W10-4  SI-2026-000010 to الأمل (10 paste x 35 + 3 electric x 650), posted:
+         JE-2026-000043, cost 1,499.50 (10 x 24.4 + 3 x 418.5).
+  W10-5  LC-2026-000002 customs 200 + clearance 50 from acc-1101 -> 60 / 190;
+         post: paste 0.75 -> 45 / 15, electric 0.25 -> 47.50 / 142.50.
+         JE-2026-000044: 1104 Dr 92.50, 5101 Dr 157.50, 1101 Cr 250.
+         Maadi paste 30 @ 25.9, electric 1 @ 466.
+  W10-6  cancel PI-2 -> 400 "This invoice has 2 POSTED purchase cost(s):
+         cancel them first"; PATCH / DELETE LC-1 -> 409.
+  W10-7  POST /purchase-costs/<LC-1>/cancel -> 201 CANCELLED: paste -27.00,
+         electric -28.50. JE-2026-000045: 1104 Cr 55.50, 2101 Dr 150, 5102 Cr
+         94.50 (السريع 0.00). Maadi paste 30 @ 25, electric 1 @ 437.5.
+         Cancel again -> 409.
+  W10-8  LC-2026-000003 (loading 30 to النيل, QUANTITY: 25.71 / 4.29) DRAFT,
+         deleted -> GET 404; no entry, no movement.

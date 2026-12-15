@@ -902,6 +902,8 @@ export class PurchaseInvoicesService {
    * Refused (400) while a POSTED purchase return points to the invoice:
    * cancel the return first. (A return being posted locks the invoice row,
    * so the two can't happen at the same moment.)
+   * Week 10 Task 3: refused (400) the same way while a POSTED purchase cost
+   * (مصاريف شراء LC) points to it, checked before any stock movement.
    * Last step: the entry is reversed (JournalService.reverseDocument, Week 4).
    */
   async cancel(id: string, user: AuthUser) {
@@ -937,6 +939,23 @@ export class PurchaseInvoicesService {
       if (postedReturns > 0) {
         throw badRequest(
           `This invoice has ${postedReturns} POSTED purchase return(s): cancel the return(s) first`,
+          ErrorCode.BAD_REQUEST,
+          'status',
+        );
+      }
+      // Week 10 Task 3 (decision 10): nor while a POSTED purchase cost
+      // (مصاريف شراء) points to it. A purchase cost being posted locks this
+      // row (FOR NO KEY UPDATE), so the two can't happen at the same moment.
+      const postedCosts = await tx.purchaseCost.count({
+        where: {
+          purchaseInvoiceId: id,
+          status: DocumentStatus.POSTED,
+          deletedAt: null,
+        },
+      });
+      if (postedCosts > 0) {
+        throw badRequest(
+          `This invoice has ${postedCosts} POSTED purchase cost(s): cancel them first`,
           ErrorCode.BAD_REQUEST,
           'status',
         );

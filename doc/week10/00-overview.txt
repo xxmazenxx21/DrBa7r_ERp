@@ -12,11 +12,13 @@ The Week 10 files:
                                             example, the story, the tasks
   doc/week10/landed-cost.txt                the rules: the allocation, the share still in
                                             the warehouse (with its 4 examples), the stock
-                                            movements, the rounding
+                                            movements, the rounding, posting, the entry,
+                                            cancelling (the 94.50 explained)
   doc/week10/CHANGES_TO_PREVIOUS_WEEKS.txt  every change to Weeks 1 - 9
   doc/week5/permissions.txt                 who may call EVERY endpoint (generated from the
                                             code; it stays in doc/week5 and lists all weeks)
-  doc/week10/purchase-costs.txt             the API of the document (Task 2: the draft)
+  doc/week10/purchase-costs.txt             the API of the document (Task 2: the draft,
+                                            Task 3: post / cancel)
   (added by the next tasks: doc/week10/week10flow.txt = the whole story, Task 5)
 
 The task list is doc/week10/Week_10_Tasks.pdf (5 tasks).
@@ -248,3 +250,33 @@ Task 2 (done): what it made
 - The API: doc/week10/purchase-costs.txt; the screen: FRONTEND PART 2.
 - e2e W10-1 (the refusals) and W10-2 (LC-2026-000001: 36.00 / 114.00, by
   QUANTITY 128.57 / 21.43, back 36.00 / 114.00).
+
+
+Task 3 (done): what it made
+---------------------------
+- POST /purchase-costs/:id/post (purchase-costs.post) and POST
+  /purchase-costs/:id/cancel (purchase-costs.cancel): 2 endpoints, 249 in all.
+- Post, ONE transaction: DRAFT -> POSTED; the purchase invoice row locked
+  (FOR NO KEY UPDATE) and still POSTED; the payee checked again; the
+  allocation computed again; for every line (by product, then line id) the
+  share still in the warehouse (onHandShare from its PURCHASE movement on)
+  splits its landedCost into stockCost (StockService.addCost: the average goes
+  up, a LANDED_COST movement of quantity 0) and cogsCost (5101); the entry
+  (buildPurchaseCostEntry: 1104 Dr stock, 5101 Dr cogs / cash or 2101 Cr the
+  total); audit POST.
+- Cancel, ONE transaction (decision 7): POSTED -> CANCELLED; for every line
+  with stockCost > 0, what is still in the warehouse of that cost
+  (onHandShare from its LANDED_COST movement on) comes off the average
+  (StockService.removeCost, LANDED_COST_CANCEL); the entry reversed by the
+  code every stock document uses (1104 = the cancel movements, the rest ->
+  5102); audit CANCEL. The allocations stay as posted.
+- Earlier weeks: a purchase invoice can't be cancelled while a POSTED purchase
+  cost points to it (400 field status); the supplier's delete and opening
+  balance lock count the purchase costs that are not DRAFT (like VX); a cash
+  account used by one keeps its journal lines (the existing delete refusal).
+- e2e W10-3 ... W10-8: JE-2026-000042 (LC-1: 1104 Dr 150 / 2101 Cr 150),
+  JE-2026-000043 (SI-10, cost 1,499.50), JE-2026-000044 (LC-2: 1104 Dr 92.50,
+  5101 Dr 157.50 / 1101 Cr 250), the invoice cancel refused, JE-2026-000045
+  (the cancel of LC-1: 1104 Cr 55.50, 2101 Dr 150, 5102 Cr 94.50); Maadi
+  paste 30 @ 25, electric 1 @ 437.5; LC-2026-000003 made and deleted.
+- Next: the owner reviews Task 3 before Task 4.

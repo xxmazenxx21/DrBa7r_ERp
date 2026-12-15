@@ -139,8 +139,9 @@ function serviceShare(doc: EntryDocBase, lines: EntryDocLine[]): Decimal {
 /**
  * The 5102 line that balances `lines`: total credit - total debit; positive
  * -> a debit, negative -> a credit, 0 -> amount 0 (dropped by record()).
+ * Exported for purchase-cost-entries.ts (Week 10).
  */
-function differenceLine(
+export function differenceLine(
   lines: JournalLineInput[],
   description: string,
 ): JournalLineInput {
