@@ -1032,7 +1032,7 @@ export function week11(): void {
       totalDebit: '4431.87',
     });
     expect(text(entry.description)).toMatch(
-      /^رواتب مسير PY-2026-000001 - .+ - 2026-11$/,
+      /^مسير رواتب PY-2026-000001 - .+ - 2026-11$/,
     );
     expect(text(entry.entryDate).slice(0, 10)).toBe('2026-12-07');
     expect(entryLines(entry)).toEqual(payrollEntryLines());

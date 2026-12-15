@@ -196,7 +196,7 @@ B6) Post = pay the salaries
       1107 سلف وعهد الموظفين              credit  advanceDeduction, one line per employee
                                                   who has one (employeeId)
       the cash account                    credit  netTotal
-      "رواتب مسير PY-2026-000001 - فرع المعادي - 2026-11", sourceType PY. A 0 line is
+      "مسير رواتب PY-2026-000001 - فرع المعادي - 2026-11", sourceType PY. A 0 line is
       not written (no insurance, nothing left to pay).
       e.g. 4,431.87 / 250.00 / أحمد 500.00 / بنك مصر 3,681.87
     201 "Payroll posted successfully", the payroll object with journalEntry.

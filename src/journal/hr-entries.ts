@@ -82,12 +82,12 @@ export interface PayrollEntryData {
  *   4 cashAccountId                    credit  the sum of netSalary
  * It balances because every line has earned = insurance + advances + net. A
  * line of 0 (no insurance, nothing left to pay) is dropped by record().
- * Description: "رواتب مسير PY-2026-000001 - فرع المعادي - 2026-11". entryDate =
+ * Description: "مسير رواتب PY-2026-000001 - فرع المعادي - 2026-11". entryDate =
  * payDate; branchId (entry and lines) = the payroll's; sourceType PY.
  * e.g. PY-1: 5208 Dr 4431.87 / 2103 Cr 250 / 1107 أحمد Cr 500 / بنك مصر Cr 3681.87.
  */
 export function buildPayrollEntry(p: PayrollEntryData): RecordEntryInput {
-  const description = `رواتب مسير ${p.code} - ${p.branchName} - ${p.month}`;
+  const description = `مسير رواتب ${p.code} - ${p.branchName} - ${p.month}`;
   const lineText = description.slice(0, 250); // JournalLine.description
   const sum = (
     key: 'earned' | 'insuranceDeduction' | 'netSalary',

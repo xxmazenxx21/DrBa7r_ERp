@@ -22,7 +22,7 @@ One section per commit. Each entry says:
 Every Week 11 prompt updates this file in the same commit. The files of Weeks 4 -
 10 stay as they are.
 
-Last update: Week 11 fix (the money of the payroll in the audit log).
+Last update: Week 11 fix (the text of the payroll entry).
 
 
 =====================================================================
@@ -271,3 +271,19 @@ E.2 File / module : doc/week5/audit.txt, doc/ARCHITECTURE.md, CLAUDE.md
     Week          : Week 5
     Change        : the rule above.
     Frontend      : not affected.
+
+
+=====================================================================
+Fix before Prompt 3 - the text of the payroll entry
+=====================================================================
+Old expected values changed: none of Weeks 1 - 10. Two Week 11 checks of the TEXT changed
+(hr-entries.spec.ts, W11-7). No number, no migration.
+
+F.1 File / module : src/journal/hr-entries.ts (buildPayrollEntry)
+    Week          : Week 11 (logged here because it is in the journal of Week 4)
+    Change        : BEFORE: the two words were swapped: "رواتب مسير PY-2026-000001 - ...".
+                    AFTER: "مسير رواتب PY-2026-000001 - فرع المعادي - 2026-11", as the task
+                    list says. The entries already saved keep the old text (a POSTED entry
+                    is never edited).
+    Why           : owner decision.
+    Frontend      : not affected (a text to show; the link is sourceType + sourceId).

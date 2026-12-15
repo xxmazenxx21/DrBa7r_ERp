@@ -119,7 +119,7 @@ describe('buildPayrollEntry (PY)', () => {
 
   it('the header: PY source, the pay date, the branch, the description on every line', () => {
     const e = buildPayrollEntry(payroll());
-    const text = 'رواتب مسير PY-2026-000001 - فرع المعادي - 2026-11';
+    const text = 'مسير رواتب PY-2026-000001 - فرع المعادي - 2026-11';
     expect(e).toMatchObject({
       entryDate: new Date('2026-12-07'),
       description: text,
