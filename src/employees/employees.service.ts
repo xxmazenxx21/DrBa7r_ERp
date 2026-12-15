@@ -22,23 +22,12 @@ import {
 } from '../journal/balances';
 import { SystemAccount } from '../utils/accounting/system-accounts';
 import { StatementQueryDto } from '../utils/dto/statement-query.dto';
-import { AuditAction } from '../../generated/prisma/enums.js';
+import { AuditAction, DocumentStatus } from '../../generated/prisma/enums.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { AuthUser } from '../guards/auth.guard';
 import { branchWhere } from '../utils/permissions/branch-scope';
+import { SALARY_OMIT } from './salary-fields';
 import { UpdateSalaryDto } from './dto/update-salary.dto';
-
-/**
- * Week 11 decision 1: the salary is confidential. Every read / write that
- * answers an Employee row uses this `omit`, so the 3 fields NEVER appear in an
- * old /employees answer; only /employees/:id/salary (payroll.view /
- * payroll.create) shows them.
- */
-export const SALARY_OMIT = {
-  basicSalary: true,
-  allowance: true,
-  insuranceDeduction: true,
-} satisfies Prisma.EmployeeOmit;
 
 /** What /employees/:id/salary reads. */
 const salarySelect = {
@@ -309,6 +298,27 @@ export class EmployeesService {
           errorBody(
             400,
             `Employee is the driver of vehicle ${vehicle.code} (${vehicle.plateNumber})`,
+            ErrorCode.BAD_REQUEST,
+            'id',
+          ),
+        );
+      }
+      // Week 11: nor while a payroll that is not cancelled has his line (a DRAFT
+      // too: delete it or recalculate after taking his salary off).
+      const payrolls = await tx.payrollLine.count({
+        where: {
+          employeeId: id,
+          payroll: {
+            deletedAt: null,
+            status: { not: DocumentStatus.CANCELLED },
+          },
+        },
+      });
+      if (payrolls > 0) {
+        throw new BadRequestException(
+          errorBody(
+            400,
+            `Employee is used by ${payrolls} payroll(s) and cannot be deleted`,
             ErrorCode.BAD_REQUEST,
             'id',
           ),

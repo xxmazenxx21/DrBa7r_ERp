@@ -45,7 +45,7 @@ The module in 5 things
   Advance (EA)     paid from a cash account, with a monthly             EA-2026-000001
                    installment from a given month until it is over
   Payroll (PY)     a branch + a month: one line per employee; posting   PY-2026-000001
-                   = paying the salaries with ONE entry (Prompt 2)
+                   = paying the salaries with ONE entry
 
 
 The 14 decisions (taken by the owner; don't change them without asking)

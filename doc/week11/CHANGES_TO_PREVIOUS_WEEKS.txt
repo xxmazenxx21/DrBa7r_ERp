@@ -22,7 +22,7 @@ One section per commit. Each entry says:
 Every Week 11 prompt updates this file in the same commit. The files of Weeks 4 -
 10 stay as they are.
 
-Last update: Week 11 Prompt 2 Part A.
+Last update: Week 11 Prompt 2 Part B.
 
 
 =====================================================================
@@ -187,3 +187,64 @@ C.3 File / module : doc/week5/permissions.txt (generated, 273 endpoints),
 Inside Week 11: GET /attendance/summary added to the attendance module, and the sum of
 an advance's installments moved from the advances service to
 src/employee-advances/advance-deducted.ts (the payroll reads the same number).
+
+
+=====================================================================
+Prompt 2 Part B - the payroll: post, cancel, the month lock
+=====================================================================
+Old expected values changed: none. e2e 233 + 1 skipped before, 238 + 1 skipped after
+(W11-7 ... W11-11 added; W11-1 also checks branchId and the audit log). No migration.
+
+D.1 File / module : src/employees/employees.service.ts (DELETE /employees/:id)
+    Week          : Week 1
+    Change        : BEFORE: refused for a vehicle's driver and for a balance that is not 0.
+                    AFTER: also while the employee has a line in a payroll that is not
+                    CANCELLED: 400 field id "Employee is used by N payroll(s) and cannot be
+                    deleted" (after the driver check, before the balance check).
+    Why           : the prompt (like the supplier rule).
+    Frontend      : PART 0 entry 0.7.
+
+D.2 File / module : src/audit (controller, service), src/employees/salary-fields.ts (new)
+    Week          : Week 5
+    Change        : GET /audit-logs: BEFORE: the old and new salary numbers of an UPDATE of
+                    Employee for everyone with audit.view. AFTER: "***" for a user without
+                    payroll.view. Only the answer: the stored lines don't change.
+                    SALARY_OMIT moved to the new file, next to hideSalary().
+    Why           : owner decision: a salary is confidential in the audit log too.
+    Frontend      : PART 0 entry 0.8.
+
+D.3 File / module : PATCH /employees/:id with branchId
+    Week          : Week 1
+    Change        : NONE (logged on purpose). The prompt asked to refuse a branch change while
+                    a DRAFT payroll has the employee's line, but this request never accepted
+                    branchId and nothing else changes it. Owner decision: moving employees
+                    between branches is postponed, so there is no such rule; W11-1 checks that
+                    branchId is still refused (400 VALIDATION_FAILED field branchId).
+    Frontend      : not affected.
+
+D.4 File / module : src/journal/journal.service.ts
+    Week          : Week 4
+    Change        : PY is one more document of recordDocument() / reverseDocument() /
+                    buildDocumentEntry(); the entry is the pure buildPayrollEntry() of
+                    hr-entries.ts. No old document changed.
+    Frontend      : PART 0 entry 0.6.
+
+D.5 File / module : src/accounts/account-reports.service.ts (GET /accounts/integrity)
+    Week          : Week 4
+    Change        : DOCUMENTS_HAVE_ENTRIES counts the payrolls too (38 documents after W11-2,
+                    40 after W11-11). The same shape.
+    Frontend      : PART 0 entry 0.6.
+
+D.6 File / module : doc/week1/employees.txt, doc/week4/statements.txt, doc/week5/audit.txt,
+                    doc/week5/permissions.txt (generated, 275 endpoints),
+                    doc/week6/accounting-reports.txt, doc/ARCHITECTURE.md,
+                    doc/PROJECT_HISTORY.md, README.md, CLAUDE.md, test/e2e/context.ts
+    Week          : Weeks 1 - 6
+    Change        : the rules above, the counts, the new step's name. In requests.http only
+                    the Week 11 section (W11-1, W11-7 ... W11-11) and the note at the top of
+                    "WEEK 2 - THE BIG TEST" changed.
+    Frontend      : not affected.
+
+Inside Week 11: assertMonthOpen() now really checks (it did nothing since Prompt 1), so the
+writes of attendance and adjustments can answer 400 field date / month. Not changed on
+purpose: the journal backfill doesn't know PY (like EA and LC).

@@ -3,8 +3,11 @@ FRONTEND - READ THIS FIRST (Week 11 backend changes: HR and payroll, الموا�
 
 >>> Check the "Last update" line below after every pull.
 
-Last update: Week 11 Prompt 2 Part A (the payroll's draft): the new screen «مسير
-الرواتب» and the attendance summary (PART 3).
+Last update: Week 11 Prompt 2 Part B (pay and cancel): the buttons «صرف الرواتب» and
+«إلغاء المسير», the month lock, the payslip (PART 4); deleting an employee and the audit
+log change (PART 0 0.7, 0.8).
+Prompt 2 Part A (the payroll's draft): the new screen «مسير الرواتب» and the attendance
+summary (PART 3).
 Prompt 1 Part B (employee advances): the screen «سلف الموظفين» (PART 2) and the new
 journal source EA (PART 0 0.6). Prompt 1 Part A (setup, salary data, attendance, bonuses and
 penalties): the 6 new permissions, 3 new settings, 2 new accounts (PART 0), the
@@ -14,7 +17,7 @@ HOW TO READ WEEK 11 (in this order):
   1. PART 0 below: the changes to the screens you already built (Weeks 1 - 10).
   2. doc/week11/00-overview.txt: why, the 14 decisions, the formula, the worked
      example (November of أحمد and كريم), the story.
-  3. PART 1 and PART 2 below + doc/week11/hr.txt, then PART 3 + doc/week11/payroll.txt:
+  3. PART 1 and PART 2 below + doc/week11/hr.txt, then PART 3, PART 4 + doc/week11/payroll.txt:
      the new screens and their API.
   The same steps as requests: requests.http "WEEK 11 - THE BIG TEST".
 
@@ -33,9 +36,9 @@ THE CHECKLIST (every old screen that changes in Week 11, and its entries):
   [ ] roles screen (the permission checkboxes) ...... 0.1
   [ ] settings screen ............................... 0.2
   [ ] chart of accounts ............................. 0.3 (2 new rows)
-  [ ] employee screen ............................... 0.4 (nothing changes in it)
-  [ ] audit log screen .............................. 0.5 (new entity types)
-  [ ] journal entries list, employee statement ...... 0.6 (the source EA)
+  [ ] employee screen ............................... 0.4 (its answers don't change), 0.7 (delete)
+  [ ] audit log screen .............................. 0.5 (new entity types), 0.8 (hidden salary)
+  [ ] journal entries list, employee statement ...... 0.6 (the sources EA, PY)
 
 
 0.1 Roles screen - a new group الموارد البشرية with 6 permissions (Prompt 1 Part A)
@@ -102,8 +105,8 @@ basicSalary in PATCH /employees/:id -> 400 "property basicSalary should not exis
 Request: GET /audit-logs?entityType=... (unchanged request).
 AFTER:  entityType can also be "Attendance" «حضور» and "EmployeeAdjustment" «مكافأة / جزاء».
         (Prompt 2: also "Payroll" «مسير رواتب».)
-        A salary change is an UPDATE of "Employee" with the old and the new numbers:
-        whoever has audit.view sees them there (give that permission with care).
+        A salary change is an UPDATE of "Employee" with the old and the new numbers
+        (only for a user with payroll.view: 0.8).
 What you must do: add the labels to your entity-type dropdown.
 
 
@@ -113,14 +116,38 @@ Request: GET /journal-entries?sourceType=..., GET /employees/:id/statement, the
 account statements (unchanged requests).
 BEFORE: sourceType ended with LC.
 AFTER:  + EA «سلفة موظف» (document codes EA-2026-000001): the entry of an advance, 1107
-        debit (the employee) / the cash account credit. (PY «مسير رواتب» exists in the
-        enum too: it comes with Prompt 2.) The employee's balance includes his
+        debit (the employee) / the cash account credit. + PY «مسير رواتب» (Prompt 2
+        Part B, document codes PY-2026-000001): 5208 debit / 2103, 1107 (one line per
+        employee with an installment) and the cash account credit. The employee's balance includes his
         advances, so DELETE /employees/:id is refused while he owes one (the same 400
         as before: "Employee balance is 1500.00: settle it before deleting").
         The audit log has the entityType "EmployeeAdvance" «سلفة موظف».
         The books check (GET /accounts/integrity) counts the advances; the same shape.
-What you must do: add the label EA to your source dropdowns, and link a row with
-sourceType EA to the advance screen (sourceId = the advance's id).
+What you must do: add the labels EA and PY to your source dropdowns, and link a row with
+sourceType EA to the advance screen, PY to the payroll screen (sourceId = the document's
+id).
+
+
+0.7 Employee screen - a new reason to refuse the delete (Prompt 2 Part B)
+-------------------------------------------------------------------------
+Request: DELETE /employees/:id (unchanged request).
+BEFORE: refused for a vehicle's driver and for a balance that is not 0.
+AFTER:  also refused while he has a line in a payroll that is not CANCELLED:
+        { "statusCode": 400, "message": "Employee is used by 1 payroll(s) and cannot be deleted",
+          "error": "Bad Request", "code": "BAD_REQUEST", "field": "id" }
+What you must do: show a message. Suggested Arabic: «الموظف ده موجود في مسير رواتب، ماينفعش
+يتمسح». (A DRAFT payroll counts too: deleting the draft frees him.)
+Not changed: the branch of an employee still can't be changed (PATCH branchId -> 400).
+
+
+0.8 Audit log screen - the salary numbers are hidden (Prompt 2 Part B)
+----------------------------------------------------------------------
+Request: GET /audit-logs (unchanged request).
+BEFORE: an UPDATE of "Employee" showed basicSalary / allowance / insuranceDeduction with
+        their old and new numbers to everyone who has audit.view.
+AFTER:  for a user WITHOUT payroll.view the 3 values are stars, the rest is the same:
+        "changes": { "basicSalary": { "from": "***", "to": "***" } }
+What you must do: nothing if you print from / to as text (like a password change).
 
 
 =====================================================================
@@ -269,3 +296,60 @@ E. Suggested Arabic messages
   BAD_REQUEST cashAccountId                 «اختار خزنة أو بنك»
   INVALID_STATUS                            «حالة المسير اتغيرت، حدّث الصفحة»
   FORBIDDEN branchId                        «مش مسموح لك تعمل مسير لفرع تاني»
+
+
+=====================================================================
+PART 4 - PAY AND CANCEL (Prompt 2 Part B)
+=====================================================================
+The API, the entry and every error: doc/week11/payroll.txt B6, B7.
+
+A. «صرف الرواتب» (a DRAFT, payroll.post) = POST /payrolls/:id/post
+------------------------------------------------------------------
+  Enable it when payDate and cashAccountId are filled. Confirm first, with the numbers on
+  the screen: «هيتصرف 3,681.87 من بنك مصر لـ 2 موظف عن شهر 2026-11. الصرف بيقفل الشهر على
+  الفرع».
+  The backend computes everything again. If the answer is 400 field status "... recalculate
+  first": something changed since the draft was computed. Show the message with the button
+  «احسب تاني» (POST /:id/recalculate), let the user SEE the new numbers, then he presses
+  «صرف الرواتب» again. Never chain the two requests by yourself.
+  400 field lines "Net salary of ... is negative": highlight that employee's row.
+
+B. After it is POSTED
+---------------------
+  Read only. Show journalEntry.code as a link to the entry, postedByUser and postedDate.
+  Buttons: «إلغاء المسير» (payroll.cancel) · «طباعة» (the payslips).
+  THE MONTH IS LOCKED for the whole branch: adding, editing or deleting attendance or a bonus
+  / penalty of that month answers 400 (field date / month). On these two screens show the
+  message as it is, with a link to the payroll (GET /payrolls?branchId&month&status=POSTED).
+
+C. «إلغاء المسير» = POST /payrolls/:id/cancel
+--------------------------------------------
+  Confirm: «القيد هيتعكس، وأقساط السلف هترجع، والشهر هيتفتح تاني». After it the user can fix
+  the data and make a new payroll for the same month: the new one gets a new number.
+
+D. Payslip print (مفردات المرتب)
+--------------------------------
+  No new endpoint: everything is in GET /payrolls/:id. One page per item of lines:
+    the header    company name and logo (GET /settings) · branch.name · month · payDate ·
+                  the payroll's code · employee.fullName and employee.code
+    earnings      الأساسي basicSalary · البدل allowance · إضافي overtimeAmount (overtimeMinutes) ·
+                  مكافآت bonuses
+    deductions    غياب absenceDeduction (absentDays + unpaidLeaveDays + notEmployedDays days x
+                  dayRate) · تأخير lateDeduction (lateMinutes) · جزاءات penalties
+    المستحق      earned
+    then          التأمينات insuranceDeduction · أقساط السلف advanceDeduction (each
+                  advanceDeductions[]: advance.code, amount)
+    الصافي       netSalary
+  The numbers are the saved ones: print them, never compute them again. Print a DRAFT only
+  with the word «مسودة», and a CANCELLED one with «ملغي».
+  The reasons of the bonuses / penalties: GET /employee-adjustments?employeeId&month
+  (attendance.view).
+
+E. Suggested Arabic messages
+----------------------------
+  code / field                              message
+  BAD_REQUEST status "The data changed ..." «البيانات اتغيرت بعد آخر حساب: احسب تاني الأول»
+  BAD_REQUEST lines "Net salary of ..."     «صافي مرتب ... بالسالب: راجع الجزاءات»
+  BAD_REQUEST payDate / cashAccountId       «حدد تاريخ الصرف» / «حدد الصرف من أنهي خزنة أو بنك»
+  BAD_REQUEST date / month "... POSTED: ..." «رواتب الشهر ده اتصرفت للفرع: الغي المسير الأول»
+  INVALID_STATUS                            «حالة المسير اتغيرت، حدّث الصفحة»

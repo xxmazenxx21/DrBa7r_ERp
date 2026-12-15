@@ -49,6 +49,7 @@ describe('AttendanceService.save', () => {
         findFirst: ({ where }: { where: { id: string } }) =>
           Promise.resolve(employees.find((e) => e.id === where.id) ?? null),
       },
+      payroll: { findFirst: () => Promise.resolve(null) }, // the month is open
       attendance: {
         findUnique: ({
           where: { employeeId_date: k },

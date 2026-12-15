@@ -118,6 +118,7 @@ One line:
   CompanySetting (the company settings, Task 7), Vehicle, VehicleDocument
   (Week 7 Task 1), VehicleExpense (Week 7 Task 2), VehicleDay (Week 7 Task 3),
   CashTransfer (Week 8 Task 1), ScrapNote (Week 8 Task 2),
+  Attendance, EmployeeAdjustment, EmployeeAdvance, Payroll (Week 11),
   MaintenanceOrder (Week 8 Task 3; its deliver = STATUS, its cancel keeps the
   "reason"). A branch's damaged-goods
   warehouse (Week 8 Task 2) = a CREATE of Inventory by the user who saved the
@@ -147,6 +148,9 @@ changes of an UPDATE
   related records and the lines (the lines are counted: "lines").
   password -> { "from": "***", "to": "***" } (never the hash).
   logo (Task 7) -> { "changed": true } (never the picture).
+  basicSalary / allowance / insuranceDeduction of an Employee (Week 11) ->
+  { "from": "***", "to": "***" } for a user without payroll.view (the line is
+  there: somebody changed the salary); the real numbers for the others.
   Nothing changed (the form was sent back as it was) -> changes null (the
   line is still written).
 

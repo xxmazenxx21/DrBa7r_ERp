@@ -8,11 +8,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../../generated/prisma/client.js';
 import { AuditAction, DocumentStatus } from '../../generated/prisma/enums.js';
 import { NumberingService } from '../numbering/numbering.service';
-import { sourceKeyOf } from '../journal/journal.service';
+import { JournalService, sourceKeyOf } from '../journal/journal.service';
 import { AccountsService } from '../accounts/accounts.service';
 import { AuditService } from '../audit/audit.service';
 import { auditChanges, auditChangesWithLines } from '../audit/audit-changes';
 import type { AuthUser } from '../guards/auth.guard';
+import { lockEmployees } from '../employees/employee-scope';
 import { advancesDeducted } from '../employee-advances/advance-deducted';
 import {
   assertBranchInScope,
@@ -33,7 +34,12 @@ import {
   nextMonth,
   toMonth,
 } from '../utils/document/month';
-import { calcLine, PayrollCalcLine, payrollTotals } from './payroll-calc';
+import {
+  calcLine,
+  PayrollCalcLine,
+  payrollTotals,
+  sameLines,
+} from './payroll-calc';
 import { CreatePayrollDto } from './dto/create-payroll.dto';
 import { UpdatePayrollDto } from './dto/update-payroll.dto';
 import { PayrollQueryDto } from './dto/payroll-query.dto';
@@ -88,7 +94,9 @@ const TX = { timeout: 30_000 };
  * مسير الرواتب PY (Week 11 decisions 7 - 11): a branch + a month, one line per
  * employee to pay, computed by calcLine() (payroll-calc.ts) from the data of
  * that moment and SAVED (a snapshot). A DRAFT never changes by itself:
- * POST /:id/recalculate replaces its lines. Branch scope by the payroll's
+ * POST /:id/recalculate replaces its lines. Posting = paying (ONE entry, 'PY');
+ * what is left of the advances and the month lock follow the status by
+ * themselves: both read the POSTED payrolls. Branch scope by the payroll's
  * branch. Lock order in every write: the payroll's row, the branch's row, the
  * employees' rows, then the numbering.
  */
@@ -97,6 +105,7 @@ export class PayrollService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly numbering: NumberingService,
+    private readonly journal: JournalService,
     private readonly accounts: AccountsService,
     private readonly audit: AuditService,
   ) {}
@@ -517,5 +526,120 @@ export class PayrollService {
       });
     }, TX);
     return ok('Payroll recalculated successfully', await this.getDetail(id));
+  }
+
+  // ------------------------------------------------------------ post / cancel
+
+  /**
+   * POST /:id/post (صرف الرواتب, decisions 8 and 9), ONE transaction:
+   * 1. DRAFT -> POSTED with a conditional update (twice -> 409 INVALID_STATUS).
+   * 2. The branch's row locked (its payrolls are posted one after the other: the
+   *    last installment of an advance is never taken by two months at once).
+   * 3. payDate and cashAccountId are set (400 on the field), the account is still
+   *    an active cash leaf.
+   * 4. The employees' rows locked: an attendance / adjustment / salary / advance
+   *    write that is running finishes first (and is seen in 5), a later one
+   *    waits and finds the month POSTED.
+   * 5. Every line computed again and compared with the SAVED ones: anything
+   *    different -> 400 field status: nobody pays numbers he didn't see.
+   * 6. No net below 0 (400 field lines).
+   * 7. The entry, dated payDate, built from the saved lines.
+   */
+  async post(id: string, user: AuthUser) {
+    await this.prisma.$transaction(async (tx) => {
+      await this.claimDraft(tx, id, user, 'posted', {
+        status: DocumentStatus.POSTED,
+        postedBy: user.sub,
+        postedDate: new Date(),
+      });
+      const payroll = await tx.payroll.findUniqueOrThrow({
+        where: { id },
+        include: { lines: { include: { advanceDeductions: true } } },
+      });
+      await this.lockBranch(tx, payroll.branchId);
+      for (const field of ['payDate', 'cashAccountId'] as const) {
+        if (!payroll[field]) {
+          throw badRequest(`${field} is required to post the payroll`, field);
+        }
+      }
+      await this.accounts.assertCashAccount(tx, payroll.cashAccountId!);
+
+      // Only the saved employees: when the set is not the same any more, step 5
+      // refuses the post anyway.
+      await lockEmployees(
+        tx,
+        payroll.lines.map((l) => l.employeeId),
+      );
+      const computed = await this.computeLines(
+        tx,
+        payroll.branchId,
+        payroll.month,
+        id,
+      );
+      if (!sameLines(payroll.lines, computed)) {
+        throw badRequest(
+          'The data changed since the last calculation: recalculate first',
+          'status',
+        );
+      }
+      const negative = computed.find((l) => l.calc.netSalary.lt(0));
+      if (negative) {
+        throw badRequest(
+          `Net salary of ${negative.fullName} is negative`,
+          'lines',
+        );
+      }
+      await this.journal.recordDocument(tx, 'PY', id, user.sub);
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.POST,
+        entityType: 'Payroll',
+        entityId: id,
+        entityCode: payroll.code,
+        branchId: payroll.branchId,
+      });
+    }, TX);
+    return ok('Payroll posted successfully', await this.getDetail(id));
+  }
+
+  /**
+   * POST /:id/cancel (إلغاء, decision 11), ONE transaction: POSTED -> CANCELLED
+   * (not POSTED -> 409) and the entry is reversed (same date). The installments
+   * go back to the advances and the month opens because the payroll is not
+   * POSTED any more: nothing else is written.
+   */
+  async cancel(id: string, user: AuthUser) {
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.payroll.updateMany({
+        where: {
+          id,
+          deletedAt: null,
+          status: DocumentStatus.POSTED,
+          ...branchWhere(user),
+        },
+        data: {
+          status: DocumentStatus.CANCELLED,
+          cancelledBy: user.sub,
+          cancelledDate: new Date(),
+        },
+      });
+      if (claimed.count === 0) {
+        throw await this.refuse(id, user, 'POSTED', 'cancelled');
+      }
+      const payroll = await tx.payroll.findUniqueOrThrow({
+        where: { id },
+        select: { code: true, branchId: true },
+      });
+      await this.journal.reverseDocument(tx, 'PY', id, user.sub);
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.CANCEL,
+        entityType: 'Payroll',
+        entityId: id,
+        entityCode: payroll.code,
+        branchId: payroll.branchId,
+      });
+    });
+    return ok('Payroll cancelled successfully', await this.getDetail(id));
   }
 }

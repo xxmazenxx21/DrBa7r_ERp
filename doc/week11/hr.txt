@@ -1,4 +1,4 @@
-HR API Documentation (الموارد البشرية) - Week 11 Prompt 1
+HR API Documentation (الموارد البشرية) - Week 11
 ==========================================================
 
 Base URL
@@ -192,15 +192,17 @@ C4) Delete (soft)
 Audit of C: CREATE / UPDATE / DELETE, entityType "EmployeeAdjustment", entityCode
 "<employee code> <month>".
 
-The month lock (decision 10): comes with the payroll (Prompt 2): after the payroll
-of a branch and month is posted, B1, B3, C1, C3 and C4 will answer 400 for that
-month. Today nothing is locked.
+The month lock (decision 10): while the payroll of the employee's branch for that month is
+POSTED, B1, B3, C1, C3 and C4 answer 400
+  { "statusCode": 400, "message": "The payroll of 2026-11 for this branch is POSTED: cancel it first",
+    "error": "Bad Request", "code": "BAD_REQUEST", "field": "date" }        ("month" for C)
+Cancelling the payroll opens the month again (doc/week11/payroll.txt B6, B7).
 
 =========================================================
 D. ADVANCES (سلف الموظفين, EA)
 =========================================================
 Money paid to an employee from a cash box / bank, taken back from his salary in
-monthly installments by the payroll (Prompt 2). Numbers EA-2026-000001 (by
+monthly installments by the payroll (doc/week11/payroll.txt). Numbers EA-2026-000001 (by
 advanceDate). DRAFT -> POSTED -> CANCELLED like every document.
 
 The advance object (POST, GET /:id, PATCH, post, cancel):
@@ -225,7 +227,7 @@ The advance object (POST, GET /:id, PATCH, post, cancel):
   "journalEntry": { "id": "cmx...", "code": "JE-2026-000046" }      null for a DRAFT
 }
 deducted / remaining are computed when read (never stored): cancelling a payroll
-gives its installments back by itself. Until Prompt 2 deducted is always "0.00".
+gives its installments back by itself.
 They mean something on a POSTED advance only (a DRAFT was not paid yet, a CANCELLED
 one is not owed any more: its remaining still shows the amount).
 The list has the same fields without the 4 "...ByUser" objects.
@@ -287,7 +289,7 @@ D6) Cancel
     POST /employee-advances/:id/cancel      (no body)
     201 "Employee advance cancelled successfully": the entry gets its reversal (same date).
     Not POSTED -> 409 "... only a POSTED employee advance can be cancelled".
-    Installments already taken (from Prompt 2 on) -> 400
+    Installments already taken -> 400
       { "statusCode": 400, "message": "This advance has installments in 2 POSTED payroll(s): cancel them first",
         "error": "Bad Request", "code": "BAD_REQUEST", "field": "status" }
 

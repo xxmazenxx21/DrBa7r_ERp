@@ -194,3 +194,36 @@ export function payrollTotals(
     netTotal: sum(lines.map((l) => l.netSalary)),
   };
 }
+
+/** A saved PayrollLine, as sameLines() reads it. */
+export type SavedLine = { employeeId: string } & {
+  [K in keyof Omit<PayrollCalcLine, 'advanceDeductions'>]: DecimalInput;
+} & { advanceDeductions: { advanceId: string; amount: DecimalInput }[] };
+
+/**
+ * Are the saved lines still what the calculation gives now (decision 8)? The
+ * same employees, EVERY number of each line, and the same installment of the
+ * same advances. The order of the lines doesn't matter.
+ */
+export function sameLines(
+  saved: SavedLine[],
+  computed: { employeeId: string; calc: PayrollCalcLine }[],
+): boolean {
+  if (saved.length !== computed.length) return false;
+  const savedOf = new Map(saved.map((l) => [l.employeeId, l]));
+  return computed.every(({ employeeId, calc }) => {
+    const line = savedOf.get(employeeId);
+    if (!line) return false;
+    const { advanceDeductions, ...numbers } = calc;
+    const taken = new Map(
+      line.advanceDeductions.map((a) => [a.advanceId, a.amount]),
+    );
+    return (
+      (Object.keys(numbers) as (keyof typeof numbers)[]).every((key) =>
+        D(line[key]).eq(numbers[key]),
+      ) &&
+      taken.size === advanceDeductions.length &&
+      advanceDeductions.every((a) => a.amount.eq(taken.get(a.advanceId) ?? -1))
+    );
+  });
+}

@@ -9,7 +9,8 @@ What is here
 ------------
   A. The formula, with the worked example
   B. The payroll           POST / GET /payrolls, GET / PATCH / DELETE /:id,
-                           POST /:id/recalculate
+                           POST /:id/recalculate, /:id/post, /:id/cancel,
+                           the entry, the month lock
   C. The month's summary   GET /attendance/summary
 Salary data, attendance, bonuses / penalties and advances: doc/week11/hr.txt.
 The 14 decisions: doc/week11/00-overview.txt.
@@ -19,6 +20,8 @@ Authentication & access
 All endpoints require:  Authorization: Bearer <access_token>
   GET   /payrolls, /payrolls/:id ...................... payroll.view
   POST  /payrolls, PATCH / DELETE /:id, /recalculate .. payroll.create
+  POST  /payrolls/:id/post ............................ payroll.post
+  POST  /payrolls/:id/cancel .......................... payroll.cancel
   GET   /attendance/summary ........................... attendance.view
 Default roles: مدير and محاسب have them all; the others none.
   - no / invalid / expired token -> 401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
@@ -182,7 +185,57 @@ B5) Recalculate (DRAFT only)
     Not a DRAFT -> 409 "... only a DRAFT payroll can be recalculated". Nobody left to pay
     -> 400 field branchId "No employee with a salary in this branch" (delete the draft).
 
-Audit of B: CREATE / UPDATE / DELETE, entityType "Payroll", entityCode the PY number.
+B6) Post = pay the salaries
+    POST /payrolls/:id/post        (no body)                            payroll.post
+    The backend computes every line AGAIN and compares it with the saved one: if anything
+    changed since (an employee, a salary, a setting, an absence, a penalty, an advance),
+    the post is refused: nobody pays numbers he didn't see. Then ONE entry, dated payDate,
+    built from the saved lines:
+      5208 الرواتب والأجور                 debit   earnedTotal
+      2103 التأمينات الاجتماعية المستحقة  credit  insuranceTotal
+      1107 سلف وعهد الموظفين              credit  advanceDeduction, one line per employee
+                                                  who has one (employeeId)
+      the cash account                    credit  netTotal
+      "رواتب مسير PY-2026-000001 - فرع المعادي - 2026-11", sourceType PY. A 0 line is
+      not written (no insurance, nothing left to pay).
+      e.g. 4,431.87 / 250.00 / أحمد 500.00 / بنك مصر 3,681.87
+    201 "Payroll posted successfully", the payroll object with journalEntry.
+    Errors (the payroll stays a DRAFT, nothing is saved), in this order:
+    - 409 INVALID_STATUS "This payroll is POSTED: only a DRAFT payroll can be posted"
+    - 400 BAD_REQUEST field payDate / cashAccountId "payDate is required to post the payroll"
+    - 400 DOES_NOT_EXIST / BAD_REQUEST field cashAccountId (deleted, or not cash any more)
+    - 400 { "statusCode": 400, "message": "The data changed since the last calculation: recalculate first",
+            "error": "Bad Request", "code": "BAD_REQUEST", "field": "status" }
+    - 400 BAD_REQUEST field lines "Net salary of كريم عادل is negative" (the first one by
+      name): lower the penalty, then recalculate
+    The balance of the cash account is not checked (it may go below zero, as everywhere).
+
+    What follows by itself once it is POSTED:
+    - the advances: deducted goes up, remaining goes down; the advance can't be cancelled
+      any more (hr.txt D6);
+    - the employee's balance and statement (1107): the installment is a credit;
+    - THE MONTH LOCK (decision 10): every write of attendance or of a bonus / penalty of
+      ANY employee of that branch in that month (also one with no salary) -> 400
+        { "statusCode": 400, "message": "The payroll of 2026-11 for this branch is POSTED: cancel it first",
+          "error": "Bad Request", "code": "BAD_REQUEST", "field": "date" }
+      field "date" from the attendance, "month" from the bonuses / penalties. A PATCH that
+      moves one INTO or OUT OF that month is refused too. The other months stay open. A
+      salary or a setting can still change: they count from the next payroll.
+
+B7) Cancel
+    POST /payrolls/:id/cancel      (no body)                            payroll.cancel
+    201 "Payroll cancelled successfully": the entry gets its reversal (same date), the
+    installments go back to the advances, the month opens. Then a new payroll can be made
+    for the same branch and month (PY-2026-000002).
+    Not POSTED -> 409 "This payroll is DRAFT: only a POSTED payroll can be cancelled".
+
+An employee with a line in a payroll that is not CANCELLED can't be deleted: DELETE
+/employees/:id -> 400 field id "Employee is used by 1 payroll(s) and cannot be deleted".
+
+Paying the insurance to the authority: a payment voucher with partyType ACCOUNT on
+acc-2103 (no new endpoint).
+
+Audit of B: CREATE / UPDATE / DELETE / POST / CANCEL, entityType "Payroll", entityCode the PY number.
 A recalculation = an UPDATE with the totals that changed and lines { from, to } (the
 number of employees).
 

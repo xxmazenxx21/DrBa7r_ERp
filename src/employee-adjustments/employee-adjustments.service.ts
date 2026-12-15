@@ -97,7 +97,7 @@ export class EmployeeAdjustmentsService {
     const created = await this.prisma.$transaction(async (tx) => {
       await lockEmployees(tx, [dto.employeeId]);
       await employeeInScope(tx, user, dto.employeeId);
-      await assertMonthOpen(tx, dto.employeeId, month);
+      await assertMonthOpen(tx, dto.employeeId, month, 'month');
       const row = await tx.employeeAdjustment.create({
         data: {
           employeeId: dto.employeeId,
@@ -161,8 +161,8 @@ export class EmployeeAdjustmentsService {
         dto.days !== undefined ? dto.days : dto.amount ? null : before.days;
       assertAmountOrDays(amount, days);
       await employeeInScope(tx, user, employeeId);
-      await assertMonthOpen(tx, before.employeeId, before.month);
-      await assertMonthOpen(tx, employeeId, month);
+      await assertMonthOpen(tx, before.employeeId, before.month, 'month');
+      await assertMonthOpen(tx, employeeId, month, 'month');
       const row = await tx.employeeAdjustment.update({
         where: { id },
         data: {
@@ -188,7 +188,7 @@ export class EmployeeAdjustmentsService {
     await this.prisma.$transaction(async (tx) => {
       await lockEmployees(tx, [found.employeeId]);
       const row = await this.getActive(tx, id, user);
-      await assertMonthOpen(tx, row.employeeId, row.month);
+      await assertMonthOpen(tx, row.employeeId, row.month, 'month');
       await tx.employeeAdjustment.update({
         where: { id },
         data: { deletedAt: new Date(), modifiedBy: user.sub },

@@ -429,6 +429,15 @@ SI-2026-000010, LC-2026-000001 cancelled, LC-2026-000002), inventory total 2737.
 In the income statement the costs of the goods ALREADY SOLD are in 5101 (costOfSales),
 and the difference of a cancelled purchase cost in 5102.
 
+THE BOOKS CHECK AND WEEK 11
+---------------------------
+DOCUMENTS_HAVE_ENTRIES also counts the employee advances (type "EA") and the payrolls (مسير
+الرواتب, type "PY"): a POSTED one must have its entry, a CANCELLED one its entry + the
+reversal. After the Week 11 story (W11-11): ok true, 40 documents (37 + EA-2026-000001,
+PY-2026-000001 cancelled, PY-2026-000002), the inventory as after Week 10.
+In the income statement the salaries are in 5208 الرواتب والأجور (operatingExpenses), at the
+PAY date: the salaries of November paid on 2026-12-07 are an expense of December.
+
 THE WEEK 6 STORY (requests.http "WEEK 6 - THE BIG TEST", token @w6mona)
 ---------------------------------------------------------
   W6-11a mona (محاسب) logs in: her 38 keys include reports.accounts

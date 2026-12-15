@@ -19,7 +19,7 @@ Last column = which DEFAULT role passes (a role edited later on the roles screen
 may differ): A = role-admin (مدير), C = role-accountant (محاسب),
 S = role-sales (بياع), K = role-storekeeper (أمين مخزن), V = role-viewer (عرض فقط).
 
-Endpoints: 273 (@Permissions 247, @PermissionsAny 8, @AnyUser 15, @Public 3)
+Endpoints: 275 (@Permissions 249, @PermissionsAny 8, @AnyUser 15, @Public 3)
 
 AppController   (src/app.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
@@ -437,3 +437,5 @@ PayrollController   (src/payroll/payroll.controller.ts)
   PATCH   /payrolls/:id                                payroll.create                                                             A C . . .
   DELETE  /payrolls/:id                                payroll.create                                                             A C . . .
   POST    /payrolls/:id/recalculate                    payroll.create                                                             A C . . .
+  POST    /payrolls/:id/post                           payroll.post                                                               A C . . .
+  POST    /payrolls/:id/cancel                         payroll.cancel                                                             A C . . .

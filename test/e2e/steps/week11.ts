@@ -8,7 +8,8 @@
  * "Today" is the fixed clock 2026-12-07 (test/e2e/env.ts).
  * Tokens: w11token (admin, مدير النظام), ctx.w6sara (sara, بياع, Nasr City:
  * no HR key).
- * Prompt 1: W11-0 ... W11-4; Prompt 2 Part A: W11-5, W11-6 (the payroll's draft).
+ * Prompt 1: W11-0 ... W11-4; Prompt 2: W11-5, W11-6 (the payroll's
+ * draft), W11-7 ... W11-11 (post, the month lock, cancel, a new one, the books).
  */
 import { expectError, expectStatus, id, list, text, type Json } from '../app';
 import { api, ctx } from '../context';
@@ -85,6 +86,29 @@ const payrollLine = (p: Json, employeeId: string) => {
     ]),
   };
 };
+
+/** The lines of an entry: [account, debit, credit, employee]. */
+const entryLines = (entry: Json) =>
+  list(entry.lines).map((l) => [
+    l.accountId,
+    Number(l.debit).toFixed(2),
+    Number(l.credit).toFixed(2),
+    l.employeeId,
+  ]);
+
+/** What أحمد owes (1107) and what is left of his advance. */
+const ahmedOwes = async () => [
+  (await get(`/employees/${ctx.w11ahmed}`)).balance,
+  (await get(`/employee-advances/${ctx.w11advance}`)).remaining,
+];
+
+/** JE-47 and JE-49: the payroll of Maadi paid from بنك مصر. */
+const payrollEntryLines = () => [
+  ['acc-5208', '4431.87', '0.00', null],
+  ['acc-2103', '0.00', '250.00', null],
+  ['acc-1107', '0.00', '500.00', ctx.w11ahmed],
+  [ctx.w8bank, '0.00', '3681.87', null],
+];
 
 const AHMED_LINE = {
   rates: [110, 13.75],
@@ -196,7 +220,7 @@ export function week11(): void {
     expect(await get('/settings')).toEqual(settings);
   });
 
-  it('W11-1 POST /employees/branch/:maadi «أحمد سمير» (hired 2024-03-01, @w11ahmed) and «كريم عادل» (hired 2026-11-16, @w11kareem) -> 201; PATCH /employees/:id/salary -> 200: أحمد 3000.00 / 300.00 / 250.00, كريم 2400.00 / 0.00 / 0.00, audit UPDATE Employee with the changes; no /employees answer (POST, PATCH, GET one, the list, the branch list) has basicSalary / allowance / insuranceDeduction. Refused: basicSalary -1 / 10.555 / null, an unknown field -> 400 VALIDATION_FAILED; an unknown employee -> 404; basicSalary in PATCH /employees/:id -> 400; sara (بياع) GET / PATCH .../salary -> 403', async () => {
+  it('W11-1 POST /employees/branch/:maadi «أحمد سمير» (hired 2024-03-01, @w11ahmed) and «كريم عادل» (hired 2026-11-16, @w11kareem) -> 201; PATCH /employees/:id/salary -> 200: أحمد 3000.00 / 300.00 / 250.00, كريم 2400.00 / 0.00 / 0.00, audit UPDATE Employee with the changes; no /employees answer (POST, PATCH, GET one, the list, the branch list) has basicSalary / allowance / insuranceDeduction. Refused: basicSalary -1 / 10.555 / null, an unknown field -> 400 VALIDATION_FAILED; an unknown employee -> 404; basicSalary in PATCH /employees/:id -> 400, branchId in it too (an employee never changes branch); a user with audit.view but no payroll.view sees the line of the salary in GET /audit-logs with every value "***"; sara (بياع) GET / PATCH .../salary -> 403', async () => {
     const employee = async (fullName: string, hireDate: string) => {
       const res = await post(`/employees/branch/${ctx.w2branch}`, {
         fullName,
@@ -241,6 +265,12 @@ export function week11(): void {
       'VALIDATION_FAILED',
       'basicSalary',
     );
+    expectError(
+      await patch(`/employees/${ctx.w11ahmed}`, { branchId: ctx.w3nasrBranch }),
+      400,
+      'VALIDATION_FAILED',
+      'branchId',
+    );
     expectError(await api().get(path, ctx.w6sara), 403, 'FORBIDDEN');
     expectError(
       await api().patch(path, { basicSalary: 1 }, ctx.w6sara),
@@ -268,10 +298,8 @@ export function week11(): void {
       ctx.w11ahmed,
       'أحمد سمير',
     ]);
-    const line = list(
-      (await get(`/audit-logs?entityType=Employee&entityId=${ctx.w11ahmed}`))
-        .items,
-    )[0];
+    const logPath = `/audit-logs?entityType=Employee&entityId=${ctx.w11ahmed}`;
+    const line = list((await get(logPath)).items)[0];
     expect([line.action, line.changes]).toEqual([
       'UPDATE',
       {
@@ -280,6 +308,42 @@ export function week11(): void {
         insuranceDeduction: { from: '0', to: '250' },
       },
     ]);
+
+    // audit.view without payroll.view: somebody changed the salary, no numbers
+    const role = await post('/roles', {
+      name: 'مراجع السجل',
+      permissions: ['audit.view'],
+    });
+    expectStatus(role, 201);
+    const auditor = await post('/users', {
+      username: 'auditor',
+      password: 'audit1234',
+      roleId: role.body.data.id,
+      branchId: ctx.w2branch,
+    });
+    expectStatus(auditor, 201);
+    const login = await post('/auth/login', {
+      username: 'auditor',
+      password: 'audit1234',
+    });
+    const seen = await api().get(logPath, id(login.body.data.access_token));
+    expectStatus(seen, 200);
+    const hidden = { from: '***', to: '***' };
+    expect(list(seen.body.data.items)[0]).toMatchObject({
+      id: line.id,
+      action: 'UPDATE',
+      changes: {
+        basicSalary: hidden,
+        allowance: hidden,
+        insuranceDeduction: hidden,
+      },
+    });
+    for (const gone of [
+      `/users/${id(auditor.body.data.id)}`,
+      `/roles/${id(role.body.data.id)}`,
+    ]) {
+      expectStatus(await api().delete(gone, ctx.w11token), 200);
+    }
 
     // the old answers never show the salary
     const renamed = await patch(`/employees/${ctx.w11ahmed}`, {
@@ -839,5 +903,365 @@ export function week11(): void {
     expectError(await bad(''), 400, 'VALIDATION_FAILED', 'month');
     expectError(await bad('month=2026-11&branchId=no-such'), 404, 'NOT_FOUND');
     expectError(await bad('month=2026-11', ctx.w6sara), 403, 'FORBIDDEN');
+  });
+
+  it('W11-7 The post is refused while something is missing or changed: payDate null -> 400 field payDate; cashAccountId null -> 400 field cashAccountId; كريم late 30 minutes on 2026-11-27 -> 400 field status "The data changed since the last calculation: recalculate first"; a penalty of 5000 on كريم, recalculated -> 400 field lines "Net salary of كريم عادل is negative"; each time the payroll stays a DRAFT with no entry. The record and the penalty deleted, recalculated -> the post -> 201 POSTED, JE-2026-000047 (2026-12-07, 4431.87): 5208 Dr 4431.87 / 2103 Cr 250.00 / 1107 أحمد Cr 500.00 / بنك مصر Cr 3681.87; أحمد owes 1000.00, his advance deducted 500.00, remaining 1000.00; sara -> 403', async () => {
+    const path = `/payrolls/${ctx.w11py1}`;
+    const refused = async (field: string, message: string) => {
+      expectError(
+        await post(`${path}/post`),
+        400,
+        'BAD_REQUEST',
+        field,
+        message,
+      );
+      expect(await get(path)).toMatchObject({
+        status: 'DRAFT',
+        postedDate: null,
+        journalEntry: null,
+      });
+    };
+    for (const [field, value] of [
+      ['payDate', '2026-12-07'],
+      ['cashAccountId', ctx.w8bank],
+    ]) {
+      expectStatus(await patch(path, { [field]: null }), 200);
+      await refused(field, `${field} is required to post the payroll`);
+      expectStatus(await patch(path, { [field]: value }), 200);
+    }
+    const late = await post('/attendance', {
+      date: '2026-11-27',
+      records: [
+        { employeeId: ctx.w11kareem, status: 'PRESENT', lateMinutes: 30 },
+      ],
+    });
+    expectStatus(late, 201);
+    await refused(
+      'status',
+      'The data changed since the last calculation: recalculate first',
+    );
+    expect(await ahmedOwes()).toEqual(['1500.00', '1500.00']);
+    const record = id(list(late.body.data.records)[0].id);
+    expectStatus(
+      await api().delete(`/attendance/${record}`, ctx.w11token),
+      200,
+    );
+    const penalty = await post('/employee-adjustments', {
+      employeeId: ctx.w11kareem,
+      month: '2026-11',
+      type: 'PENALTY',
+      amount: 5000,
+      reason: 'جزاء كبير',
+    });
+    expectStatus(penalty, 201);
+    const negative = await post(`${path}/recalculate`);
+    expectStatus(negative, 201);
+    expect(payrollLine(negative.body.data, ctx.w11kareem).result).toEqual([
+      '-3800.00',
+      '0.00',
+      '-3800.00',
+    ]);
+    await refused('lines', 'Net salary of كريم عادل is negative');
+    expectStatus(
+      await api().delete(
+        `/employee-adjustments/${id(penalty.body.data.id)}`,
+        ctx.w11token,
+      ),
+      200,
+    );
+    expectStatus(await post(`${path}/recalculate`), 201);
+    expectError(
+      await api().post(`${path}/post`, undefined, ctx.w6sara),
+      403,
+      'FORBIDDEN',
+    );
+
+    const posted = await post(`${path}/post`);
+    expectStatus(posted, 201);
+    expect(posted.body.message).toBe('Payroll posted successfully');
+    expect(posted.body.data).toMatchObject({
+      code: 'PY-2026-000001',
+      status: 'POSTED',
+      postedByUser: { username: 'admin' },
+      journalEntry: { code: 'JE-2026-000047' },
+    });
+    expect(totals(posted.body.data)).toEqual([
+      '4431.87',
+      '250.00',
+      '500.00',
+      '3681.87',
+    ]);
+    const entry = await get(
+      `/journal-entries/${text(posted.body.data.journalEntry.id)}`,
+    );
+    expect(entry).toMatchObject({
+      code: 'JE-2026-000047',
+      sourceType: 'PY',
+      sourceCode: 'PY-2026-000001',
+      status: 'POSTED',
+      totalDebit: '4431.87',
+    });
+    expect(text(entry.description)).toMatch(
+      /^رواتب مسير PY-2026-000001 - .+ - 2026-11$/,
+    );
+    expect(text(entry.entryDate).slice(0, 10)).toBe('2026-12-07');
+    expect(entryLines(entry)).toEqual(payrollEntryLines());
+    expect(await ahmedOwes()).toEqual(['1000.00', '1000.00']);
+    expect(await get(`/employee-advances/${ctx.w11advance}`)).toMatchObject({
+      deducted: '500.00',
+    });
+  });
+
+  it('W11-8 The month is locked: attendance of أحمد, or of سعيد (Maadi, no salary), on 2026-11-12 -> 400 field date "The payroll of 2026-11 for this branch is POSTED: cancel it first"; deleting a record -> 400 field date; a penalty on 2026-11, the bonus edited, moved or deleted -> 400 field month; 2026-12 stays open. EA-1 cancel -> 400 field status "This advance has installments in 1 POSTED payroll(s): cancel them first"; the payroll PATCH / DELETE / recalculate / post again -> 409; the same month again -> 409; أحمد and كريم deleted -> 400 "Employee is used by 1 payroll(s) and cannot be deleted". Nothing changed', async () => {
+    const locked =
+      'The payroll of 2026-11 for this branch is POSTED: cancel it first';
+    const attendance = await attendanceOf(ctx.w11ahmed);
+    const absent = (employeeId: string, date: string) =>
+      post('/attendance', {
+        date,
+        records: [{ employeeId, status: 'ABSENT' }],
+      });
+    const isLocked = (res: Awaited<ReturnType<typeof post>>, field: string) =>
+      expectError(res, 400, 'BAD_REQUEST', field, locked);
+    isLocked(await absent(ctx.w11ahmed, '2026-11-12'), 'date');
+    isLocked(await absent(ctx.w7driver, '2026-11-12'), 'date');
+    const row = list(
+      (await get(`/attendance?employeeId=${ctx.w11ahmed}`)).items,
+    )[0];
+    isLocked(
+      await api().delete(`/attendance/${id(row.id)}`, ctx.w11token),
+      'date',
+    );
+    isLocked(
+      await post('/employee-adjustments', {
+        employeeId: ctx.w11ahmed,
+        month: '2026-11',
+        type: 'PENALTY',
+        amount: 50,
+        reason: 'بعد الصرف',
+      }),
+      'month',
+    );
+    const bonus = list(
+      (await get('/employee-adjustments?month=2026-11&type=BONUS')).items,
+    )[0];
+    const bonusPath = `/employee-adjustments/${id(bonus.id)}`;
+    isLocked(await patch(bonusPath, { amount: 300 }), 'month');
+    isLocked(await patch(bonusPath, { month: '2026-12' }), 'month');
+    isLocked(await api().delete(bonusPath, ctx.w11token), 'month');
+    const december = await absent(ctx.w11ahmed, '2026-12-01');
+    expectStatus(december, 201);
+    expectStatus(
+      await api().delete(
+        `/attendance/${id(list(december.body.data.records)[0].id)}`,
+        ctx.w11token,
+      ),
+      200,
+    );
+
+    expectError(
+      await post(`/employee-advances/${ctx.w11advance}/cancel`),
+      400,
+      'BAD_REQUEST',
+      'status',
+      'This advance has installments in 1 POSTED payroll(s): cancel them first',
+    );
+    const path = `/payrolls/${ctx.w11py1}`;
+    for (const res of [
+      await patch(path, { notes: 'x' }),
+      await api().delete(path, ctx.w11token),
+      await post(`${path}/recalculate`),
+      await post(`${path}/post`),
+    ]) {
+      expectError(res, 409, 'INVALID_STATUS', 'status');
+    }
+    expectError(
+      await post('/payrolls', { branchId: ctx.w2branch, month: '2026-11' }),
+      409,
+      'ALREADY_EXISTS',
+      'month',
+    );
+    for (const employee of [ctx.w11ahmed, ctx.w11kareem]) {
+      expectError(
+        await api().delete(`/employees/${employee}`, ctx.w11token),
+        400,
+        'BAD_REQUEST',
+        'id',
+        'Employee is used by 1 payroll(s) and cannot be deleted',
+      );
+    }
+
+    expect(await attendanceOf(ctx.w11ahmed)).toEqual(attendance);
+    expect(
+      list((await get('/employee-adjustments')).items)
+        .map((a) => [a.month, a.type, a.amount, a.days])
+        .sort(),
+    ).toEqual([
+      ['2026-11', 'BONUS', '200', null],
+      ['2026-11', 'PENALTY', null, '1'],
+    ]);
+    expect(await ahmedOwes()).toEqual(['1000.00', '1000.00']);
+    expect((await get(path)).status).toBe('POSTED');
+  });
+
+  it('W11-9 POST /payrolls/:py1/cancel -> 201 CANCELLED, JE-2026-000048 (4431.87) = the mirror of JE-47 on the same date; أحمد owes 1500.00 again, his advance remaining 1500.00; cancel again -> 409; the month is open: أحمد ABSENT on 2026-11-12 -> 201, deleted -> 200; sara -> 403', async () => {
+    const path = `/payrolls/${ctx.w11py1}`;
+    expectError(
+      await api().post(`${path}/cancel`, undefined, ctx.w6sara),
+      403,
+      'FORBIDDEN',
+    );
+    const cancelled = await post(`${path}/cancel`);
+    expectStatus(cancelled, 201);
+    expect(cancelled.body.message).toBe('Payroll cancelled successfully');
+    expect(cancelled.body.data).toMatchObject({
+      status: 'CANCELLED',
+      cancelledByUser: { username: 'admin' },
+      journalEntry: { code: 'JE-2026-000047' },
+    });
+    const original = await get(
+      `/journal-entries/${text(cancelled.body.data.journalEntry.id)}`,
+    );
+    expect(original.status).toBe('CANCELLED');
+    const found = list(
+      (await get('/journal-entries?sourceType=PY')).items,
+    ).find((e) => text(e.code) === 'JE-2026-000048')!;
+    const reversal = await get(`/journal-entries/${id(found.id)}`);
+    expect([
+      reversal.status,
+      text(reversal.entryDate).slice(0, 10),
+      reversal.totalDebit,
+    ]).toEqual(['POSTED', '2026-12-07', '4431.87']);
+    expect(entryLines(reversal)).toEqual(
+      payrollEntryLines().map(([account, debit, credit, employee]) => [
+        account,
+        credit,
+        debit,
+        employee,
+      ]),
+    );
+    expect(await ahmedOwes()).toEqual(['1500.00', '1500.00']);
+    expectError(await post(`${path}/cancel`), 409, 'INVALID_STATUS', 'status');
+
+    const open = await post('/attendance', {
+      date: '2026-11-12',
+      records: [{ employeeId: ctx.w11ahmed, status: 'ABSENT' }],
+    });
+    expectStatus(open, 201);
+    expectStatus(
+      await api().delete(
+        `/attendance/${id(list(open.body.data.records)[0].id)}`,
+        ctx.w11token,
+      ),
+      200,
+    );
+    expect(await auditOf('Payroll')).toEqual([
+      ['CREATE', 'PY-2026-000001'],
+      ...Array<string[]>(9).fill(['UPDATE', 'PY-2026-000001']), // W11-5: 2, W11-6: 1, W11-7: 6
+      ['POST', 'PY-2026-000001'],
+      ['CANCEL', 'PY-2026-000001'],
+    ]);
+  });
+
+  it('W11-10 POST /payrolls again for the same branch and month -> 201 PY-2026-000002 (@w11py2) with the same lines and totals (4431.87 / 250.00 / 500.00 / 3681.87), posted -> JE-2026-000049 = the lines of JE-47; أحمد owes 1000.00, his advance remaining 1000.00; بنك مصر 813.13', async () => {
+    const created = await post('/payrolls', {
+      branchId: ctx.w2branch,
+      month: '2026-11',
+      payDate: '2026-12-07',
+      cashAccountId: ctx.w8bank,
+    });
+    expectStatus(created, 201);
+    const p = created.body.data;
+    ctx.w11py2 = id(p.id);
+    expect([p.code, p.status]).toEqual(['PY-2026-000002', 'DRAFT']);
+    expect(payrollLine(p, ctx.w11ahmed)).toEqual(AHMED_WITH_PENALTY);
+    expect(payrollLine(p, ctx.w11kareem)).toEqual(KAREEM_LINE);
+    expect(totals(p)).toEqual(['4431.87', '250.00', '500.00', '3681.87']);
+
+    const posted = await post(`/payrolls/${ctx.w11py2}/post`);
+    expectStatus(posted, 201);
+    expect(posted.body.data).toMatchObject({
+      status: 'POSTED',
+      journalEntry: { code: 'JE-2026-000049' },
+    });
+    const entry = await get(
+      `/journal-entries/${text(posted.body.data.journalEntry.id)}`,
+    );
+    expect(entryLines(entry)).toEqual(payrollEntryLines());
+    expect(await ahmedOwes()).toEqual(['1000.00', '1000.00']);
+    expect((await get(`/accounts/${ctx.w8bank}/ledger`)).closingBalance).toBe(
+      '813.13',
+    );
+    const payrolls = await get('/payrolls?month=2026-11');
+    expect(list(payrolls.items).map((x) => [x.code, x.status])).toEqual([
+      ['PY-2026-000002', 'POSTED'],
+      ['PY-2026-000001', 'CANCELLED'],
+    ]);
+  });
+
+  it('W11-11 The trial balance to 2026-12-07 -> 200, 24664.11 = 24664.11 (movement 63636.30), every account of the story; GET /accounts/integrity -> ok true, 40 documents (+ EA-1, PY-1, PY-2), the inventory as W10-11 (Maadi 2480.70 / 2480.68); the statement of أحمد: 1500.00 debit (EA-1), 500.00 credit (PY-1), 500.00 debit (its cancel), 500.00 credit (PY-2) -> 1000.00', async () => {
+    const d = await get('/accounts/trial-balance?dateTo=2026-12-07');
+    expect(
+      Object.fromEntries(
+        list(d.accounts).map((a) => [
+          text(a.code),
+          [a.balanceDebit, a.balanceCredit],
+        ]),
+      ),
+    ).toEqual({
+      '1101': ['2992.56', '0.00'], // الخزنة الرئيسية (- 1500 EA-1)
+      '110201': ['813.13', '0.00'], // بنك مصر (- 3681.87 PY-2)
+      '1103': ['4372.17', '0.00'], // العملاء
+      '1104': ['2737.06', '0.00'], // المخزون
+      '1105': ['222.60', '0.00'], // ضريبة المشتريات
+      '110601': ['0.00', '0.00'], // عهدة العربية
+      '1107': ['1000.00', '0.00'], // سلف وعهد الموظفين (أحمد)
+      '2101': ['0.00', '1483.60'], // الموردين
+      '2102': ['0.00', '533.05'], // ضريبة المبيعات
+      '2103': ['0.00', '250.00'], // التأمينات الاجتماعية المستحقة
+      '3101': ['0.00', '10000.00'], // رأس المال
+      '3102': ['0.00', '4930.00'], // أرصدة افتتاحية
+      '4101': ['0.00', '7405.00'], // المبيعات
+      '4102': ['1505.00', '0.00'], // مردودات المبيعات
+      '5101': ['4023.36', '0.00'], // تكلفة البضاعة المباعة
+      '5102': ['0.00', '62.46'], // فروق وتسويات المخزون
+      '5103': ['421.36', '0.00'], // الهالك والتالف
+      '5104': ['400.00', '0.00'], // مصروفات الضمان
+      '5201': ['250.00', '0.00'], // مصروفات عامة
+      '5202': ['1040.00', '0.00'], // وقود العربيات
+      '5203': ['450.00', '0.00'], // صيانة العربيات
+      '5207': ['5.00', '0.00'], // مصروفات بنكية
+      '5208': ['4431.87', '0.00'], // الرواتب والأجور
+    });
+    expect([
+      d.totals.debit,
+      d.totals.credit,
+      d.totals.balanceDebit,
+      d.totals.balanceCredit,
+      d.balanced,
+    ]).toEqual(['63636.30', '63636.30', '24664.11', '24664.11', true]);
+
+    const integrity = await get('/accounts/integrity');
+    expect(integrity.ok).toBe(true);
+    const checks = list(integrity.checks);
+    expect(new Set(checks.map((c) => c.ok))).toEqual(new Set([true]));
+    const named = (name: string) =>
+      checks.find((c) => text(c.name) === name)!.details;
+    expect(named('DOCUMENTS_HAVE_ENTRIES').documents).toBe(40); // 38 + PY-1, PY-2
+    const maadi = list(named('INVENTORY_VALUE').warehouses).find(
+      (w) => text(w.warehouseId) === ctx.w2warehouse,
+    )!;
+    expect([maadi.ledger, maadi.stockValue]).toEqual(['2480.70', '2480.68']);
+
+    const statement = await get(`/employees/${ctx.w11ahmed}/statement`);
+    expect(
+      list(statement.lines).map((l) => [l.debit, l.credit, l.balance]),
+    ).toEqual([
+      ['1500.00', '0.00', '1500.00'], // EA-1, 2026-11-05
+      ['0.00', '500.00', '1000.00'], // PY-1
+      ['500.00', '0.00', '1500.00'], // its cancel
+      ['0.00', '500.00', '1000.00'], // PY-2
+    ]);
+    expect(statement.closingBalance).toBe('1000.00');
   });
 }

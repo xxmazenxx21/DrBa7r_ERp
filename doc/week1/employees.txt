@@ -188,7 +188,8 @@ EMPLOYEES APIs
                 null CLEARS a nullable field: nationalId, jobTitle, hireDate,
                 drivingLicenseNumber, drivingLicenseExpiry ("hireDate": null
                 removes the date). null on fullName -> 400.
-                The branch can't be changed here.
+                The branch can't be changed: "branchId" -> 400 "property branchId
+                should not exist" (moving an employee to another branch is postponed).
 
    Request Example:
    {
@@ -225,6 +226,15 @@ EMPLOYEES APIs
    {
      "statusCode": 400,
      "message": "Employee is the driver of vehicle VEH-123456 (ن ص ر 1234)",
+     "error": "Bad Request",
+     "code": "BAD_REQUEST",
+     "field": "id"
+   }
+   Error Response (400 - he has a line in a payroll that is not CANCELLED (a DRAFT or
+   a POSTED one), Week 11; doc/week11/payroll.txt):
+   {
+     "statusCode": 400,
+     "message": "Employee is used by 1 payroll(s) and cannot be deleted",
      "error": "Bad Request",
      "code": "BAD_REQUEST",
      "field": "id"

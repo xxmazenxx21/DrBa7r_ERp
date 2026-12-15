@@ -299,7 +299,7 @@ Authorization: Bearer {{token}}
 # THE BIG TEST" (W6-0 ...), "WEEK 7 - THE BIG TEST" (W7-0 ... W7-30) and
 # "WEEK 8 - THE BIG TEST" (W8-0 ... W8-23), "WEEK 9 - THE BIG TEST"
 # (W9-0 ... W9-11), "WEEK 10 - THE BIG TEST" (W10-0 ... W10-11) and "WEEK 11 -
-# THE BIG TEST" (W11-0 ..., added prompt by prompt) come right after it and
+# THE BIG TEST" (W11-0 ... W11-11) come right after it and
 # continue on the same data; the MORE EXAMPLES sections (Weeks 2 - 10) run after
 # the last big-test step, in order, to the end of the file (see their first
 # note). Until Week 11 Prompt 3 their comments are the numbers right after
@@ -4070,6 +4070,15 @@ Authorization: Bearer {{w11token}}
   "basicSalary": 3000
 }
 
+### W11-1 Refused: nor the branch (an employee never changes branch) -> 400 VALIDATION_FAILED field branchId "property branchId should not exist"
+PATCH {{baseUrl}}/employees/{{w11ahmed.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "branchId": "{{w3nasrBranch.response.body.$.data.id}}"
+}
+
 ### W11-1 أحمد's salary data -> 200 "Employee salary updated successfully": 3000.00 / 300.00 / 250.00
 PATCH {{baseUrl}}/employees/{{w11ahmed.response.body.$.data.id}}/salary
 Content-Type: application/json
@@ -4101,6 +4110,58 @@ Authorization: Bearer {{w11token}}
 ### W11-1 sara (بياع: no payroll.view) -> 403 FORBIDDEN
 GET {{baseUrl}}/employees/{{w11ahmed.response.body.$.data.id}}/salary
 Authorization: Bearer {{w6sara}}
+
+### W11-1 A role that sees the audit log only -> 201 (@w11auditRole) ...
+# @name w11auditRole
+POST {{baseUrl}}/roles
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "name": "مراجع السجل",
+  "permissions": ["audit.view"]
+}
+
+### W11-1 ... its user -> 201 (@w11auditUser) ...
+# @name w11auditUser
+POST {{baseUrl}}/users
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "username": "auditor",
+  "password": "audit1234",
+  "roleId": "{{w11auditRole.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}"
+}
+
+### W11-1 ... logs in -> 201 (@w11auditor)
+# @name w11auditLogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "auditor",
+  "password": "audit1234"
+}
+
+@w11auditor = {{w11auditLogin.response.body.$.data.access_token}}
+
+### W11-1 The log of أحمد for him (audit.view, no payroll.view) -> 200: the UPDATE is there, basicSalary / allowance / insuranceDeduction { "from": "***", "to": "***" }
+GET {{baseUrl}}/audit-logs?entityType=Employee&entityId={{w11ahmed.response.body.$.data.id}}
+Authorization: Bearer {{w11auditor}}
+
+### W11-1 The same for the admin -> 200: basicSalary { "from": "0", "to": "3000" } ...
+GET {{baseUrl}}/audit-logs?entityType=Employee&entityId={{w11ahmed.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-1 The user deleted -> 200 ...
+DELETE {{baseUrl}}/users/{{w11auditUser.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-1 ... and the role -> 200
+DELETE {{baseUrl}}/roles/{{w11auditRole.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
 
 ### W11-2 Refused: an installment of 2000 on an advance of 1500 -> 400 BAD_REQUEST field installmentAmount "installmentAmount can't be greater than amount" (no EA number taken)
 POST {{baseUrl}}/employee-advances
@@ -4513,6 +4574,237 @@ Authorization: Bearer {{w11token}}
 
 ### W11-6 The month's summary -> 200, 3 employees by name: أحمد absent 2, paid leave 1, unpaid 0, late 90, overtime 240, bonuses { "200.00", "0.00" }, penalties { "0.00", "1.00" } (amount, days); سعيد and كريم all 0
 GET {{baseUrl}}/attendance/summary?month=2026-11&branchId={{w2branch.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-7 The draft without a pay date -> 200 ...
+PATCH {{baseUrl}}/payrolls/{{w11py1.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "payDate": null
+}
+
+### W11-7 Refused: no pay date -> 400 BAD_REQUEST field payDate "payDate is required to post the payroll" (cashAccountId null: the same on cashAccountId)
+POST {{baseUrl}}/payrolls/{{w11py1.response.body.$.data.id}}/post
+Authorization: Bearer {{w11token}}
+
+### W11-7 ... the pay date back -> 200
+PATCH {{baseUrl}}/payrolls/{{w11py1.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "payDate": "2026-12-07"
+}
+
+### W11-7 كريم 30 minutes late on 2026-11-27, by mistake -> 201 (@w11late)
+# @name w11late
+POST {{baseUrl}}/attendance
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "date": "2026-11-27",
+  "records": [
+    { "employeeId": "{{w11kareem.response.body.$.data.id}}", "status": "PRESENT", "lateMinutes": 30 }
+  ]
+}
+
+### W11-7 Refused: the saved numbers are old -> 400 BAD_REQUEST field status "The data changed since the last calculation: recalculate first" (still DRAFT, no entry)
+POST {{baseUrl}}/payrolls/{{w11py1.response.body.$.data.id}}/post
+Authorization: Bearer {{w11token}}
+
+### W11-7 The record deleted -> 200
+DELETE {{baseUrl}}/attendance/{{w11late.response.body.$.data.records[0].id}}
+Authorization: Bearer {{w11token}}
+
+### W11-7 A penalty of 5000 on كريم -> 201 (@w11big)
+# @name w11big
+POST {{baseUrl}}/employee-adjustments
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "employeeId": "{{w11kareem.response.body.$.data.id}}",
+  "month": "2026-11",
+  "type": "PENALTY",
+  "amount": 5000,
+  "reason": "جزاء كبير"
+}
+
+### W11-7 Recalculate -> 201, كريم earned and net -3800
+POST {{baseUrl}}/payrolls/{{w11py1.response.body.$.data.id}}/recalculate
+Authorization: Bearer {{w11token}}
+
+### W11-7 Refused: a net below 0 -> 400 BAD_REQUEST field lines "Net salary of كريم عادل is negative"
+POST {{baseUrl}}/payrolls/{{w11py1.response.body.$.data.id}}/post
+Authorization: Bearer {{w11token}}
+
+### W11-7 The penalty deleted -> 200 ...
+DELETE {{baseUrl}}/employee-adjustments/{{w11big.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-7 ... and recalculated -> 201, 4431.87 / 250 / 500 / 3681.87 again
+POST {{baseUrl}}/payrolls/{{w11py1.response.body.$.data.id}}/recalculate
+Authorization: Bearer {{w11token}}
+
+### W11-7 sara (بياع: no payroll.post) -> 403 FORBIDDEN
+POST {{baseUrl}}/payrolls/{{w11py1.response.body.$.data.id}}/post
+Authorization: Bearer {{w6sara}}
+
+### W11-7 Pay the salaries -> 201 "Payroll posted successfully", POSTED, journalEntry JE-2026-000047 (@w11paid)
+# @name w11paid
+POST {{baseUrl}}/payrolls/{{w11py1.response.body.$.data.id}}/post
+Authorization: Bearer {{w11token}}
+
+### W11-7 The entry -> 200: JE-2026-000047, 2026-12-07, 4431.87: 5208 الرواتب والأجور Dr 4431.87 / 2103 التأمينات Cr 250 / 1107 أحمد Cr 500 / 110201 بنك مصر Cr 3681.87
+GET {{baseUrl}}/journal-entries/{{w11paid.response.body.$.data.journalEntry.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-7 أحمد -> 200, balance "1000.00"
+GET {{baseUrl}}/employees/{{w11ahmed.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-7 His advance -> 200, deducted "500.00", remaining "1000.00"
+GET {{baseUrl}}/employee-advances/{{w11advance.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-8 Refused: the month is locked, أحمد ABSENT on 2026-11-12 -> 400 BAD_REQUEST field date "The payroll of 2026-11 for this branch is POSTED: cancel it first"
+POST {{baseUrl}}/attendance
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "date": "2026-11-12",
+  "records": [
+    { "employeeId": "{{w11ahmed.response.body.$.data.id}}", "status": "ABSENT" }
+  ]
+}
+
+### W11-8 Refused: سعيد too (Maadi, no salary: the lock is for the whole branch) -> 400 field date
+POST {{baseUrl}}/attendance
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "date": "2026-11-12",
+  "records": [
+    { "employeeId": "{{w7driver.response.body.$.data.id}}", "status": "ABSENT" }
+  ]
+}
+
+### W11-8 Refused: a new penalty on 2026-11 -> 400 BAD_REQUEST field month, the same message
+POST {{baseUrl}}/employee-adjustments
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "employeeId": "{{w11ahmed.response.body.$.data.id}}",
+  "month": "2026-11",
+  "type": "PENALTY",
+  "amount": 50,
+  "reason": "بعد الصرف"
+}
+
+### W11-8 Refused: the bonus edited -> 400 field month
+PATCH {{baseUrl}}/employee-adjustments/{{w11bonus.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "amount": 300
+}
+
+### W11-8 Refused: the bonus deleted -> 400 field month
+DELETE {{baseUrl}}/employee-adjustments/{{w11bonus.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-8 Refused: the advance cancelled -> 400 BAD_REQUEST field status "This advance has installments in 1 POSTED payroll(s): cancel them first"
+POST {{baseUrl}}/employee-advances/{{w11advance.response.body.$.data.id}}/cancel
+Authorization: Bearer {{w11token}}
+
+### W11-8 Refused: the payroll edited -> 409 INVALID_STATUS "This payroll is POSTED: only a DRAFT payroll can be edited" (recalculate, post: the same)
+PATCH {{baseUrl}}/payrolls/{{w11py1.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "notes": "x"
+}
+
+### W11-8 Refused: the payroll deleted -> 409 INVALID_STATUS
+DELETE {{baseUrl}}/payrolls/{{w11py1.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-8 Refused: أحمد deleted -> 400 BAD_REQUEST field id "Employee is used by 1 payroll(s) and cannot be deleted"
+DELETE {{baseUrl}}/employees/{{w11ahmed.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-9 Cancel the payroll -> 201 "Payroll cancelled successfully", CANCELLED; JE-2026-000047 is CANCELLED, JE-2026-000048 (4431.87) is its mirror
+POST {{baseUrl}}/payrolls/{{w11py1.response.body.$.data.id}}/cancel
+Authorization: Bearer {{w11token}}
+
+### W11-9 The entries of the payrolls -> 200, 2: JE-2026-000048 POSTED (the reversal), JE-2026-000047 CANCELLED
+GET {{baseUrl}}/journal-entries?sourceType=PY
+Authorization: Bearer {{w11token}}
+
+### W11-9 أحمد -> 200, balance "1500.00" (the installment came back)
+GET {{baseUrl}}/employees/{{w11ahmed.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-9 His advance -> 200, deducted "0.00", remaining "1500.00"
+GET {{baseUrl}}/employee-advances/{{w11advance.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-9 The month is open again: أحمد ABSENT on 2026-11-12 -> 201 (@w11open) ...
+# @name w11open
+POST {{baseUrl}}/attendance
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "date": "2026-11-12",
+  "records": [
+    { "employeeId": "{{w11ahmed.response.body.$.data.id}}", "status": "ABSENT" }
+  ]
+}
+
+### W11-9 ... and deleted -> 200
+DELETE {{baseUrl}}/attendance/{{w11open.response.body.$.data.records[0].id}}
+Authorization: Bearer {{w11token}}
+
+### W11-10 A new payroll for the same branch and month -> 201, PY-2026-000002 DRAFT (@w11py2), the same numbers: 4431.87 / 250 / 500 / 3681.87
+# @name w11py2
+POST {{baseUrl}}/payrolls
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "month": "2026-11",
+  "payDate": "2026-12-07",
+  "cashAccountId": "{{w8bank.response.body.$.data.id}}"
+}
+
+### W11-10 Pay it -> 201 POSTED, JE-2026-000049 = the lines of JE-2026-000047
+POST {{baseUrl}}/payrolls/{{w11py2.response.body.$.data.id}}/post
+Authorization: Bearer {{w11token}}
+
+### W11-10 بنك مصر -> 200, closingBalance "813.13" (4495.00 - 3681.87)
+GET {{baseUrl}}/accounts/{{w8bank.response.body.$.data.id}}/ledger
+Authorization: Bearer {{w11token}}
+
+### W11-11 The trial balance -> 200, balanced: 24664.11 = 24664.11 (movement 63636.30); 1101 2992.56 · 110201 813.13 · 1107 1000.00 · 2103 250.00 Cr · 5208 4431.87, the rest as W10-11
+GET {{baseUrl}}/accounts/trial-balance
+Authorization: Bearer {{w11token}}
+
+### W11-11 The integrity check -> 200, ok true, DOCUMENTS_HAVE_ENTRIES 40 documents (38 + PY-1, PY-2)
+GET {{baseUrl}}/accounts/integrity
+Authorization: Bearer {{w11token}}
+
+### W11-11 The statement of أحمد -> 200, 4 lines: 1500.00 debit (EA-1) · 500.00 credit (PY-1) · 500.00 debit (its cancel) · 500.00 credit (PY-2); closingBalance "1000.00"
+GET {{baseUrl}}/employees/{{w11ahmed.response.body.$.data.id}}/statement
 Authorization: Bearer {{w11token}}
 
 ### =====================================================================

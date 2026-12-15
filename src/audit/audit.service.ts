@@ -3,6 +3,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { AuditAction } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthUser } from '../guards/auth.guard';
+import { hideSalary } from '../employees/salary-fields';
 import { ok } from '../utils/response/response';
 import { pageArgs, paginated } from '../utils/pagination/pagination';
 import { AuditLogQueryDto } from './dto/audit-log-query.dto';
@@ -91,8 +92,11 @@ export class AuditService {
     });
   }
 
-  /** GET /audit-logs: newest first, paginated, not branch-scoped (audit.view sees everything). */
-  async findAll(query: AuditLogQueryDto) {
+  /**
+   * GET /audit-logs: newest first, paginated, not branch-scoped (audit.view sees everything,
+   * but the salary numbers of an Employee: those need payroll.view, hideSalary()).
+   */
+  async findAll(query: AuditLogQueryDto, user: AuthUser) {
     const createdAt: Prisma.DateTimeFilter = {};
     if (query.dateFrom) createdAt.gte = cairoDayStart(query.dateFrom);
     if (query.dateTo) {
@@ -133,7 +137,11 @@ export class AuditService {
     ]);
     return ok(
       'Audit logs returned successfully',
-      paginated(items, total, query),
+      paginated(
+        items.map((line) => hideSalary(line, user)),
+        total,
+        query,
+      ),
     );
   }
 }

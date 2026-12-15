@@ -44,7 +44,8 @@ import {
   buildVehicleExpenseEntry,
 } from './fleet-entries';
 import { buildPurchaseCostEntry } from './purchase-cost-entries';
-import { buildEmployeeAdvanceEntry } from './hr-entries';
+import { buildEmployeeAdvanceEntry, buildPayrollEntry } from './hr-entries';
+import { monthText } from '../utils/document/month';
 import type { StockResult } from '../stock/stock.service';
 
 type Tx = Prisma.TransactionClient;
@@ -147,7 +148,7 @@ type TradeDocumentType = 'PI' | 'PR' | 'SI' | 'SR';
  * (Week 7 Task 2) + vehicle day VD (Week 7 Task 3) + cash transfer CT
  * (Week 8 Task 1) + scrap note SW (Week 8 Task 2) + maintenance order MO
  * (Week 8 Task 3) + purchase cost LC (Week 10 Task 3) +
- * employee advance EA (Week 11).
+ * employee advance EA and payroll PY (Week 11).
  */
 export type EntryDocumentType =
   | TradeDocumentType
@@ -161,7 +162,8 @@ export type EntryDocumentType =
   | 'SW'
   | 'MO'
   | 'LC'
-  | 'EA';
+  | 'EA'
+  | 'PY';
 
 /**
  * A maintenance order that was delivered, as the document it is for the
@@ -294,8 +296,8 @@ const fail = (message: string, code: ErrorCode, field: string) =>
  *   'VX' / 'VD' (vehicle expense / day, fleet-entries.ts, Week 7 Tasks 2, 3)
  *   'CT' (cash transfer, cash-entries.ts, Week 8 Task 1), 'SW' (scrap
  *   note, service-entries.ts, Week 8 Task 2), 'LC' (purchase cost,
- *   purchase-cost-entries.ts, Week 10 Task 3) and 'EA' (employee advance,
- *   hr-entries.ts, Week 11).
+ *   purchase-cost-entries.ts, Week 10 Task 3), 'EA' (employee advance) and
+ *   'PY' (payroll), both hr-entries.ts, Week 11.
  * - recordStockAdjustment(tx, result, 'OPENING' | 'ADJUSTMENT', userId): the
  *   entry of POST / PATCH / DELETE product-inventory (Task 5).
  * - recordPartyOpening / replacePartyOpening: the opening balance of a
@@ -840,7 +842,9 @@ export class JournalService {
                       ? await this.purchaseCostEntryInput(tx, id, userId)
                       : type === 'EA'
                         ? await this.employeeAdvanceEntryInput(tx, id, userId)
-                        : await this.tradeEntryInput(tx, type, id, userId);
+                        : type === 'PY'
+                          ? await this.payrollEntryInput(tx, id, userId)
+                          : await this.tradeEntryInput(tx, type, id, userId);
   }
 
   /** Writes the entry, unless every amount is 0 (then nothing, null). */
@@ -1139,6 +1143,32 @@ export class JournalService {
     });
   }
 
+  /** PY (Week 11): the payroll as posting stored it: the header and its lines. */
+  private async payrollEntryInput(
+    tx: Tx,
+    id: string,
+    userId: string,
+  ): Promise<RecordEntryInput> {
+    const doc = await tx.payroll.findUniqueOrThrow({
+      where: { id },
+      include: {
+        branch: { select: { name: true } },
+        lines: {
+          orderBy: [{ employee: { fullName: 'asc' } }, { employeeId: 'asc' }],
+        },
+      },
+    });
+    this.assertHasEffect('PY', doc);
+    return buildPayrollEntry({
+      ...doc,
+      date: doc.payDate!, // a posted payroll always has both
+      cashAccountId: doc.cashAccountId!,
+      month: monthText(doc.month),
+      branchName: doc.branch.name,
+      userId,
+    });
+  }
+
   /** CT (Week 8 Task 1): the cash transfer + the names of its two accounts. */
   private async cashTransferEntryInput(
     tx: Tx,
@@ -1285,7 +1315,7 @@ export class JournalService {
    * CANCELLED and a reversing entry with the same date is POSTED.
    * PI PR SI SR ST SW MO LC: the reversal's INVENTORY lines = the document's CANCEL
    * movements, the difference -> one 5102 line (cancelReversalLines, rule 7).
-   * RV PV VX VD CT (no stock): the pure mirror (reverseBySource). SC has no cancel.
+   * RV PV VX VD CT EA PY (no stock): the pure mirror (reverseBySource). SC has no cancel.
    * A document with no entry (posted before Task 4 and not backfilled yet)
    * -> nothing, null. Already reversed -> that reversal (idempotent).
    */
@@ -1302,7 +1332,8 @@ export class JournalService {
       type === 'VX' ||
       type === 'VD' ||
       type === 'CT' ||
-      type === 'EA'
+      type === 'EA' ||
+      type === 'PY'
     ) {
       return this.reverseBySource(tx, type, id, userId);
     }

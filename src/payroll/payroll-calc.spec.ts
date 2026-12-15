@@ -1,6 +1,11 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import type { AttendanceStatus } from '../../generated/prisma/enums.js';
-import { calcLine, PayrollCalcInput, payrollTotals } from './payroll-calc';
+import {
+  calcLine,
+  PayrollCalcInput,
+  payrollTotals,
+  sameLines,
+} from './payroll-calc';
 
 // The formula of Week 11 decision 4 (doc/week11/payroll.txt). "أحمد" and "كريم"
 // = the worked example of the task list, November 2026.
@@ -321,5 +326,57 @@ describe('payrollTotals', () => {
       t.netTotal.toFixed(2),
     ]).toEqual([2, '4431.87', '250.00', '500.00', '3681.87']);
     expect(payrollTotals([]).netTotal.toNumber()).toBe(0);
+  });
+});
+
+describe('sameLines (posting computes again, decision 8)', () => {
+  const computed = [
+    { employeeId: 'ahmed', calc: calcLine(ahmed) },
+    { employeeId: 'kareem', calc: calcLine(plain) },
+  ];
+  /** As the database gives them back: "220" for 220.00, in any order. */
+  const saved = () =>
+    computed
+      .map(({ employeeId, calc }) => ({
+        employeeId,
+        ...calc,
+        advanceDeductions: calc.advanceDeductions.map((a) => ({ ...a })),
+      }))
+      .reverse();
+
+  it('nothing changed -> true, whatever the order', () => {
+    expect(sameLines(saved(), computed)).toBe(true);
+  });
+
+  it('one employee more, less, or another one -> false', () => {
+    expect(sameLines(saved().slice(1), computed)).toBe(false);
+    expect(sameLines(saved(), computed.slice(1))).toBe(false);
+    const other = saved();
+    other[0].employeeId = 'mona';
+    expect(sameLines(other, computed)).toBe(false);
+  });
+
+  it('ANY number of a line -> false, also one that moves no money (a paid leave)', () => {
+    const keys = Object.keys(computed[0].calc).filter(
+      (k) => k !== 'advanceDeductions',
+    );
+    expect(keys).toHaveLength(19); // every computed column of PayrollLine
+    for (const key of keys) {
+      const lines = saved();
+      Object.assign(lines[1], { [key]: 0.01 });
+      expect([key, sameLines(lines, computed)]).toEqual([key, false]);
+    }
+  });
+
+  it('the same sum taken from another advance, or split -> false', () => {
+    const lines = saved();
+    lines[1].advanceDeductions[0].advanceId = 'ea2';
+    expect(sameLines(lines, computed)).toBe(false);
+    const split = saved();
+    split[1].advanceDeductions.push({
+      advanceId: 'ea2',
+      amount: new Prisma.Decimal(0),
+    });
+    expect(sameLines(split, computed)).toBe(false);
   });
 });

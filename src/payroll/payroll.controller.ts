@@ -61,4 +61,16 @@ export class PayrollController {
   recalculate(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.payrolls.recalculate(id, user);
   }
+
+  @Post(':id/post')
+  @Permissions(P.PAYROLL_POST)
+  post(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.payrolls.post(id, user);
+  }
+
+  @Post(':id/cancel')
+  @Permissions(P.PAYROLL_CANCEL)
+  cancel(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.payrolls.cancel(id, user);
+  }
 }
