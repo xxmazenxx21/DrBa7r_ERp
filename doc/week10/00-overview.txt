@@ -1,0 +1,231 @@
+ERP API - Week 10 Overview (Landed cost: مصاريف الشراء)
+=======================================================
+
+>>> Frontend: read doc/FRONTEND_WEEK10_READ_FIRST.txt first (everything new or
+>>> changed in Week 10), then this file.
+>>> Every change to an earlier week's module / doc is logged in
+>>> doc/week10/CHANGES_TO_PREVIOUS_WEEKS.txt.
+
+The Week 10 files:
+  doc/FRONTEND_WEEK10_READ_FIRST.txt        what changed (PART 0) and the new screens
+  doc/week10/00-overview.txt                this file: why, the 12 decisions, the worked
+                                            example, the story, the tasks
+  doc/week10/landed-cost.txt                the rules: the allocation, the share still in
+                                            the warehouse (with its 4 examples), the stock
+                                            movements, the rounding
+  doc/week10/CHANGES_TO_PREVIOUS_WEEKS.txt  every change to Weeks 1 - 9
+  doc/week5/permissions.txt                 who may call EVERY endpoint (generated from the
+                                            code; it stays in doc/week5 and lists all weeks)
+  (added by the next tasks: doc/week10/purchase-costs.txt = the API of the
+  document, Task 2; doc/week10/week10flow.txt = the whole story, Task 5)
+
+The task list is doc/week10/Week_10_Tasks.pdf (5 tasks).
+Week 6 Tasks 10 and 11 stay postponed: the owner decides when.
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+
+Why this week
+-------------
+The owner's father asked: «المورد بعتلي بضاعة، ودفعت شحن وجمارك وتخليص لحد ما
+دخلت المخزن. البضاعة مكلفاني كام فعلًا؟». Today a purchase invoice records the
+price of the goods and the tax only. If the shipping is recorded as a normal
+expense (a manual entry or a payment voucher on 5201), the cost of the item
+in the stock is LOWER than the truth and the profit in the reports is HIGHER
+than the truth.
+
+The idea
+--------
+ONE new document: مصاريف شراء (PurchaseCost, code LC-2026-000001), linked to
+ONE POSTED purchase invoice. When it is posted its amount is spread over the
+invoice's STOCK lines; the part of the goods STILL in the warehouse raises
+their average cost (1104), the part of the goods that already left goes to
+5101 (cost of goods sold). No old document changes.
+
+  purchase invoice  ->  purchase cost LC   ->  spread over the  ->  still in the     ->  already gone
+  (POSTED)              shipping, customs,      lines (by value      warehouse:            (sold ...):
+                        clearance ...           or quantity)         raises the            5101
+                                                                     average (1104)
+
+                         TODAY                           AFTER WEEK 10
+  shipping / customs     a manual entry / a PV on 5201   a «مصاريف شراء» document on the invoice
+  the item's cost        the purchase price only         the price + its share of the costs
+  goods sold before      get no share at all             their share goes to 5101
+  the costs arrived
+  the profit             higher than the truth           right: the average includes the costs
+
+
+The worked example (PI-2026-000002 of Week 9)
+--------------------------------------------
+The purchase invoice PI-2026-000002 of «شركة النيل للأدوات» entered the Maadi
+warehouse: paste (معجون) 12 pieces x 20 = 240, electric brush (فرشة كهربائية)
+2 x 380 = 760. Then two cost documents came:
+
+  document                      how                                       paste          electric
+  LC-1 shipping 150,            by VALUE: 150 x 240 / 1000, the           36.00          114.00
+  before any sale               electric takes the rest
+                                still in the warehouse = 100%             36 -> 1104     114 -> 1104
+                                (nothing left)
+                                the new average: (40 x 23.5 + 36) / 40    24.4           418.5
+                                · (4 x 390 + 114) / 4
+  SI-10 sale                    10 paste and 3 electric sold              40 -> 30       4 -> 1
+  LC-2 customs 200 +            by VALUE: 250 x 240 / 1000, the           60.00          190.00
+  clearance 50                  electric takes the rest
+                                still in the warehouse: 30 / 40 = 0.75    45.00 -> 1104  47.50 -> 1104
+                                · 1 / 4 = 0.25
+                                the rest = the share of what was sold     15.00 -> 5101  142.50 -> 5101
+                                the average: (30 x 24.4 + 45) / 30        25.9           466
+                                · 418.5 + 47.5
+
+Why 30 / 40 and not 30 / 12? The weighted average MIXES the 12 new pieces
+with the 28 that were already there: we have 40 pieces at ONE average, and
+the 10 sold were taken from all 40, not only from the 12. So the part of
+this batch still in the warehouse = 30 / 40 = 75%. Had the costs been known
+on the day of the purchase, those 10 pieces would have been sold at a
+higher cost by exactly the 15.00 that now goes to 5101.
+
+
+The 12 decisions (taken by the owner; don't change them without asking)
+----------------------------------------------------------------------
+ 1. The document: «مصاريف شراء» (PurchaseCost, code LC-2026-000001), linked to
+    ONE POSTED purchase invoice. More than one document per invoice is allowed
+    (the shipping bill comes, then the customs bill). Statuses: DRAFT ->
+    POSTED -> CANCELLED. The branch and the warehouse are the invoice's.
+ 2. The lines: one line per item: SHIPPING شحن, CUSTOMS جمارك, CLEARANCE
+    تخليص, INSURANCE تأمين, LOADING تحميل وتفريغ, OTHER أخرى. The amount > 0,
+    2 decimals, in the base currency (EGP). 1 to 20 lines.
+ 3. The payment: exactly ONE of cashAccountId (a cash box or a bank, an isCash
+    account) or supplierId (on credit to a supplier: the shipping company, the
+    clearing agent, or the supplier of the goods). The same checks and
+    messages as the vehicle expense (VX).
+ 4. The allocation: over the invoice's STOCK lines only (the services stay
+    out). VALUE (the default): weight = stockUnitCost x baseQuantity, i.e. what
+    really entered the stock after the discount and in the base currency.
+    QUANTITY: weight = the number of pieces. With spreadByWeight in the
+    invoice-line id order, the last line takes the rest. All weights 0 (free
+    goods) -> 400, use QUANTITY.
+ 5. Still in the warehouse (اللي لسه في المخزن): for each line, share = the
+    product of (balance after / balance before) over every movement that took
+    this product OUT of this warehouse after the line's purchase movement.
+    Stock part = m2(line share x share), the rest -> 5101.
+ 6. Posting: the stock part raises the average:
+    q4((quantity x average + part) / quantity), the quantity does not change.
+    The entry: 1104 debit (the sum of the stock parts, with the warehouse) ·
+    5101 debit (the sum of the rest) · the cash account or 2101 credit (the
+    total). The date = the document's date, the branch = the invoice's.
+ 7. Cancelling: for each line whose share went to the stock, "still in the
+    warehouse" is computed again from ITS cost movement, and only that part is
+    taken off the average. The reversing entry takes the stock value from the
+    cancel movements; the difference (what was charged on the goods sold) goes
+    to 5102, like any cancel cost difference (Week 4 rule). Never more than the
+    value of the balance is taken off, so the average is never negative.
+ 8. The stock movement: two new types LANDED_COST and LANDED_COST_CANCEL.
+    Quantity 0, unitCost 0, the value in totalCost (+ or -), avgCostAfter =
+    the new average. The rule "balance = the sum of the quantities" stays.
+ 9. Dates and branch: the document's date is not before the invoice's date. A
+    user limited to one branch can't link an invoice of another branch (403,
+    like Week 8).
+10. The purchase invoice: its cancel is refused (400) while a POSTED purchase
+    cost points to it, exactly like a return. A purchase return itself is
+    allowed (the goods go back at the average that includes the costs). The
+    invoice screen shows, for each line, its share of the costs and the
+    "landed cost of one piece" (التكلفة الواصلة للقطعة).
+11. Permissions and cost: 4 permissions purchase-costs.view / .create / .post /
+    .cancel (group المشتريات), for مدير and محاسب only (92 -> 96; roles 94 /
+    63 / 14 / 15 / 11). 4 new COST_FIELDS: landedCost, landedUnitCost,
+    stockCost, cogsCost. Its spec list is the ONLY old number allowed to
+    change besides the permission counts.
+12. No tax: the cost lines carry no VAT, like the vehicle expense. A VAT on the
+    shipping that can be reclaimed is recorded with a manual entry on 1105.
+    No new account: 35 as before.
+
+What does NOT change
+--------------------
+The purchase invoice itself (its numbers, stockUnitCost, its entry), the
+returns, the sales, the tax, the VAT report, the accounts (35). Every old
+document stays as it is. The only thing that changes: the item's average
+from the moment a purchase cost is posted, and that is exactly the idea.
+
+Postponed (not in Week 10)
+--------------------------
+- A tax on the cost lines (e.g. the reclaimable VAT of the customs).
+- Costs in a foreign currency (EGP only today).
+- One cost document on more than one invoice (a container with two
+  shipments). Today: one document per invoice.
+- Allocation by weight or volume (the product has no weight).
+- Goods moved to another warehouse before the costs: their share goes to
+  5101, not to the other warehouse.
+- Estimated costs at purchase time before the real bill arrives.
+
+
+The story (continues after W9-11; every document on 2026-12-07, Maadi)
+-----------------------------------------------------------------------
+ 1. A new supplier «شركة السريع للشحن». Purchase cost LC-2026-000001:
+    shipping 150 on credit to السريع, on PI-2, by VALUE. Posted before any
+    sale, so the whole amount went to the stock.
+ 2. الأمل bought on credit 10 paste and 3 electric brushes: SI-2026-000010.
+ 3. LC-2026-000002: customs 200 + clearance 50, paid from the main cash box
+    1101. Posted after the sale, so part went to the stock and part to 5101.
+ 4. Cancelling PI-2 is refused: it has POSTED purchase costs.
+ 5. The shipping bill was wrong, so LC-1 is cancelled. What is still in the
+    warehouse of its share is taken off the average, the rest goes to 5102.
+ 6. A draft LC-2026-000003 (loading 30 on النيل, by QUANTITY) is made and
+    deleted.
+ 7. PI-2 shows the landed cost of each piece, the purchase-costs report, and
+    the trial balance and the books are sound.
+
+  LC-1 150 (cancelled) · SI-10 2,349.00 · LC-2 250 = 92.50 stock + 157.50 COGS ·
+  Paste 30 @ 25 · Electric 1 @ 437.5 · Trial balance 24,414.11 = 24,414.11
+
+The big test: requests.http "WEEK 10 - THE BIG TEST" = npm run test:e2e
+(test/e2e/steps/week10.ts), W10-0 ... W10-11, added task by task. The new ctx
+names: w10token, w10shipper (شركة السريع للشحن), w10lc1, w10si10, w10lc2; the
+products w7paste (معجون) and w8electric (فرشة كهربائية); the invoice w9pi2.
+
+
+The 5 tasks
+-----------
+  #  task                              e2e               what
+  1  setup + the rules                 W10-0             the migration week10_landed_cost (the whole
+                                                         schema of the week), the 4 permissions,
+                                                         COST_FIELDS, the pure rules (allocate,
+                                                         onHandShare, splitCost), StockService.addCost
+                                                         / removeCost / movementsAfter
+  2  the document (the draft)          W10-1, W10-2      create, list, get, PATCH, delete; the
+                                                         allocation computed and saved on every save
+  3  post and cancel (the riskiest)    W10-3 ... W10-8   the stock, the entry, the reversing cancel, the
+                                                         invoice cancel refused, the supplier / cash box
+                                                         locks
+  4  the invoice + the report +        W10-9 ... W10-11  the landed cost in the purchase invoice, the
+     the books                                           purchase-costs report, the integrity check
+  5  docs + week10flow + the big test  all, twice        no new feature
+
+Endpoints: 242 -> 250 (the document 5, post / cancel 2, the report 1).
+Permissions 92 -> 96. Accounts: 35 as before. e2e: 214 + 12 new steps = 226
+passed + 1 skipped (W6-20).
+
+
+Task 1 (done): what it made
+---------------------------
+- The migration week10_landed_cost (ADD only): the enum values DocumentType
+  LC, JournalSource LC, StockMovementType LANDED_COST / LANDED_COST_CANCEL;
+  the enums PurchaseCostType and CostAllocationMethod; the tables
+  PurchaseCost, PurchaseCostLine, PurchaseCostAllocation
+  (prisma/models/purchaseCost.prisma); the 4 keys appended to the stored roles
+  مدير and محاسب. Checked on a copy of the W2 ... W9 data: every old row of
+  every old table identical, only the two role lists got the 4 keys at the
+  end.
+- The 4 permissions (group المشتريات, 14 keys there now):
+    purchase-costs.view    عرض مصاريف الشراء     مدير, محاسب
+    purchase-costs.create  إنشاء مصاريف الشراء   مدير, محاسب
+    purchase-costs.post    ترحيل مصاريف الشراء   مدير, محاسب
+    purchase-costs.cancel  إلغاء مصاريف الشراء   مدير, محاسب
+  The default roles: مدير 94, محاسب 63, بياع 14, أمين مخزن 15, عرض فقط 11.
+- COST_FIELDS + landedCost, landedUnitCost, stockCost, cogsCost (hidden for a
+  user without cost.view, like every cost key).
+- The pure rules: src/purchase-costs/landed-cost.ts (doc/week10/landed-cost.txt).
+- StockService.addCost / removeCost / movementsAfter: the ONLY functions that
+  change an average cost without a quantity.
+- No endpoint yet (242), no answer of an old endpoint changes.

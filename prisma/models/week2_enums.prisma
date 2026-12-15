@@ -43,6 +43,8 @@ enum DocumentType {
   CT // تحويل نقدية    (Cash Transfer)
   SW // إذن هالك       (Scrap Note)
   MO // أمر صيانة      (Maintenance Order)
+  // Week 10
+  LC // مصاريف شراء    (Landed Cost)
 }
 
 // One stock movement line = one entry in the item card (كارت الصنف)
@@ -67,4 +69,7 @@ enum StockMovementType {
   SCRAP_CANCEL // إلغاء هالك       (+)
   MAINTENANCE // صرف صيانة        (-)
   MAINTENANCE_CANCEL // إلغاء صرف صيانة  (+)
+  // Week 10: quantity 0, the value in totalCost (decision 8)
+  LANDED_COST // مصاريف شراء       (0, +value)
+  LANDED_COST_CANCEL // إلغاء مصاريف شراء (0, -value)
 }

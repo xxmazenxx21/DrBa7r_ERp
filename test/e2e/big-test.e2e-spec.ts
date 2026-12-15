@@ -1,8 +1,8 @@
 /**
  * The big tests of requests.http with ONE command: npm run test:e2e.
  * ONE file, so Jest runs the steps in order on the same data:
- * week2 -> week3 -> ... -> week9 (W2-0 ... W5-24, 103 requests, then the
- * Week 6, Week 7, Week 8 and Week 9 steps added task by task), on the
+ * week2 -> week3 -> ... -> week10 (W2-0 ... W5-24, 103 requests, then the
+ * Week 6, Week 7, Week 8, Week 9 and Week 10 steps added task by task), on the
  * empty database that test/e2e/global-setup.ts makes, with the fixed clock
  * of test/e2e/env.ts (2026-12-07 10:00 Cairo).
  * The first failing step is the real one; the ones after it usually fail
@@ -19,6 +19,7 @@ import { week6 } from './steps/week6';
 import { week7 } from './steps/week7';
 import { week8 } from './steps/week8';
 import { week9 } from './steps/week9';
+import { week10 } from './steps/week10';
 
 describe('The big tests of requests.http', () => {
   let app: NestExpressApplication;
@@ -40,4 +41,5 @@ describe('The big tests of requests.http', () => {
   describe('WEEK 7 - THE BIG TEST', week7);
   describe('WEEK 8 - THE BIG TEST', week8);
   describe('WEEK 9 - THE BIG TEST', week9);
+  describe('WEEK 10 - THE BIG TEST', week10);
 });

@@ -19,6 +19,10 @@ import type { AuthRequest } from '../../guards/auth.guard';
  *   stockValue                         (Week 6 Task 1) the stock value (قيمة المخزون) of the
  *                                      reports; also GET /accounts/integrity INVENTORY_VALUE
  *   grossMargin                        (Week 6 Task 1) the profit margin % (نسبة الربح) of the reports
+ *   landedCost, stockCost, cogsCost    (Week 10 Task 1) a purchase cost's share of an invoice line,
+ *                                      its part on the stock (1104) and on 5101 (مصاريف الشراء)
+ *   landedUnitCost                     (Week 10) the cost of one piece of a purchase invoice line
+ *                                      with its share of the purchase costs (التكلفة الواصلة)
  * Never use one of these names for a value that is not a cost (it would vanish).
  */
 export const COST_FIELDS: ReadonlySet<string> = new Set([
@@ -32,6 +36,11 @@ export const COST_FIELDS: ReadonlySet<string> = new Set([
   'grossProfit',
   'stockValue',
   'grossMargin',
+  // Week 10 Task 1 (decision 11)
+  'landedCost',
+  'landedUnitCost',
+  'stockCost',
+  'cogsCost',
 ]);
 
 /** `{}` / `Object.create(null)` only: a class instance (Decimal, Date, Buffer, StreamableFile …) is not. */

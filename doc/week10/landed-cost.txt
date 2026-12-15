@@ -1,0 +1,151 @@
+ERP API - Week 10: the rules of the landed cost (مصاريف الشراء)
+================================================================
+
+This file explains HOW a purchase cost (LC) is spread and what it does to the
+stock. The API of the document is in doc/week10/purchase-costs.txt (Task 2);
+why and the decisions are in doc/week10/00-overview.txt.
+The code: src/purchase-costs/landed-cost.ts (the pure rules, no database,
++ landed-cost.spec.ts) and src/stock/stock.service.ts (addCost, removeCost,
+movementsAfter, + stock.service.spec.ts).
+
+Rounding words used below:
+  m2(x) = x rounded to 2 decimals, half up (money)
+  q4(x) = x rounded to 4 decimals, half up (an average cost)
+
+
+1) The weight of each line (decision 4)
+---------------------------------------
+Only the STOCK lines of the purchase invoice take a share (a SERVICE line
+never does). Each line gets a weight:
+
+  allocationMethod  weight                          meaning
+  VALUE (default)   stockUnitCost x baseQuantity    what really entered the stock (after the
+                                                    discounts, in the base currency)
+  QUANTITY          baseQuantity                    the pieces (in the primary unit)
+
+PI-2026-000002: paste 12 pieces, stockUnitCost 20 · electric brush 2 pieces,
+stockUnitCost 380:
+  VALUE     paste 240, electric 760   (sum 1000)
+  QUANTITY  paste 12,  electric 2     (sum 14)
+
+
+2) The share of each line: allocate() (decision 4)
+--------------------------------------------------
+The total of the document (the sum of its lines) is spread over the lines by
+their weight, in the invoice-line id order (the same spreadByWeight as the
+reports):
+  each line but the last:  m2(total x weight / sum of the weights)
+  the LAST line:           total - what the others got
+so the shares ALWAYS add up to the total exactly.
+
+  LC-1 shipping 150 by VALUE      paste m2(150 x 240 / 1000) = 36.00   electric 150 - 36 = 114.00
+  LC-1 by QUANTITY                paste m2(150 x 12 / 14)  = 128.57    electric 150 - 128.57 = 21.43
+  LC-2 250 by VALUE               paste 60.00                          electric 190.00
+  LC-3 loading 30 by QUANTITY     paste 25.71                          electric 4.29
+
+Refused:
+  the invoice has no STOCK line   400 BAD_REQUEST field purchaseInvoiceId
+                                  "The purchase invoice has no stock lines"
+  every weight is 0 (free goods   400 BAD_REQUEST field allocationMethod
+  by VALUE)                       "The stock lines have no value: use allocationMethod QUANTITY"
+
+Every share is >= 0. A line of weight 0 among others (a free line by VALUE)
+gets 0.00. In the rare case where the earlier shares, each rounded UP by up
+to half a cent, would leave a NEGATIVE rest for the last line (a last line
+with a tiny or zero weight, e.g. 0.03 over weights 1 / 1 / 0 gives 0.02,
+0.02, -0.01), the missing cents are taken back from the lines before it, one
+cent at a time from the end: 0.02 / 0.01 / 0.00. A normal allocation is never
+touched. (Checked on 10,000 random allocations: every share >= 0, the sum =
+the total exactly.)
+
+
+3) The part still in the warehouse: onHandShare() (decision 5)
+--------------------------------------------------------------
+The cost of a line belongs to its goods. If some of them already left the
+warehouse when the cost is posted, their part can't raise the average any
+more: it goes to 5101 (cost of goods sold).
+
+We read the item card (كارت الصنف) of the product in THIS warehouse, from the
+line's own movement on (its PURCHASE movement when posting, its LANDED_COST
+movement when cancelling). Every movement that took goods OUT (a sale, a
+transfer out, a scrap, a maintenance part, a purchase return, a count with
+less, a purchase cancel ...) multiplies the share by
+
+        balance after / balance before        (balance before = balance after - quantity)
+
+Movements that bring goods IN don't change the share: the cost stays inside
+the same average. The share is computed with FULL precision (no rounding);
+the saved column onHandShare keeps 6 decimals for display only.
+
+The 4 examples:
+  the case                          the movements after the line          share
+  nothing left                      -                                     1
+  the paste of the story            40 -> 30 (SI-10 sold 10)              30 / 40 = 0.75
+  a purchase between two sales      40 -> 10 (sale), 10 -> 60 (purchase), 10/40 x 30/60 = 0.125
+                                    60 -> 30 (sale)
+  the balance reached 0 at          ... -> 0 (everything left)            0 (even if goods
+  any moment                                                              came in later)
+
+Why the product and not "the balance now / the line's quantity"? The
+weighted average MIXES the line's pieces with the ones already there (the 12
+new paste pieces with the 28 old ones: 40 pieces at one average), and every
+piece that leaves takes its part of the average. The part of THIS batch still
+there after a sale of 10 out of 40 is 30 / 40, whatever the 12 were.
+
+
+4) The split: splitCost() (decisions 5 - 7)
+-------------------------------------------
+    stockCost = m2(landedCost x share)       -> the stock (1104), raises the average
+    cogsCost  = landedCost - stockCost       -> 5101 (what already left)
+
+  LC-1 before any sale      paste 36 x 1 = 36.00 / 0.00        electric 114 x 1 = 114.00 / 0.00
+  LC-2 after SI-10          paste 60 x 0.75 = 45.00 / 15.00    electric 190 x 0.25 = 47.50 / 142.50
+                            -> 92.50 on the stock, 157.50 on 5101
+  the cancel of LC-1 (the part of its stockCost still there, from its LANDED_COST movement):
+                            paste 36 x 0.75 = 27.00            electric 114 x 0.25 = 28.50
+                            -> 55.50 off the stock; the rest of the 150 (94.50) was charged on the
+                            goods sold through the higher average, it goes to 5102 (Task 3)
+
+
+5) The stock: addCost / removeCost (decisions 7 and 8)
+------------------------------------------------------
+StockService stays the ONLY writer of the stock. addCost and removeCost are
+the ONLY functions that change an average WITHOUT a quantity. Both lock the
+balance row first (SELECT ... FOR UPDATE, like stockIn), inside the caller's
+transaction, and write ONE movement:
+
+  movement type        quantity  unitCost  totalCost   balanceAfter  avgCostAfter
+  LANDED_COST          0         0         +value      the quantity  the new average
+  LANDED_COST_CANCEL   0         0         -value      the quantity  the new average
+
+so "the balance = the sum of the quantities" still holds.
+
+addCost(value):    newAvg = q4((quantity x average + value) / quantity)
+  paste 40 @ 23.5 + 36.00   -> 40 @ 24.4        electric 4 @ 390 + 114.00   -> 4 @ 418.5
+  paste 30 @ 24.4 + 45.00   -> 30 @ 25.9        electric 1 @ 418.5 + 47.50  -> 1 @ 466
+  value 0 -> nothing written (no movement). value > 0 on a warehouse with no
+  stock -> 400 BAD_REQUEST field quantity "No stock to carry the cost:
+  available 0" (the document never does it: its share on the stock is 0 then).
+  value: >= 0 with at most 2 decimals, else 400 BAD_REQUEST field value.
+
+removeCost(value): value = min(value, m2(quantity x average))   (never more than the stock is worth)
+                   newAvg = q4((quantity x average - value) / quantity), never below 0
+  paste 30 @ 25.9 - 27.00   -> 30 @ 25          electric 1 @ 466 - 28.50    -> 1 @ 437.5
+  quantity 0 or value 0 -> nothing written. The movement's totalCost is the
+  value REALLY taken off (the capped one): the cancel's entry reads it from
+  there.
+
+movementsAfter(movement): the movements of the same product in the same
+warehouse AFTER the given one, in the item card order (movementDate,
+createdDate, id), with their quantity and balanceAfter: the input of
+onHandShare().
+
+
+6) The numbers of the story (W10-3 ... W10-7)
+---------------------------------------------
+  step                      paste (Maadi)                 electric brush (Maadi)
+  before (W9-11)            40 @ 23.5                     4 @ 390
+  LC-1 posted (+36 / +114)  40 @ 24.4                     4 @ 418.5
+  SI-10 (-10 / -3)          30 @ 24.4                     1 @ 418.5
+  LC-2 posted (+45 / +47.5) 30 @ 25.9                     1 @ 466
+  LC-1 cancelled (-27 / -28.5) 30 @ 25                    1 @ 437.5

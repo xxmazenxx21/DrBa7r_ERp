@@ -85,7 +85,7 @@ const pieces = (productId: string, quantity: number, rest: object = {}) => ({
 const DAMAGED = "This is the damaged-goods warehouse: it can't be used here";
 
 export function week8(): void {
-  it('W8-0 Login as admin -> 201, data.access_token (@w8token), user.role.isSuperAdmin true, 92 permissions', async () => {
+  it('W8-0 Login as admin -> 201, data.access_token (@w8token), user.role.isSuperAdmin true, 96 permissions (92 before Week 10 Task 1)', async () => {
     const res = await api().post('/auth/login', {
       username: 'admin',
       password: 'admin123',
@@ -93,7 +93,7 @@ export function week8(): void {
     expectStatus(res, 201);
     const user = res.body.data.user;
     expect(user.role.isSuperAdmin).toBe(true);
-    expect(list(user.permissions)).toHaveLength(92);
+    expect(list(user.permissions)).toHaveLength(96); // 92 before Week 10 Task 1
     ctx.w8token = id(res.body.data.access_token);
   });
 

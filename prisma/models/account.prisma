@@ -35,6 +35,8 @@ model Account {
   // Week 8
   cashTransfersFrom   CashTransfer[]   @relation("CashTransferFrom") // تحويلات نقدية طالعة منه
   cashTransfersTo     CashTransfer[]   @relation("CashTransferTo") // تحويلات نقدية داخلة له
+  // Week 10
+  purchaseCostsCash   PurchaseCost[]   @relation("PurchaseCostCash") // مصاريف الشراء اللي اتدفعت منه
 
   @@index([parentId])
 }

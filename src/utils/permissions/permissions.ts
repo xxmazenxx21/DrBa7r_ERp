@@ -2,13 +2,14 @@
  * Week 5: THE list of permissions (الصلاحيات) and the 6 default roles.
  *
  * - A permission is a fixed string key in code (62 in Week 5, 68 since Week 6 Task 1, 79 since
- *   Week 7 Task 1, 92 since Week 8 Task 1). A role
+ *   Week 7 Task 1, 92 since Week 8 Task 1, 96 since Week 10 Task 1). A role
  *   (AppRole table) is a set of keys, edited from the roles screen; there are no per-user
  *   exceptions (decision 3).
  * - Never write a permission string by hand outside this file: always `P.X`.
  * - The migration `week5_setup` INSERTs the Week 5 roles, then `week6_permissions` appends the
- *   6 Week 6 keys, `week7_fleet` the 11 Week 7 keys and `week8_service` the 13 Week 8 keys (only
- *   where missing): together they give exactly `DEFAULT_ROLES`;
+ *   6 Week 6 keys, `week7_fleet` the 11 Week 7 keys, `week8_service` the 13 Week 8 keys and
+ *   `week10_landed_cost` the 4 Week 10 keys (only where missing): together they give exactly
+ *   `DEFAULT_ROLES`;
  *   `permissions.spec.ts` checks that the SQL and this file agree.
  * - `role-superadmin` has `isSuperAdmin: true` and passes every check, so its `permissions` stay [].
  */
@@ -34,7 +35,7 @@ export const P = {
   SCRAP_NOTES_POST: 'scrap-notes.post',
   SCRAP_NOTES_CANCEL: 'scrap-notes.cancel',
 
-  // المشتريات (10)
+  // المشتريات (14: 10 + the 4 of Week 10 Task 1)
   PURCHASE_QUOTATIONS_VIEW: 'purchase-quotations.view',
   PURCHASE_QUOTATIONS_CREATE: 'purchase-quotations.create',
   PURCHASE_INVOICES_VIEW: 'purchase-invoices.view',
@@ -45,6 +46,10 @@ export const P = {
   PURCHASE_RETURNS_CREATE: 'purchase-returns.create',
   PURCHASE_RETURNS_POST: 'purchase-returns.post',
   PURCHASE_RETURNS_CANCEL: 'purchase-returns.cancel',
+  PURCHASE_COSTS_VIEW: 'purchase-costs.view',
+  PURCHASE_COSTS_CREATE: 'purchase-costs.create',
+  PURCHASE_COSTS_POST: 'purchase-costs.post',
+  PURCHASE_COSTS_CANCEL: 'purchase-costs.cancel',
 
   // المبيعات (10)
   SALES_QUOTATIONS_VIEW: 'sales-quotations.view',
@@ -150,7 +155,7 @@ const G = {
   SPECIAL: 'خاصة',
 } as const;
 
-/** The 92 permissions, in display order (GET /permissions groups them in this order). */
+/** The 96 permissions, in display order (GET /permissions groups them in this order). */
 export const PERMISSIONS: PermissionInfo[] = [
   { key: P.BRANCHES_MANAGE, group: G.MASTER, label: 'إدارة الفروع' },
   { key: P.WAREHOUSES_MANAGE, group: G.MASTER, label: 'إدارة المخازن' },
@@ -221,6 +226,27 @@ export const PERMISSIONS: PermissionInfo[] = [
     key: P.PURCHASE_RETURNS_CANCEL,
     group: G.PURCHASES,
     label: 'إلغاء مرتجعات الشراء',
+  },
+  // Week 10 Task 1: the purchase costs (مصاريف الشراء, landed cost)
+  {
+    key: P.PURCHASE_COSTS_VIEW,
+    group: G.PURCHASES,
+    label: 'عرض مصاريف الشراء',
+  },
+  {
+    key: P.PURCHASE_COSTS_CREATE,
+    group: G.PURCHASES,
+    label: 'إنشاء مصاريف الشراء',
+  },
+  {
+    key: P.PURCHASE_COSTS_POST,
+    group: G.PURCHASES,
+    label: 'ترحيل مصاريف الشراء',
+  },
+  {
+    key: P.PURCHASE_COSTS_CANCEL,
+    group: G.PURCHASES,
+    label: 'إلغاء مصاريف الشراء',
   },
 
   {
@@ -449,9 +475,10 @@ export interface DefaultRole {
 
 /**
  * The 6 default roles (fixed ids). The migration `week5_setup` INSERTs them with their Week 5
- * keys; `week6_permissions` appends the Week 6 keys, `week7_fleet` the Week 7 keys and
- * `week8_service` the Week 8 keys (each at the END of its list below, in the order of those migrations, so a new database stores exactly
- * these arrays).
+ * keys; `week6_permissions` appends the Week 6 keys, `week7_fleet` the Week 7 keys,
+ * `week8_service` the Week 8 keys and `week10_landed_cost` the Week 10 keys (each at the END of
+ * its list below, in the order of those migrations, so a new database stores exactly these
+ * arrays).
  */
 export const DEFAULT_ROLES: DefaultRole[] = [
   // مدير النظام: passes everything, so no list (decision 4)
@@ -462,7 +489,8 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     permissions: [],
   },
 
-  // مدير: every key except users.manage and roles.manage (Week 5: 60 of 62, Week 6: 66 of 68, Week 7: 77 of 79, Week 8: 90 of 92)
+  // مدير: every key except users.manage and roles.manage (Week 5: 60 of 62, Week 6: 66 of 68, Week 7: 77 of 79, Week 8: 90 of 92,
+  // Week 10: 94 of 96)
   {
     id: 'role-admin',
     name: 'مدير',
@@ -473,7 +501,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
   },
 
   // محاسب: 7 + 8 + 2 + 12 + 4 = 33 (Week 5) + 5 report keys (Week 6) + 10 fleet keys (Week 7) = 48
-  // + 11 (Week 8) = 59
+  // + 11 (Week 8) = 59 + the 4 purchase-costs keys (Week 10) = 63
   {
     id: 'role-accountant',
     name: 'محاسب',
@@ -542,6 +570,11 @@ export const DEFAULT_ROLES: DefaultRole[] = [
       P.MAINTENANCE_DELIVER,
       P.MAINTENANCE_CANCEL,
       P.REPORTS_SERVICE,
+      // Week 10 Task 1
+      P.PURCHASE_COSTS_VIEW,
+      P.PURCHASE_COSTS_CREATE,
+      P.PURCHASE_COSTS_POST,
+      P.PURCHASE_COSTS_CANCEL,
     ],
   },
 

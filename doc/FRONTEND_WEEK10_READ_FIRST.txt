@@ -1,0 +1,113 @@
+FRONTEND - READ THIS FIRST (Week 10 backend changes: landed cost, مصاريف الشراء)
+================================================================================
+
+>>> Check the "Last update" line below after every pull.
+
+Last update: Week 10 Task 1 (setup): the 4 new permissions (PART 1), the new
+enum values and cost keys (PART 0 entries 0.1 - 0.3). No new endpoint yet,
+no answer of an old endpoint changes; the document itself comes with Task 2
+(PART 2), post / cancel with Task 3 (PART 3).
+
+HOW TO READ WEEK 10 (in this order):
+  1. PART 0 below: the changes to the screens you already built (Weeks 1 - 9).
+  2. doc/week10/00-overview.txt: why, the 12 decisions, the worked example
+     (PI-2026-000002 with two cost documents), the story.
+  3. doc/week10/landed-cost.txt: how the amount is spread over the invoice
+     lines and what happens to the stock (with the examples).
+  4. PART 1 below: the permissions.
+  5. requests.http "WEEK 10 - THE BIG TEST" (the same steps as the e2e).
+
+Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks).
+Week 9 stays in doc/FRONTEND_WEEK9_READ_FIRST.txt.
+
+
+=====================================================================
+PART 0 - CHANGES TO SCREENS YOU ALREADY BUILT (Week 1 - 9)
+=====================================================================
+Every Week 10 task that changes an OLD behavior adds ONE entry here, numbered
+0.N, newest last: the screen, the request, BEFORE / AFTER with the exact
+body, what you must do and a suggested Arabic message.
+
+THE CHECKLIST (every old screen that changes in Week 10, and its entries):
+  [ ] roles screen (the permission checkboxes) ...... 0.1 (+ PART 1)
+  [ ] stock movements list + item card (the type) ... 0.2
+  [ ] journal entries list (the sourceType) ......... 0.2
+  [ ] any screen that hides the cost ................ 0.3 (nothing to do)
+
+
+0.1 Roles screen - 4 new permissions in المشتريات (Task 1)
+-----------------------------------------------------------
+Request: GET /permissions, GET /roles, GET /auth/me (unchanged requests).
+BEFORE: 92 keys; the group المشتريات had 10 keys; the default roles had
+        مدير 90, محاسب 59, بياع 14, أمين مخزن 15, عرض فقط 11.
+AFTER:  96 keys; المشتريات has 14: its last 4 are
+          { "key": "purchase-costs.view",   "label": "عرض مصاريف الشراء" }
+          { "key": "purchase-costs.create", "label": "إنشاء مصاريف الشراء" }
+          { "key": "purchase-costs.post",   "label": "ترحيل مصاريف الشراء" }
+          { "key": "purchase-costs.cancel", "label": "إلغاء مصاريف الشراء" }
+        The default roles: مدير 94, محاسب 63 (both got the 4 keys at the END of
+        their stored list), بياع 14, أمين مخزن 15, عرض فقط 11 (unchanged).
+        A role edited on the roles screen before the update keeps its edit: the
+        update only ADDS the 4 keys to مدير and محاسب when they are missing.
+What you must do: nothing if the checkboxes are built from GET /permissions
+(they are grouped and labelled by the backend). If you hard-coded a count or
+the keys of المشتريات, add the 4. Show the new screen «مصاريف الشراء» only to a
+user who has purchase-costs.view (Task 2).
+
+
+0.2 Stock movements, item card, journal entries - new enum values (Task 1)
+--------------------------------------------------------------------------
+Request: GET /stock-movements?type=..., GET /stock-movements/item-card,
+GET /journal-entries?sourceType=... (unchanged requests).
+BEFORE: the movement types ended with MAINTENANCE / MAINTENANCE_CANCEL; the
+        journal sourceType ended with MO.
+AFTER:  two new movement types (they appear from Task 3, when a purchase cost
+        is posted / cancelled):
+          LANDED_COST         «مصاريف شراء»          quantity 0, totalCost > 0
+          LANDED_COST_CANCEL  «إلغاء مصاريف شراء»    quantity 0, totalCost < 0
+        They change the AVERAGE only: quantity "0", unitCost "0", the value in
+        totalCost, balanceAfter = the same balance, avgCostAfter = the new
+        average. A new journal sourceType LC «مصاريف شراء» (document codes
+        LC-2026-000001) and a new document type LC.
+What you must do: add the labels to your type / source dropdowns and to the
+item card; on the item card show a LANDED_COST row with an empty / 0
+quantity column (the balance doesn't move, the average does). The ?type=
+and ?sourceType= filters accept the new values already.
+Suggested Arabic: «مصاريف شراء» / «إلغاء مصاريف شراء».
+
+
+0.3 Hidden cost - 4 new cost keys (Task 1)
+------------------------------------------
+BEFORE: 10 cost keys were removed from every answer for a user without
+        cost.view.
+AFTER:  14: + landedCost (a line's share of a purchase cost), landedUnitCost
+        (the landed cost of one piece, Task 4), stockCost (the part on the
+        stock), cogsCost (the part on 5101). No OLD answer has these keys, so
+        nothing changes on the screens you built; the new screens must treat
+        them like totalCost (the key is ABSENT, not null, for such a user).
+
+
+=====================================================================
+PART 1 - PERMISSIONS (Task 1)
+=====================================================================
+4 new keys, group المشتريات (after the purchase returns):
+
+  key                     label                  مدير  محاسب  بياع  أمين مخزن  عرض فقط
+  purchase-costs.view     عرض مصاريف الشراء       yes   yes    -     -          -
+  purchase-costs.create   إنشاء مصاريف الشراء     yes   yes    -     -          -
+  purchase-costs.post     ترحيل مصاريف الشراء     yes   yes    -     -          -
+  purchase-costs.cancel   إلغاء مصاريف الشراء     yes   yes    -     -          -
+
+96 keys in 11 groups (11 / 6 / 14 / 10 / 7 / 19 / 6 / 11 / 4 / 6 / 2).
+Default roles: مدير 94, محاسب 63, بياع 14, أمين مخزن 15, عرض فقط 11; the system
+administrator (مدير النظام) passes everything.
+
+What each key will open (the endpoints come with Tasks 2 - 4):
+  purchase-costs.view     the list and the details of the purchase costs (Task 2)
+  purchase-costs.create   create, edit and delete a DRAFT (Task 2)
+  purchase-costs.post     post it: the stock and the entry (Task 3)
+  purchase-costs.cancel   cancel a posted one (Task 3)
+A user without the key gets 403 { "code": "FORBIDDEN" } (the protection is in
+the backend; hide the buttons too).
+The cost keys of the document (landedCost, stockCost, cogsCost) also need
+cost.view (PART 0 0.3): محاسب has it, a custom role may not.

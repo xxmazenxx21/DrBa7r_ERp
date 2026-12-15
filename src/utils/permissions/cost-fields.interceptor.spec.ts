@@ -10,7 +10,8 @@ import {
 
 // Unit tests for the cost interceptor (no DB, Week 5 Task 5).
 describe('stripCost', () => {
-  it('has the 10 cost keys (8 of Week 5 + stockValue and grossMargin of Week 6)', () => {
+  // 10 keys before Week 10 Task 1 (the 4 landed-cost keys were added then, decision 11)
+  it('has the 14 cost keys (8 of Week 5 + stockValue and grossMargin of Week 6 + landedCost, landedUnitCost, stockCost and cogsCost of Week 10)', () => {
     expect([...COST_FIELDS].sort()).toEqual(
       [
         'avgCost',
@@ -23,6 +24,10 @@ describe('stripCost', () => {
         'stockValue',
         'totalCost',
         'unitCost',
+        'landedCost',
+        'landedUnitCost',
+        'stockCost',
+        'cogsCost',
       ].sort(),
     );
   });

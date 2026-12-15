@@ -105,6 +105,8 @@ export interface Context {
   w9supplier: string; // شركة النيل للأدوات (W9-7)
   w9pi2: string; // the purchase invoice PI-2026-000002 (W9-7)
   w9pi2lines: string[]; // its 2 line ids: paste, electric (W9-7)
+  // WEEK 10 - THE BIG TEST
+  w10token: string;
 }
 
 export const ctx = {} as Context;

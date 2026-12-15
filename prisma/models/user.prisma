@@ -73,6 +73,10 @@ model User {
   modifiedMaintenanceOrders  MaintenanceOrder[]  @relation("ModifiedMaintenanceOrders")
   deliveredMaintenanceOrders MaintenanceOrder[]  @relation("DeliveredMaintenanceOrders")
   cancelledMaintenanceOrders MaintenanceOrder[]  @relation("CancelledMaintenanceOrders")
+  createdPurchaseCosts       PurchaseCost[]      @relation("CreatedPurchaseCosts")
+  modifiedPurchaseCosts      PurchaseCost[]      @relation("ModifiedPurchaseCosts")
+  postedPurchaseCosts        PurchaseCost[]      @relation("PostedPurchaseCosts")
+  cancelledPurchaseCosts     PurchaseCost[]      @relation("CancelledPurchaseCosts")
   stockMovements             StockMovement[]
   createdQuotations          PurchaseQuotation[] @relation("CreatedQuotations")
   modifiedQuotations         PurchaseQuotation[] @relation("ModifiedQuotations")

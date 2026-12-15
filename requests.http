@@ -297,9 +297,10 @@ Authorization: Bearer {{token}}
 # "WEEK 3 - THE BIG TEST" (W3-0 ... W3-22), "WEEK 4 - THE BIG TEST"
 # (W4-0 ... W4-24), "WEEK 5 - THE BIG TEST" (W5-0 ... W5-24), "WEEK 6 -
 # THE BIG TEST" (W6-0 ...), "WEEK 7 - THE BIG TEST" (W7-0 ... W7-30) and
-# "WEEK 8 - THE BIG TEST" (W8-0 ... W8-23) and "WEEK 9 - THE BIG TEST"
-# (W9-0 ...) come right after it and continue on the same data; the MORE
-# EXAMPLES sections (Weeks 2 - 8) run after the last big-test step, in order,
+# "WEEK 8 - THE BIG TEST" (W8-0 ... W8-23), "WEEK 9 - THE BIG TEST"
+# (W9-0 ... W9-11) and "WEEK 10 - THE BIG TEST" (W10-0 ...) come right after
+# it and continue on the same data; the MORE EXAMPLES sections (Weeks 2 - 9)
+# run after the last big-test step, in order,
 # to the end of the file (see their first note).
 # (Self-contained: it does not use the Week 1 requests above.)
 
@@ -1145,7 +1146,7 @@ Authorization: Bearer {{w4token}}
 #              15,050.40 = 15,050.40 · Maadi brush 73 (11 movements) ·
 #              integrity ok true (11 documents with entries) · net profit 146.14.
 
-### W5-0 Login as admin -> 201, data.access_token (@w5token), user.role.isSuperAdmin true, 92 permissions (62 before Week 6 Task 1, 68 before Week 7 Task 1, 79 before Week 8 Task 1)
+### W5-0 Login as admin -> 201, data.access_token (@w5token), user.role.isSuperAdmin true, 96 permissions (62 before Week 6 Task 1, 68 before Week 7 Task 1, 79 before Week 8 Task 1, 92 before Week 10 Task 1)
 # @name w5login
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -1176,7 +1177,7 @@ Authorization: Bearer {{w5token}}
 GET {{baseUrl}}/roles
 Authorization: Bearer {{w5token}}
 
-### W5-3 User mona on role-accountant (محاسب: 59 keys since Week 8 Task 1, 48 since Week 7 Task 1, 38 since Week 6 Task 1, 33 before, with branches.all and cost.view, so no branch needed) -> 201, roleId "role-accountant", role.name "محاسب", branchId null
+### W5-3 User mona on role-accountant (محاسب: 63 keys since Week 10 Task 1, 59 since Week 8 Task 1, 48 since Week 7 Task 1, 38 since Week 6 Task 1, 33 before, with branches.all and cost.view, so no branch needed) -> 201, roleId "role-accountant", role.name "محاسب", branchId null
 # @name w5mona
 POST {{baseUrl}}/users
 Content-Type: application/json
@@ -1286,7 +1287,7 @@ Authorization: Bearer {{w5karim}}
   ]
 }
 
-### W5-12a mona logs in -> 201, token (@w5mona), user.role.name "محاسب", 59 permissions (33 before Week 6 Task 1, 38 before Week 7 Task 1, 48 before Week 8 Task 1)
+### W5-12a mona logs in -> 201, token (@w5mona), user.role.name "محاسب", 63 permissions (33 before Week 6 Task 1, 38 before Week 7 Task 1, 48 before Week 8 Task 1, 59 before Week 10 Task 1)
 # @name w5monaLogin
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -1471,7 +1472,7 @@ Authorization: Bearer {{w5token}}
 # (test/e2e/steps/week6.ts; W6-20 only with E2E_BACKUP=1, because it needs
 # pg_dump 17: on Docker the api image has it).
 
-### W6-0 Login as admin -> 201, data.access_token (@w6token), user.role.isSuperAdmin true, 92 permissions (68 before Week 7 Task 1, 79 before Week 8 Task 1)
+### W6-0 Login as admin -> 201, data.access_token (@w6token), user.role.isSuperAdmin true, 96 permissions (68 before Week 7 Task 1, 79 before Week 8 Task 1, 92 before Week 10 Task 1)
 # @name w6login
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -1669,7 +1670,7 @@ Authorization: Bearer {{w6token}}
 # in doc/week7/week7flow.txt. More cases (negative custody, a surplus, cancel,
 # delete): "WEEK 7 - MORE EXAMPLES", the end of this file.
 
-### W7-0 Login as admin -> 201, data.access_token (@w7token), user.role.isSuperAdmin true, 92 permissions (79 before Week 8 Task 1)
+### W7-0 Login as admin -> 201, data.access_token (@w7token), user.role.isSuperAdmin true, 96 permissions (79 before Week 8 Task 1, 92 before Week 10 Task 1)
 # @name w7login
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -2158,7 +2159,7 @@ Authorization: Bearer {{w7token}}
 # warranty 400.00 · trial balance 19,871.80 = 19,871.80; the last entry
 # JE-2026-000038.
 
-### W8-0 Login as admin -> 201, data.access_token (@w8token), user.role.isSuperAdmin true, 92 permissions
+### W8-0 Login as admin -> 201, data.access_token (@w8token), user.role.isSuperAdmin true, 96 permissions (92 before Week 10 Task 1)
 # @name w8login
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -3507,6 +3508,48 @@ Authorization: Bearer {{w9token}}
 ### W9-11 Item card: Maadi electric brush -> 200, quantity "4", avgCost "390"
 GET {{baseUrl}}/stock-movements/item-card?productId={{w8electric.response.body.$.data.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
 Authorization: Bearer {{w9token}}
+
+### =====================================================================
+### WEEK 10 - THE BIG TEST (مصاريف الشراء: landed cost)
+### =====================================================================
+# Runs RIGHT AFTER "WEEK 9 - THE BIG TEST" above (W9-11), on the same database
+# (empty before W2-0: docker compose down -v; docker compose up -d --build).
+# The same steps, in the same order and with the same names, are checked by
+# npm run test:e2e (test/e2e/steps/week10.ts, one it() per "W10-N" step).
+# The idea: shipping, customs, clearance ... paid for a POSTED purchase
+# invoice are spread over its STOCK lines; the share of the goods still in
+# the warehouse raises their average cost (1104), the share of the goods
+# already gone goes to 5101 (doc/week10/00-overview.txt,
+# doc/week10/landed-cost.txt). The story uses PI-2026-000002 of W9-7 (paste
+# 12 x 20, electric brush 2 x 380, Maadi), all on 2026-12-07.
+# Task 1: W10-0 (the setup: 96 permissions); Task 2: W10-1, W10-2 (the
+# draft); Task 3: W10-3 ... W10-8 (post / cancel); Task 4: W10-9 ... W10-11
+# (the invoice, the report, the books).
+
+### W10-0 Login as admin -> 201, data.access_token (@w10token), user.role.isSuperAdmin true, 96 permissions (92 before Week 10 Task 1)
+# @name w10login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin123"
+}
+
+###
+@w10token = {{w10login.response.body.$.data.access_token}}
+
+### W10-0 The roles -> 200: مدير 94 keys (90 before), محاسب 63 (59 before; its last 4 = purchase-costs.view / .create / .post / .cancel), بياع 14, أمين مخزن 15, عرض فقط 11 (unchanged, none of the 4 keys)
+GET {{baseUrl}}/roles
+Authorization: Bearer {{w10token}}
+
+### W10-0 The permissions grouped -> 200, 96 keys; المشتريات 14 (10 before), its last 4: purchase-costs.view «عرض مصاريف الشراء», .create «إنشاء مصاريف الشراء», .post «ترحيل مصاريف الشراء», .cancel «إلغاء مصاريف الشراء»
+GET {{baseUrl}}/permissions
+Authorization: Bearer {{w10token}}
+
+### W10-0 The chart of accounts -> 200: the default chart is still 35 accounts (the ids acc-...; decision 12: no new account in Week 10)
+GET {{baseUrl}}/accounts
+Authorization: Bearer {{w10token}}
 
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after all the big tests; same data)
@@ -5575,8 +5618,8 @@ Content-Type: application/json
 ### 1) The roles screen
 ### ---------------------------------------------------------------------
 
-### The 92 permissions grouped (the checkboxes) -> 200, 11 groups in display order (62 / 8 groups before Week 6 Task 1, 68 / 9 before Week 7 Task 1, 79 / 10 before Week 8 Task 1):
-### البيانات الأساسية (11), المخزن (6), المشتريات (10), المبيعات (10), حركة المخزن (7), الحسابات (19), التقارير (6), الأسطول (11), الصيانة (4), الإدارة (6), خاصة (2)
+### The 96 permissions grouped (the checkboxes) -> 200, 11 groups in display order (62 / 8 groups before Week 6 Task 1, 68 / 9 before Week 7 Task 1, 79 / 10 before Week 8 Task 1, 92 / 11 before Week 10 Task 1):
+### البيانات الأساسية (11), المخزن (6), المشتريات (14), المبيعات (10), حركة المخزن (7), الحسابات (19), التقارير (6), الأسطول (11), الصيانة (4), الإدارة (6), خاصة (2)
 GET {{baseUrl}}/permissions
 Authorization: Bearer {{ex5token}}
 

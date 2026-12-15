@@ -1,0 +1,154 @@
+WEEK 10 - CHANGES TO PREVIOUS WEEKS (Week 1 / 2 / 3 / 4 / 5 / 6 / 7 / 8 / 9)
+=============================================================================
+
+What this file is
+-----------------
+While we work on Week 10, EVERY change to something that belongs to an
+earlier week is logged here: the docs of doc/week1 ... doc/week9,
+requests.http, README.md, CLAUDE.md, an old module's code, an old Prisma
+model or enum, an old rule or response, an old test. New Week 10 things (new
+doc files, the new module, the new rules file) are NOT listed here.
+
+One section per task. Each entry says:
+  - File / module : the path that changed
+  - Week          : the week it belongs to
+  - Change        : BEFORE / AFTER in one or two lines
+  - Why           : the reason
+  - Frontend      : affected or not. If the frontend's BEHAVIOR changes, the
+                    entry also exists in doc/FRONTEND_WEEK10_READ_FIRST.txt
+                    PART 0 ("see PART 0 entry 0.N"): this file does not
+                    replace PART 0.
+
+Every Week 10 task updates this file in the same commit. The files of Weeks 4 -
+9 stay as they are.
+
+Last update: Week 10 Task 1 (setup: migration, permissions, rules, stock cost).
+
+
+=====================================================================
+Task 1 - setup: the migration, the permissions, the rules, the stock cost
+=====================================================================
+Old expected values changed: ONLY the ones the task allows (decision 11):
+the permission counts (92 -> 96, محاسب 59 -> 63, مدير 90 -> 94, المشتريات
+10 -> 14) and the COST_FIELDS list of its spec (10 -> 14 keys). Every other
+number of Weeks 2 - 9 is the same (balances, stock, codes, entries). e2e 214
++ 1 skipped before, 215 + 1 skipped after (W10-0 added).
+
+1.1 File / module : prisma/models/week2_enums.prisma, journalEntry.prisma +
+                    migration prisma/migrations/20261215013944_week10_landed_cost
+    Week          : Week 2 (DocumentType, StockMovementType), Week 4 (JournalSource)
+    Change        : ADD VALUE only: DocumentType + LC, JournalSource + LC,
+                    StockMovementType + LANDED_COST, LANDED_COST_CANCEL.
+    Why           : the new document LC and its stock movements of quantity 0
+                    (decision 8).
+    Frontend      : the type / source labels: see PART 0 entry 0.2.
+
+1.2 File / module : prisma/models/PurchaseInvoices.prisma (PurchaseInvoice,
+                    PurchaseInvoiceLine), products.prisma, branch.prisma,
+                    inventory.prisma, supplier.prisma, account.prisma,
+                    user.prisma
+    Week          : Weeks 1 - 5 (the models)
+    Change        : back-relation fields only (no column, no index):
+                    PurchaseInvoice.purchaseCosts, PurchaseInvoiceLine
+                    .costAllocations, Product.purchaseCostAllocations,
+                    Branch / Inventory / Supplier .purchaseCosts,
+                    Account.purchaseCostsCash, User created / modified / posted
+                    / cancelled PurchaseCosts. `prisma format` re-aligned the
+                    columns of products.prisma and PurchaseInvoices.prisma
+                    (whitespace only).
+    Why           : Prisma needs both sides of the new relations.
+    Frontend      : not affected.
+
+1.3 File / module : the migration week10_landed_cost (role data)
+    Week          : Week 5 (AppRole)
+    Change        : UPDATE "AppRole" ... array_append for the 4 keys
+                    purchase-costs.view / .create / .post / .cancel on
+                    role-admin and role-accountant, only where missing (like
+                    week6_permissions / week7_fleet / week8_service). Checked
+                    on a copy of the W2 ... W9 data: 47 of the 48 old tables
+                    byte-identical; AppRole: مدير 90 -> 94 and محاسب 59 -> 63
+                    with the old list kept as it was + the 4 keys at the END,
+                    the 4 other roles unchanged.
+    Why           : decision 11.
+    Frontend      : see PART 0 entry 0.1.
+
+1.4 File / module : src/utils/permissions/permissions.ts
+    Week          : Week 5
+    Change        : P + PURCHASE_COSTS_VIEW / _CREATE / _POST / _CANCEL
+                    (المشتريات, after the purchase returns; 92 -> 96 keys);
+                    محاسب's DEFAULT_ROLES list + the 4 at the end (59 -> 63);
+                    مدير gets them automatically (90 -> 94). Comments updated.
+    Why           : decision 11.
+    Frontend      : see PART 0 entry 0.1.
+
+1.5 File / module : src/utils/permissions/permissions.spec.ts
+    Week          : Week 5 (test)
+    Change        : the counts that move: keys 92 -> 96, the group counts
+                    11 / 6 / 10 / ... -> 11 / 6 / 14 / ..., roles 90 / 59 ->
+                    94 / 63 (each with a "... before Week 10 Task 1" comment);
+                    + a test of the 4 keys' group / labels; the migration
+                    check now also parses week10_landed_cost (4 appends on
+                    role-admin + role-accountant).
+    Why           : decision 11 (the allowed old numbers).
+    Frontend      : not affected.
+
+1.6 File / module : src/utils/permissions/cost-fields.interceptor.ts + its spec
+    Week          : Week 5
+    Change        : COST_FIELDS + landedCost, landedUnitCost, stockCost,
+                    cogsCost (10 -> 14 keys); the spec's list the same (the
+                    only old test list allowed to change, decision 11).
+    Why           : decision 11: a purchase cost's shares are costs.
+    Frontend      : no old answer has these keys; see PART 0 entry 0.3.
+
+1.7 File / module : src/stock/stock.service.ts
+    Week          : Week 2
+    Change        : ADD addCost / removeCost (the ONLY functions that change an
+                    average without a quantity; ONE movement of quantity 0)
+                    and movementsAfter (a read); + the types StockCostArgs,
+                    AddCostArgs, RemoveCostArgs, StockCostResult, CardMovement.
+                    stockIn / stockOut / adjust and the reads: untouched.
+                    New test file src/stock/stock.service.spec.ts.
+    Why           : decisions 6 - 8 (Task 3 uses them).
+    Frontend      : not affected (no endpoint).
+
+1.8 File / module : test/e2e/steps/week5.ts (W5-0, W5-12a), week6.ts (W6-0),
+                    week7.ts (W7-0), week8.ts (W8-0) + their requests.http
+                    comments (and W5-3's, and the GET /permissions sample of
+                    "WEEK 5 - MORE EXAMPLES")
+    Week          : Weeks 5 - 8 (tests)
+    Change        : the admin's permissions 92 -> 96 (W5-0, W6-0, W7-0, W8-0),
+                    mona (محاسب) 59 -> 63 (W5-12a), the sample's المشتريات
+                    10 -> 14; each with "92 / 59 before Week 10 Task 1".
+    Why           : decision 11 (the allowed old numbers).
+    Frontend      : not affected.
+
+1.9 File / module : test/e2e/big-test.e2e-spec.ts, test/e2e/context.ts,
+                    requests.http (the header of "WEEK 2 - THE BIG TEST")
+    Week          : Week 6 (the e2e harness), Week 2
+    Change        : the new describe 'WEEK 10 - THE BIG TEST' (week10.ts) after
+                    Week 9; ctx.w10token; the header lists Week 10.
+    Why           : the Week 10 steps run after W9-11.
+    Frontend      : not affected.
+
+1.10 File / module : src/roles/roles.service.ts
+     Week          : Week 5
+     Change        : a comment only: "The permissions (68) grouped" -> "(96
+                     since Week 10 Task 1)". No code change.
+     Why           : the comment was out of date.
+     Frontend      : not affected.
+
+1.11 File / module : CLAUDE.md, README.md, doc/ARCHITECTURE.md
+     Week          : all
+     Change        : CLAUDE.md: the new rule (only StockService.addCost /
+                     removeCost change an average without a quantity), 96
+                     keys, the FRONTEND / CHANGES files of Week 10, "Week 10
+                     progress", "Not in Week 10"; the Week 7 section's copy of
+                     the 20 decisions and the 7 rules replaced by a pointer
+                     (the decisions are in doc/week7/00-overview.txt, the
+                     rules in "Rules" above; to stay under 45,000 characters).
+                     README.md: the Week 10 links. ARCHITECTURE.md: §3.3 (14
+                     cost keys), §4 (the migration, the models, the enums),
+                     §5.4 (addCost / removeCost / movementsAfter), §7 / §8
+                     (the current files), the login count 96.
+     Why           : the docs follow the code.
+     Frontend      : not affected.

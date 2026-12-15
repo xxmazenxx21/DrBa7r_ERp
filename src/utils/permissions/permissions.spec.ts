@@ -6,9 +6,22 @@ import { DEFAULT_ROLES, P, PERMISSIONS } from './permissions';
 describe('permissions', () => {
   const keys = Object.values(P) as string[];
 
-  it('has 92 unique keys (62 of Week 5 + 6 of Week 6 + 11 of Week 7 + 13 of Week 8)', () => {
-    expect(keys).toHaveLength(92); // 79 before Week 8 Task 1
-    expect(new Set(keys).size).toBe(92); // 79 before Week 8 Task 1
+  it('has 96 unique keys (62 of Week 5 + 6 of Week 6 + 11 of Week 7 + 13 of Week 8 + 4 of Week 10)', () => {
+    expect(keys).toHaveLength(96); // 79 before Week 8 Task 1, 92 before Week 10 Task 1
+    expect(new Set(keys).size).toBe(96); // 79 before Week 8 Task 1, 92 before Week 10 Task 1
+  });
+
+  it('has the 4 Week 10 keys in the group المشتريات with their Arabic labels', () => {
+    expect(
+      PERMISSIONS.filter((p) => p.key.startsWith('purchase-costs.')).map(
+        (p) => [p.key, p.group, p.label],
+      ),
+    ).toEqual([
+      ['purchase-costs.view', 'المشتريات', 'عرض مصاريف الشراء'],
+      ['purchase-costs.create', 'المشتريات', 'إنشاء مصاريف الشراء'],
+      ['purchase-costs.post', 'المشتريات', 'ترحيل مصاريف الشراء'],
+      ['purchase-costs.cancel', 'المشتريات', 'إلغاء مصاريف الشراء'],
+    ]);
   });
 
   it('has the 13 Week 8 keys with their group and Arabic label', () => {
@@ -83,8 +96,8 @@ describe('permissions', () => {
   });
 
   it('every key has a group and an Arabic label, exactly once in PERMISSIONS', () => {
-    expect(PERMISSIONS).toHaveLength(92); // 79 before Week 8 Task 1
-    expect(new Set(PERMISSIONS.map((p) => p.key)).size).toBe(92); // 79 before Week 8 Task 1
+    expect(PERMISSIONS).toHaveLength(96); // 79 before Week 8 Task 1, 92 before Week 10 Task 1
+    expect(new Set(PERMISSIONS.map((p) => p.key)).size).toBe(96); // 79 before Week 8 Task 1, 92 before Week 10 Task 1
     for (const key of keys) {
       const info = PERMISSIONS.find((p) => p.key === key);
       expect(info).toBeDefined();
@@ -94,7 +107,7 @@ describe('permissions', () => {
     }
   });
 
-  it('has 11 groups in display order with 11 / 6 / 10 / 10 / 7 / 19 / 6 / 11 / 4 / 6 / 2 keys (10 groups before Week 8 Task 1)', () => {
+  it('has 11 groups in display order with 11 / 6 / 14 / 10 / 7 / 19 / 6 / 11 / 4 / 6 / 2 keys (10 groups before Week 8 Task 1; المشتريات 10 before Week 10 Task 1)', () => {
     const counts = new Map<string, number>();
     for (const p of PERMISSIONS)
       counts.set(p.group, (counts.get(p.group) ?? 0) + 1);
@@ -111,9 +124,10 @@ describe('permissions', () => {
       'الإدارة',
       'خاصة',
     ]);
-    // 11, 2, 10, 10, 7, 15, 5, 11, 6, 2 before Week 8 Task 1
+    // 11, 2, 10, 10, 7, 15, 5, 11, 6, 2 before Week 8 Task 1;
+    // 11, 6, 10, 10, 7, 19, 6, 11, 4, 6, 2 before Week 10 Task 1
     expect([...counts.values()]).toEqual([
-      11, 6, 10, 10, 7, 19, 6, 11, 4, 6, 2,
+      11, 6, 14, 10, 7, 19, 6, 11, 4, 6, 2,
     ]);
   });
 
@@ -124,14 +138,14 @@ describe('permissions', () => {
     }
   });
 
-  it('has the 6 default roles with 90 / 59 / 14 / 15 / 11 permissions (77 / 48 / 11 / 12 / 8 before Week 8 Task 1)', () => {
+  it('has the 6 default roles with 94 / 63 / 14 / 15 / 11 permissions (77 / 48 / 11 / 12 / 8 before Week 8 Task 1, 90 / 59 / 14 / 15 / 11 before Week 10 Task 1)', () => {
     const count = Object.fromEntries(
       DEFAULT_ROLES.map((r) => [r.id, r.permissions.length]),
     );
     expect(count).toEqual({
       'role-superadmin': 0,
-      'role-admin': 90, // 77 before Week 8 Task 1
-      'role-accountant': 59, // 48 before Week 8 Task 1
+      'role-admin': 94, // 77 before Week 8 Task 1, 90 before Week 10 Task 1
+      'role-accountant': 63, // 48 before Week 8 Task 1, 59 before Week 10 Task 1
       'role-sales': 14, // 11 before Week 8 Task 1
       'role-storekeeper': 15, // 12 before Week 8 Task 1
       'role-viewer': 11, // 8 before Week 8 Task 1
@@ -149,7 +163,7 @@ describe('permissions', () => {
     );
   });
 
-  it('week5_setup + week6_permissions + week7_fleet + week8_service give exactly DEFAULT_ROLES', () => {
+  it('week5_setup + week6_permissions + week7_fleet + week8_service + week10_landed_cost give exactly DEFAULT_ROLES', () => {
     const dir = join(__dirname, '../../../prisma/migrations');
     const read = (suffix: string) => {
       const folder = readdirSync(dir).find((f) => f.endsWith(suffix));
@@ -170,7 +184,7 @@ describe('permissions', () => {
     }));
     expect(rows.map((r) => r.id)).toEqual(DEFAULT_ROLES.map((r) => r.id));
 
-    // week6_permissions, week7_fleet then week8_service: array_append(permissions, '<key>')
+    // week6_permissions, week7_fleet, week8_service then week10_landed_cost: array_append(permissions, '<key>')
     // WHERE id IN (...) AND NOT ('<key>' = ANY(permissions)), applied in order
     // like the database does
     const appendsOf = (suffix: string) => [
@@ -181,10 +195,12 @@ describe('permissions', () => {
     const week6 = appendsOf('_week6_permissions');
     const week7 = appendsOf('_week7_fleet');
     const week8 = appendsOf('_week8_service');
+    const week10 = appendsOf('_week10_landed_cost');
     expect(week6).toHaveLength(6);
     expect(week7).toHaveLength(11);
     expect(week8).toHaveLength(13);
-    const appends = [...week6, ...week7, ...week8];
+    expect(week10).toHaveLength(4);
+    const appends = [...week6, ...week7, ...week8, ...week10];
     for (const [, key, ids, sameKey] of appends) {
       expect(sameKey).toBe(key);
       for (const [, id] of ids.matchAll(/'([^']+)'/g)) {
@@ -231,6 +247,14 @@ describe('permissions', () => {
       P.MAINTENANCE_CANCEL,
       P.REPORTS_SERVICE,
     ]);
+    expect(week10.map((m) => [m[1], m[2]])).toEqual(
+      [
+        P.PURCHASE_COSTS_VIEW,
+        P.PURCHASE_COSTS_CREATE,
+        P.PURCHASE_COSTS_POST,
+        P.PURCHASE_COSTS_CANCEL,
+      ].map((key) => [key, "'role-admin', 'role-accountant'"]),
+    );
 
     // role-admin is built from PERMISSIONS (display order), so it is compared
     // as a set; the other roles store exactly the order of DEFAULT_ROLES

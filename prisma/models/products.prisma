@@ -16,43 +16,44 @@ enum EtaCodeType {
 }
 
 model Product {
-  id                     String                  @id @default(cuid())
-  code                   String                  @unique
-  barcode                String?                 @unique
-  name                   String
-  categoryId             String
-  category               Categories              @relation(fields: [categoryId], references: [id])
-  primaryItemUnitId      String
-  primaryItemUnit        ItemUnit                @relation(fields: [primaryItemUnitId], references: [id])
-  itemType               ItemType                @default(STOCK)
-  costingMethod          CostingMethod           @default(WEIGHTED_AVERAGE)
-  retailPrice            Decimal                 @db.Decimal(18, 4)
-  wholesalePrice         Decimal                 @db.Decimal(18, 4)
-  bulkWholesalePrice     Decimal                 @db.Decimal(18, 4)
-  reorderLimit           Decimal                 @default(0) @db.Decimal(18, 4)
-  hasExpiryDate          Boolean                 @default(false)
-  etaCodeType            EtaCodeType? // نوع كود الصنف (المصلحة)
-  etaItemCode            String?                 @db.VarChar(100) // كود الصنف عند المصلحة
-  warrantyMonths         Int? // مدة الضمان بالشهور (0..120، null = مفيش) (Week 8)
-  taxPercent             Decimal                 @default(0) @db.Decimal(5, 2) // نسبة الضريبة % للبيع والشراء (0..100، 0 = معفي) (Week 9)
-  createdAt              DateTime                @default(now())
-  updatedAt              DateTime                @updatedAt
-  deletedAt              DateTime?
-  productInventories     ProductInventory[]
-  units                  ProductUnit[]
-  stockMovements         StockMovement[]
-  purchaseQuotationLines PurchaseQuotationLine[]
-  purchaseInvoiceLines   PurchaseInvoiceLine[]
-  purchaseReturnLines    PurchaseReturnLine[]
-  salesQuotationLines    SalesQuotationLine[]
-  salesInvoiceLines      SalesInvoiceLine[]
-  salesReturnLines       SalesReturnLine[]
-  stockTransferLines     StockTransferLine[]
-  stockCountLines        StockCountLine[]
-  image                  ProductImage? // صورة الصنف (Week 8)
-  scrapNoteLines         ScrapNoteLine[] // بنود الهالك (Week 8)
-  maintenanceOrders      MaintenanceOrder[] // أوامر صيانة الصنف ده (Week 8)
-  maintenanceParts       MaintenancePart[] // اتصرف قطعة غيار (Week 8)
+  id                      String                   @id @default(cuid())
+  code                    String                   @unique
+  barcode                 String?                  @unique
+  name                    String
+  categoryId              String
+  category                Categories               @relation(fields: [categoryId], references: [id])
+  primaryItemUnitId       String
+  primaryItemUnit         ItemUnit                 @relation(fields: [primaryItemUnitId], references: [id])
+  itemType                ItemType                 @default(STOCK)
+  costingMethod           CostingMethod            @default(WEIGHTED_AVERAGE)
+  retailPrice             Decimal                  @db.Decimal(18, 4)
+  wholesalePrice          Decimal                  @db.Decimal(18, 4)
+  bulkWholesalePrice      Decimal                  @db.Decimal(18, 4)
+  reorderLimit            Decimal                  @default(0) @db.Decimal(18, 4)
+  hasExpiryDate           Boolean                  @default(false)
+  etaCodeType             EtaCodeType? // نوع كود الصنف (المصلحة)
+  etaItemCode             String?                  @db.VarChar(100) // كود الصنف عند المصلحة
+  warrantyMonths          Int? // مدة الضمان بالشهور (0..120، null = مفيش) (Week 8)
+  taxPercent              Decimal                  @default(0) @db.Decimal(5, 2) // نسبة الضريبة % للبيع والشراء (0..100، 0 = معفي) (Week 9)
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
+  deletedAt               DateTime?
+  productInventories      ProductInventory[]
+  units                   ProductUnit[]
+  stockMovements          StockMovement[]
+  purchaseQuotationLines  PurchaseQuotationLine[]
+  purchaseInvoiceLines    PurchaseInvoiceLine[]
+  purchaseReturnLines     PurchaseReturnLine[]
+  salesQuotationLines     SalesQuotationLine[]
+  salesInvoiceLines       SalesInvoiceLine[]
+  salesReturnLines        SalesReturnLine[]
+  stockTransferLines      StockTransferLine[]
+  stockCountLines         StockCountLine[]
+  image                   ProductImage? // صورة الصنف (Week 8)
+  scrapNoteLines          ScrapNoteLine[] // بنود الهالك (Week 8)
+  maintenanceOrders       MaintenanceOrder[] // أوامر صيانة الصنف ده (Week 8)
+  maintenanceParts        MaintenancePart[] // اتصرف قطعة غيار (Week 8)
+  purchaseCostAllocations PurchaseCostAllocation[] // نصيبه من مصاريف الشراء (Week 10)
 }
 
 model ProductInventory {

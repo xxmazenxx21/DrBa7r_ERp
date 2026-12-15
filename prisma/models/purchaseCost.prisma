@@ -1,0 +1,92 @@
+// Week 10: مصاريف الشراء (landed cost), LC. Shipping, customs, clearance ...
+// paid for a POSTED purchase invoice, spread over its STOCK lines. The share
+// of the goods still in the warehouse raises their average cost (1104); the
+// share of the goods that already left goes to 5101. ALL the tables of the
+// week are made in Task 1 (migration week10_landed_cost); the API comes in
+// Task 2 (the draft) and Task 3 (post / cancel). doc/week10/landed-cost.txt
+
+// بند المصاريف (decision 2)
+enum PurchaseCostType {
+  SHIPPING // شحن
+  CUSTOMS // جمارك
+  CLEARANCE // تخليص
+  INSURANCE // تأمين
+  LOADING // تحميل وتفريغ
+  OTHER // أخرى
+}
+
+// طريقة التوزيع على سطور الفاتورة (decision 4)
+enum CostAllocationMethod {
+  VALUE // حسب القيمة: stockUnitCost x baseQuantity (default)
+  QUANTITY // حسب الكمية: baseQuantity
+}
+
+// مصاريف شراء: DRAFT -> POSTED -> CANCELLED
+model PurchaseCost {
+  id                String                   @id @default(cuid())
+  code              String                   @unique // رقم المستند: LC-2026-000001
+  costDate          DateTime                 @db.Date // التاريخ (>= the invoice's date)
+  status            DocumentStatus           @default(DRAFT) // الحالة
+  purchaseInvoiceId String // فاتورة الشراء (POSTED)
+  purchaseInvoice   PurchaseInvoice          @relation(fields: [purchaseInvoiceId], references: [id])
+  branchId          String // الفرع (= the invoice's, server)
+  branch            Branch                   @relation(fields: [branchId], references: [id])
+  warehouseId       String // المخزن (= the invoice's, server)
+  warehouse         Inventory                @relation(fields: [warehouseId], references: [id])
+  allocationMethod  CostAllocationMethod     @default(VALUE) // طريقة التوزيع
+  cashAccountId     String? // اتدفع من (isCash leaf)   -- exactly one of
+  cashAccount       Account?                 @relation("PurchaseCostCash", fields: [cashAccountId], references: [id])
+  supplierId        String? // آجل على مورد            -- these two
+  supplier          Supplier?                @relation(fields: [supplierId], references: [id])
+  totalAmount       Decimal                  @db.Decimal(18, 2) // الإجمالي (= the sum of the lines, server)
+  reference         String?                  @db.VarChar(100) // المرجع (رقم البوليصة / الإيصال)
+  notes             String?                  @db.VarChar(500) // ملاحظات
+  postedDate        DateTime? // تاريخ الترحيل
+  postedBy          String? // رحّله
+  postedByUser      User?                    @relation("PostedPurchaseCosts", fields: [postedBy], references: [id])
+  cancelledDate     DateTime? // تاريخ الإلغاء
+  cancelledBy       String? // ألغاه
+  cancelledByUser   User?                    @relation("CancelledPurchaseCosts", fields: [cancelledBy], references: [id])
+  createdBy         String // أنشأه (from the token)
+  createdByUser     User                     @relation("CreatedPurchaseCosts", fields: [createdBy], references: [id])
+  createdDate       DateTime                 @default(now()) // تاريخ الإنشاء
+  modifiedBy        String? // عدّله
+  modifiedByUser    User?                    @relation("ModifiedPurchaseCosts", fields: [modifiedBy], references: [id])
+  modifiedDate      DateTime?                @updatedAt // تاريخ التعديل
+  deletedAt         DateTime? // تاريخ المسح (DRAFT only)
+  lines             PurchaseCostLine[]
+  allocations       PurchaseCostAllocation[]
+
+  @@index([purchaseInvoiceId])
+  @@index([costDate])
+  @@index([supplierId])
+}
+
+// البنود (no deletedAt: a DRAFT's lines are replaced on edit)
+model PurchaseCostLine {
+  id             String           @id @default(cuid())
+  purchaseCostId String
+  purchaseCost   PurchaseCost     @relation(fields: [purchaseCostId], references: [id], onDelete: Cascade)
+  type           PurchaseCostType // البند
+  amount         Decimal          @db.Decimal(18, 2) // المبلغ (> 0, base currency, no VAT)
+  notes          String?          @db.VarChar(250) // ملاحظات
+}
+
+// التوزيع: one row per STOCK line of the invoice (server, saved on every
+// create / PATCH; the last three columns are filled when POSTED)
+model PurchaseCostAllocation {
+  id                    String              @id @default(cuid())
+  purchaseCostId        String
+  purchaseCost          PurchaseCost        @relation(fields: [purchaseCostId], references: [id], onDelete: Cascade)
+  purchaseInvoiceLineId String // سطر الفاتورة
+  purchaseInvoiceLine   PurchaseInvoiceLine @relation(fields: [purchaseInvoiceLineId], references: [id])
+  productId             String // الصنف
+  product               Product             @relation(fields: [productId], references: [id])
+  baseQuantity          Decimal             @db.Decimal(18, 4) // الكمية بالقطعة (the invoice line's)
+  landedCost            Decimal             @db.Decimal(18, 2) // نصيب السطر (hidden cost key)
+  onHandShare           Decimal?            @db.Decimal(9, 6) // نسبة اللي لسه في المخزن (display only)
+  stockCost             Decimal?            @db.Decimal(18, 2) // نصيب المخزن 1104 (hidden cost key)
+  cogsCost              Decimal?            @db.Decimal(18, 2) // نصيب تكلفة المبيعات 5101 (hidden cost key)
+
+  @@unique([purchaseCostId, purchaseInvoiceLineId])
+}

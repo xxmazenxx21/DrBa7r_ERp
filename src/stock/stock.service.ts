@@ -65,6 +65,40 @@ export interface AdjustArgs extends MovementSource {
   userId: string;
 }
 
+/**
+ * addCost / removeCost (Week 10): a VALUE on the stock without a quantity
+ * (مصاريف الشراء). `value` in the base currency, 2 decimals, >= 0.
+ */
+export interface StockCostArgs extends MovementSource {
+  productId: string;
+  warehouseId: string;
+  value: DecimalInput;
+  userId: string;
+}
+
+export interface AddCostArgs extends StockCostArgs {
+  type: typeof StockMovementType.LANDED_COST;
+}
+
+export interface RemoveCostArgs extends StockCostArgs {
+  type: typeof StockMovementType.LANDED_COST_CANCEL;
+}
+
+/** addCost / removeCost: the balance row (null: there is none) and the movement (null: nothing written). */
+export interface StockCostResult {
+  balance: ProductInventory | null;
+  movement: StockMovement | null;
+}
+
+/** A movement of the item card, as movementsAfter() needs it. */
+export interface CardMovement {
+  id: string;
+  productId: string;
+  warehouseId: string;
+  movementDate: Date;
+  createdDate: Date;
+}
+
 export interface StockResult {
   balance: ProductInventory; // the ProductInventory row after the change
   movement: StockMovement | null; // null = nothing changed, nothing written
@@ -97,6 +131,8 @@ const badRequest = (
  * stockIn / stockOut / adjust never open a transaction themselves: the
  * document that calls them does, so the document and its stock change are
  * saved together (or not at all).
+ * addCost / removeCost (Week 10) are the ONLY functions that change an
+ * average cost without a quantity (a movement of quantity 0).
  */
 @Injectable()
 export class StockService {
@@ -346,6 +382,142 @@ export class StockService {
       movement,
       previous: { quantity: oldQty, costPrice: row.costPrice },
     };
+  }
+
+  // ------------------------------------------------------- landed cost (Week 10)
+
+  /** A cost value: >= 0 with at most 2 decimals (400 BAD_REQUEST field value). */
+  private costValue(value: DecimalInput): Prisma.Decimal {
+    const v = dec(value);
+    if (v.lt(0) || v.decimalPlaces() > 2) {
+      throw badRequest(
+        'value must be 0 or more with at most 2 decimals',
+        ErrorCode.BAD_REQUEST,
+        'value',
+      );
+    }
+    return v;
+  }
+
+  /**
+   * ADD A COST to the goods in the warehouse (مصاريف الشراء, decision 8):
+   * the quantity does not change, the average goes up by value / quantity:
+   *   newAvg = q4((qty x avg + value) / qty)
+   * e.g. paste 40 @ 23.5 + 36.00 -> 40 @ 24.4; electric 4 @ 390 + 114.00 -> 418.5.
+   * Locks the balance row like stockIn, then writes ONE movement: quantity 0,
+   * unitCost 0, totalCost +value, balanceAfter qty, avgCostAfter newAvg.
+   * value 0 -> nothing written (movement null). value > 0 on a warehouse
+   * without stock -> 400 BAD_REQUEST field quantity (the callers never do
+   * it: the share on the stock is 0 then).
+   */
+  async addCost(tx: Tx, args: AddCostArgs): Promise<StockCostResult> {
+    const value = this.costValue(args.value);
+    const row = await this.lockBalance(
+      tx,
+      args.productId,
+      args.warehouseId,
+      false,
+    );
+    if (value.isZero()) return { balance: row, movement: null };
+    const qty = row && row.deletedAt === null ? row.quantity : ZERO;
+    if (!row || qty.lte(0)) {
+      throw badRequest(
+        `No stock to carry the cost: available ${qty.toString()}`,
+        ErrorCode.BAD_REQUEST,
+        'quantity',
+      );
+    }
+    const newAvg = q4(qty.mul(row.costPrice).plus(value).div(qty));
+    const balance = await tx.productInventory.update({
+      where: { id: row.id },
+      data: { costPrice: newAvg },
+    });
+    const movement = await this.writeMovement(tx, {
+      type: args.type,
+      productId: args.productId,
+      warehouseId: args.warehouseId,
+      quantity: ZERO,
+      unitCost: ZERO,
+      totalCost: value,
+      balanceAfter: qty,
+      avgCostAfter: newAvg,
+      createdBy: args.userId,
+      ...this.source(args),
+    });
+    return { balance, movement };
+  }
+
+  /**
+   * REMOVE A COST (the cancel of مصاريف الشراء, decision 7): the opposite of
+   * addCost, never more than the stock is worth:
+   *   value  = min(value, m2(qty x avg))
+   *   newAvg = q4((qty x avg - value) / qty), never below 0
+   * e.g. paste 30 @ 25.9 - 27.00 -> 30 @ 25.
+   * Locks the balance row; quantity 0 (or no row) or value 0 -> nothing
+   * written. ONE movement: quantity 0, unitCost 0, totalCost -value (the
+   * capped value), balanceAfter qty, avgCostAfter newAvg. The caller reads
+   * the REAL value removed from movement.totalCost.
+   */
+  async removeCost(tx: Tx, args: RemoveCostArgs): Promise<StockCostResult> {
+    const asked = this.costValue(args.value);
+    const row = await this.lockBalance(
+      tx,
+      args.productId,
+      args.warehouseId,
+      false,
+    );
+    const qty = row && row.deletedAt === null ? row.quantity : ZERO;
+    if (!row || qty.lte(0) || asked.isZero()) {
+      return { balance: row, movement: null };
+    }
+    const worth = qty.mul(row.costPrice);
+    const value = Prisma.Decimal.min(asked, m2(worth));
+    if (value.isZero()) return { balance: row, movement: null };
+    const newAvg = Prisma.Decimal.max(ZERO, q4(worth.minus(value).div(qty)));
+    const balance = await tx.productInventory.update({
+      where: { id: row.id },
+      data: { costPrice: newAvg },
+    });
+    const movement = await this.writeMovement(tx, {
+      type: args.type,
+      productId: args.productId,
+      warehouseId: args.warehouseId,
+      quantity: ZERO,
+      unitCost: ZERO,
+      totalCost: value.negated(),
+      balanceAfter: qty,
+      avgCostAfter: newAvg,
+      createdBy: args.userId,
+      ...this.source(args),
+    });
+    return { balance, movement };
+  }
+
+  /**
+   * The movements of the same product in the same warehouse AFTER
+   * `movement`, in the item card order (movementDate, createdDate, id):
+   * their quantity and balanceAfter (what onHandShare() of
+   * src/purchase-costs/landed-cost.ts reads). Read only, inside the
+   * caller's tx (after the balance rows are locked, nothing can slip in).
+   */
+  movementsAfter(
+    tx: Tx,
+    movement: CardMovement,
+  ): Promise<{ quantity: Prisma.Decimal; balanceAfter: Prisma.Decimal }[]> {
+    const { movementDate, createdDate, id } = movement;
+    return tx.stockMovement.findMany({
+      where: {
+        productId: movement.productId,
+        warehouseId: movement.warehouseId,
+        OR: [
+          { movementDate: { gt: movementDate } },
+          { movementDate, createdDate: { gt: createdDate } },
+          { movementDate, createdDate, id: { gt: id } },
+        ],
+      },
+      select: { quantity: true, balanceAfter: true },
+      orderBy: [{ movementDate: 'asc' }, { createdDate: 'asc' }, { id: 'asc' }],
+    });
   }
 
   // ------------------------------------------------------------------ reads
