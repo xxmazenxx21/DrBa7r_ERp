@@ -2,7 +2,7 @@
 
 ### 0. Login (admin / admin123 is created on an empty database; there is no signup since Week 5 Task 2)
 # -> 201 { "message": "Logged in successfully", "data": { "access_token", "user": { id, username, branchId,
-#    role: { id, name, isSuperAdmin }, permissions: [...sorted; the system administrator gets all 92 (62 in Week 5, 68 in Week 6, 79 in Week 7)] } } }
+#    role: { id, name, isSuperAdmin }, permissions: [...sorted; the system administrator gets all 96 (62 in Week 5, 68 in Week 6, 79 in Week 7, 92 in Week 8)] } } }
 # The token holds { sub, username } only and lasts JWT_EXPIRES_IN (default 12h).
 # @name login
 POST {{baseUrl}}/auth/login
@@ -298,8 +298,8 @@ Authorization: Bearer {{token}}
 # (W4-0 ... W4-24), "WEEK 5 - THE BIG TEST" (W5-0 ... W5-24), "WEEK 6 -
 # THE BIG TEST" (W6-0 ...), "WEEK 7 - THE BIG TEST" (W7-0 ... W7-30) and
 # "WEEK 8 - THE BIG TEST" (W8-0 ... W8-23), "WEEK 9 - THE BIG TEST"
-# (W9-0 ... W9-11) and "WEEK 10 - THE BIG TEST" (W10-0 ...) come right after
-# it and continue on the same data; the MORE EXAMPLES sections (Weeks 2 - 9)
+# (W9-0 ... W9-11) and "WEEK 10 - THE BIG TEST" (W10-0 ... W10-11) come right
+# after it and continue on the same data; the MORE EXAMPLES sections (Weeks 2 - 10)
 # run after the last big-test step, in order,
 # to the end of the file (see their first note).
 # (Self-contained: it does not use the Week 1 requests above.)
@@ -3522,9 +3522,11 @@ Authorization: Bearer {{w9token}}
 # already gone goes to 5101 (doc/week10/00-overview.txt,
 # doc/week10/landed-cost.txt). The story uses PI-2026-000002 of W9-7 (paste
 # 12 x 20, electric brush 2 x 380, Maadi), all on 2026-12-07.
-# Task 1: W10-0 (the setup: 96 permissions); Task 2: W10-1, W10-2 (the
-# draft); Task 3: W10-3 ... W10-8 (post / cancel); Task 4: W10-9 ... W10-11
-# (the invoice, the report, the books).
+# W10-0 the setup (96 permissions); W10-1, W10-2 the draft; W10-3 ... W10-8
+# post / cancel; W10-9 ... W10-11 the invoice, the report, the books. The story
+# with its real answers: doc/week10/week10flow.txt. More cases (a DRAFT invoice,
+# another currency, a service line, free goods ...): "WEEK 10 - MORE EXAMPLES" at
+# the end of the file.
 
 ### W10-0 Login as admin -> 201, data.access_token (@w10token), user.role.isSuperAdmin true, 96 permissions (92 before Week 10 Task 1)
 # @name w10login
@@ -3649,6 +3651,10 @@ Authorization: Bearer {{w10token}}
 GET {{baseUrl}}/purchase-costs
 Authorization: Bearer {{w10token}}
 
+### W10-1 ... and no audit line -> 200, meta.total 0
+GET {{baseUrl}}/audit-logs?entityType=PurchaseCost
+Authorization: Bearer {{w10token}}
+
 ### W10-2 The shipping of PI-2: 150 on credit to السريع -> 201 "Purchase cost created successfully", LC-2026-000001 DRAFT (@w10lc1), branch / warehouse Maadi (the invoice's), allocationMethod VALUE, totalAmount "150"; allocations (invoice-line id order): paste baseQuantity 12 landedCost "36" (150 x 240 / 1000), electric 2 "114" (the rest); onHandShare / stockCost / cogsCost null (until the post, Task 3)
 # @name w10lc1
 POST {{baseUrl}}/purchase-costs
@@ -3721,6 +3727,10 @@ Authorization: Bearer {{w10token}}
 POST {{baseUrl}}/purchase-costs/{{w10lc1.response.body.$.data.id}}/post
 Authorization: Bearer {{w10token}}
 
+### W10-3 The audit -> the newest line: POST LC-2026-000001
+GET {{baseUrl}}/audit-logs?entityType=PurchaseCost
+Authorization: Bearer {{w10token}}
+
 ### W10-4 A credit sale to الأمل from Maadi: 10 paste x 35 + 3 electric x 650 -> 201 SI-2026-000010 DRAFT (@w10si10)
 # @name w10si10
 POST {{baseUrl}}/sales-invoices
@@ -3741,6 +3751,22 @@ Authorization: Bearer {{w10token}}
 
 ### W10-4 Post it -> 201: subTotal "2300", taxValue "49", netTotal "2349", taxes [{ 0, 1950.00, 0.00 }, { 14, 350.00, 49.00 }], totalCost "1499.5" (10 x 24.4 + 3 x 418.5: the sale takes the cost WITH the shipping). JE-2026-000043 (3848.50): 1103 Dr 2349, 4101 Cr 2300, 2102 Cr 49, 5101 Dr 1499.50, 1104 Cr 1499.50. الأمل 2,762.25; Maadi paste 30, electric 1 (the averages don't move)
 POST {{baseUrl}}/sales-invoices/{{w10si10.response.body.$.data.id}}/post
+Authorization: Bearer {{w10token}}
+
+### W10-4 The entry of SI-10 -> 200: JE-2026-000043 (3848.50), 5 lines: 1103 Dr 2349 (الأمل), 4101 Cr 2300, 2102 Cr 49, 5101 Dr 1499.50, 1104 Cr 1499.50 (Maadi)
+GET {{baseUrl}}/journal-entries?sourceCode=SI-2026-000010&pageSize=100
+Authorization: Bearer {{w10token}}
+
+### W10-4 الأمل -> 200, balance "2762.25" (413.25 + 2349)
+GET {{baseUrl}}/customer/{{w9customer.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-4 Item card: Maadi paste -> 200, quantity "30", avgCost "24.4"
+GET {{baseUrl}}/stock-movements/item-card?productId={{w7paste.response.body.$.data.product.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-4 Item card: Maadi electric brush -> 200, quantity "1", avgCost "418.5"
+GET {{baseUrl}}/stock-movements/item-card?productId={{w8electric.response.body.$.data.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
 Authorization: Bearer {{w10token}}
 
 ### W10-5 Customs 200 + clearance 50 paid from the main cash box -> 201 LC-2026-000002 DRAFT (@w10lc2), totalAmount "250", allocation paste "60" (250 x 240 / 1000), electric "190"
@@ -3767,8 +3793,20 @@ Authorization: Bearer {{w10token}}
 GET {{baseUrl}}/journal-entries?sourceCode=LC-2026-000002&pageSize=100
 Authorization: Bearer {{w10token}}
 
+### W10-5 Item card: Maadi paste -> 200, quantity "30", avgCost "25.9"; the last movement LANDED_COST "0" / "45" (LC-2026-000002)
+GET {{baseUrl}}/stock-movements/item-card?productId={{w7paste.response.body.$.data.product.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-5 Item card: Maadi electric brush -> 200, quantity "1", avgCost "466"; the last movement LANDED_COST "0" / "47.5"
+GET {{baseUrl}}/stock-movements/item-card?productId={{w8electric.response.body.$.data.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
 ### W10-6 Cancel PI-2 -> 400 BAD_REQUEST field status "This invoice has 2 POSTED purchase cost(s): cancel them first" (PI-2 stays POSTED, no entry, no movement)
 POST {{baseUrl}}/purchase-invoices/{{w9pi2.response.body.$.data.id}}/cancel
+Authorization: Bearer {{w10token}}
+
+### W10-6 PI-2 -> 200, status still "POSTED"
+GET {{baseUrl}}/purchase-invoices/{{w9pi2.response.body.$.data.id}}
 Authorization: Bearer {{w10token}}
 
 ### W10-6 PATCH LC-1 (POSTED) -> 409 INVALID_STATUS "This purchase cost is POSTED: only a DRAFT purchase cost can be edited"
@@ -3784,6 +3822,14 @@ Authorization: Bearer {{w10token}}
 DELETE {{baseUrl}}/purchase-costs/{{w10lc1.response.body.$.data.id}}
 Authorization: Bearer {{w10token}}
 
+### W10-6 No new entry -> 200, meta.total 44 (the same as after W10-5)
+GET {{baseUrl}}/journal-entries?pageSize=1
+Authorization: Bearer {{w10token}}
+
+### W10-6 ... and no new stock movement -> 200, meta.total 45
+GET {{baseUrl}}/stock-movements?pageSize=1
+Authorization: Bearer {{w10token}}
+
 ### W10-7 Cancel LC-1 (the bill of lading was wrong) -> 201 "Purchase cost cancelled successfully", CANCELLED (the allocations stay as posted). LANDED_COST_CANCEL: paste "-27" (36 x 0.75 still in the warehouse) -> 30 @ 25; electric "-28.5" (114 x 0.25) -> 1 @ 437.5. JE-2026-000045 (150), the reversal: 1104 Cr 55.50, 2101 Dr 150, 5102 Cr 94.50 (the part of the shipping the sale already took through the higher average: 10 x 0.90 + 3 x 28.50); JE-2026-000042 CANCELLED; السريع 0.00
 POST {{baseUrl}}/purchase-costs/{{w10lc1.response.body.$.data.id}}/cancel
 Authorization: Bearer {{w10token}}
@@ -3792,8 +3838,24 @@ Authorization: Bearer {{w10token}}
 GET {{baseUrl}}/journal-entries?sourceCode=LC-2026-000001&pageSize=100
 Authorization: Bearer {{w10token}}
 
+### W10-7 السريع -> 200, balance "0.00"
+GET {{baseUrl}}/supplier/{{w10shipper.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-7 Item card: Maadi paste -> 200, quantity "30", avgCost "25"; the last movement LANDED_COST_CANCEL "0" / "-27" (LC-2026-000001)
+GET {{baseUrl}}/stock-movements/item-card?productId={{w7paste.response.body.$.data.product.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-7 Item card: Maadi electric brush -> 200, quantity "1", avgCost "437.5"; the last movement LANDED_COST_CANCEL "0" / "-28.5"
+GET {{baseUrl}}/stock-movements/item-card?productId={{w8electric.response.body.$.data.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
 ### W10-7 Cancel again -> 409 INVALID_STATUS "This purchase cost is CANCELLED: only a POSTED purchase cost can be cancelled"
 POST {{baseUrl}}/purchase-costs/{{w10lc1.response.body.$.data.id}}/cancel
+Authorization: Bearer {{w10token}}
+
+### W10-7 The audit -> the newest line: CANCEL LC-2026-000001
+GET {{baseUrl}}/audit-logs?entityType=PurchaseCost
 Authorization: Bearer {{w10token}}
 
 ### W10-8 Loading 30 on credit to النيل, by quantity -> 201 LC-2026-000003 DRAFT: paste "25.71" (30 x 12 / 14), electric "4.29" (the rest)
@@ -3822,12 +3884,24 @@ Authorization: Bearer {{w10token}}
 GET {{baseUrl}}/purchase-costs/{{w10lc3.response.body.$.data.id}}
 Authorization: Bearer {{w10token}}
 
+### W10-8 No entry for LC-3 -> 200, items []
+GET {{baseUrl}}/journal-entries?sourceCode=LC-2026-000003&pageSize=100
+Authorization: Bearer {{w10token}}
+
+### W10-8 The audit -> the newest 2 lines: DELETE, CREATE of LC-2026-000003
+GET {{baseUrl}}/audit-logs?entityType=PurchaseCost
+Authorization: Bearer {{w10token}}
+
 ### W10-9 The landed cost on PI-2 -> 200: landedCost "250.00" (the POSTED LC-2 only: LC-1 is cancelled, LC-3 deleted); paste landedCost "60.00", landedUnitCost "25" (20 + 60 / 12); electric "190.00", "475" (380 + 190 / 2); stockUnitCost still "20" / "380"
 GET {{baseUrl}}/purchase-invoices/{{w9pi2.response.body.$.data.id}}
 Authorization: Bearer {{w10token}}
 
 ### W10-9 The list of invoices -> 200: no landedCost key in it (as before)
 GET {{baseUrl}}/purchase-invoices?pageSize=100
+Authorization: Bearer {{w10token}}
+
+### W10-9 PI-1 (no purchase cost on it) -> 200: landedCost "0.00"; every line landedCost "0.00", landedUnitCost = stockUnitCost
+GET {{baseUrl}}/purchase-invoices/{{w2invoiceId}}
 Authorization: Bearer {{w10token}}
 
 ### W10-9 Item card: Maadi paste -> 200, the last 5 movements: PURCHASE "12" (40 @ 23.5), LANDED_COST "0" / "36" (24.4), SALE "-10" / "-244" (24.4), LANDED_COST "0" / "45" (25.9), LANDED_COST_CANCEL "0" / "-27" (25)
@@ -3905,16 +3979,17 @@ Authorization: Bearer {{w10token}}
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after all the big tests; same data)
 ### =====================================================================
-# Every MORE EXAMPLES section (Weeks 2 - 9) runs AFTER all the big tests
-# (W2-0 ... W9-11 on an empty database), from here to the end of the file,
+# Every MORE EXAMPLES section (Weeks 2 - 10) runs AFTER all the big tests
+# (W2-0 ... W10-11 on an empty database), from here to the end of the file,
 # in order, on the same data.
 # The numbers in the comments are the ones of that run, checked on 2026-12-07 (the fixed clock of the e2e): trial balance
-# 22,002.65, cash 1101 4,742.56, بنك مصر 110201 4,495.00, Maadi فرشة 34
-# (معجون 40 @ 23.5, فرشة كهربائية 4 @ 390), الشفاء 559.52, النور 1,050.40,
-# الأمل 413.25, شركة النيل للأدوات 1,033.60, the next new document
-# JE-2026-000042, SI-2026-000010, SR-2026-000004, SQ-2026-000003,
+# 24,414.11, cash 1101 4,492.56, بنك مصر 110201 4,495.00, Maadi فرشة 34
+# (معجون 30 @ 25, فرشة كهربائية 1 @ 437.5), الشفاء 559.52, النور 1,050.40,
+# الأمل 2,762.25, شركة النيل للأدوات 1,033.60, السريع 0.00, the next new document
+# JE-2026-000046, SI-2026-000011, SR-2026-000004, SQ-2026-000003,
 # PI-2026-000003, PR-2026-000003, ST-2026-000004, SC-2026-000003,
-# RV-2026-000004, PV-2026-000004 (CT, SW, MO: in WEEK 8 - MORE EXAMPLES).
+# RV-2026-000004, PV-2026-000004 (CT, SW, MO: in WEEK 8, LC: in WEEK 10 - MORE
+# EXAMPLES).
 # Since W8-2 1102 البنك is a group (its child is بنك مصر 110201): the samples
 # that need a bank use بنك مصر.
 
@@ -4038,13 +4113,13 @@ Authorization: Bearer {{w2token}}
 ### =====================================================================
 ### WEEK 3 - MORE EXAMPLES (after all the big tests; same data)
 ### =====================================================================
-# Run all the big tests first (W2-0 ... W9-11; they leave Maadi at 34
+# Run all the big tests first (W2-0 ... W10-11; they leave Maadi at 34
 # brushes @ 10.6818 (48 after W7-30, W8-18 scrapped 2, W9-4 sold 12) and
 # Nasr City at 24;
 # SI-2026-000003 is the W4 invoice, SI-2026-000004 karim's invoice of W5-7,
 # SI-2026-000005 the van's of W7-13, SI-2026-000006 / 000007 the Week 8 sale
 # and charge invoice, SI-2026-000008 the Week 9 sale of الأمل; SI-2026-000009
-# was a deleted draft of W9-6).
+# was a deleted draft of W9-6; SI-2026-000010 the Week 10 sale of W10-4).
 # These samples show the lists, filters, error cases and the cancel paths.
 # Every stock change below is undone again, so they also END at Maadi 34 /
 # Nasr City 24.
@@ -4157,10 +4232,11 @@ Authorization: Bearer {{w3token}}
   "invoiceDate": "2026-11-28"
 }
 
-### Convert with the warehouse (CASH) -> SI-2026-000010 DRAFT (paidAmount = netTotal 205.20); quotation CONVERTED
+### Convert with the warehouse (CASH) -> SI-2026-000011 DRAFT (paidAmount = netTotal 205.20); quotation CONVERTED
 # (SI-2026-000002 was the deleted invoice of W3-10: a number is never reused;
 # SI-2026-000003 is the invoice of W4-14, SI-2026-000004 karim's of W5-7,
-# SI-2026-000005 the van's of W7-13, SI-2026-000006 / 000007 of Week 8)
+# SI-2026-000005 the van's of W7-13, SI-2026-000006 / 000007 of Week 8,
+# SI-2026-000008 / 000009 of Week 9, SI-2026-000010 of W10-4)
 # @name ex3convert
 POST {{baseUrl}}/sales-quotations/{{ex3quotation.response.body.$.data.id}}/convert-to-invoice
 Content-Type: application/json
@@ -4213,7 +4289,7 @@ Authorization: Bearer {{w3token}}
 DELETE {{baseUrl}}/customer/{{w3customer.response.body.$.data.id}}
 Authorization: Bearer {{w3token}}
 
-### A direct CREDIT invoice: 1 carton x 180, tax 14%, paid 100 -> SI-2026-000011 DRAFT, netTotal 205.20, remainingAmount 105.20
+### A direct CREDIT invoice: 1 carton x 180, tax 14%, paid 100 -> SI-2026-000012 DRAFT, netTotal 205.20, remainingAmount 105.20
 # (الشفاء has creditLimit 1,000 since W4-13: 559.52 + 105.20 = 664.72 is under it)
 # @name ex3invoice
 POST {{baseUrl}}/sales-invoices
@@ -4248,12 +4324,12 @@ Authorization: Bearer {{w3token}}
   "paidAmount": 300
 }
 
-### Post it -> SALE -12 at 10.6818: Maadi 34; totalCost 128.18, grossProfit 51.82
+### Post it -> SALE -12 at 10.6818: Maadi 22; totalCost 128.18, grossProfit 51.82
 # @name ex3invoicePost
 POST {{baseUrl}}/sales-invoices/{{ex3invoice.response.body.$.data.id}}/post
 Authorization: Bearer {{w3token}}
 
-### Cancel it (إلغاء) -> SALE_CANCEL +12 at 10.6818 (the cost it left with): Maadi back to 46
+### Cancel it (إلغاء) -> SALE_CANCEL +12 at 10.6818 (the cost it left with): Maadi back to 34
 # @name ex3invoiceCancel
 POST {{baseUrl}}/sales-invoices/{{ex3invoice.response.body.$.data.id}}/cancel
 Authorization: Bearer {{w3token}}
@@ -4327,7 +4403,7 @@ Authorization: Bearer {{w3token}}
   ]
 }
 
-### Post it -> SALE_RETURN +24 at 10.6818: Maadi 70; totalCost 256.36
+### Post it -> SALE_RETURN +24 at 10.6818: Maadi 58; totalCost 256.36
 POST {{baseUrl}}/sales-returns/{{ex3return.response.body.$.data.id}}/post
 Authorization: Bearer {{w3token}}
 
@@ -4335,7 +4411,7 @@ Authorization: Bearer {{w3token}}
 GET {{baseUrl}}/sales-invoices/{{w3invoiceId}}/returnable
 Authorization: Bearer {{w3token}}
 
-### Cancel it (إلغاء) -> SALE_RETURN_CANCEL -24: Maadi back to 46 (and 4 cartons returnable again)
+### Cancel it (إلغاء) -> SALE_RETURN_CANCEL -24: Maadi back to 34 (and 4 cartons returnable again)
 POST {{baseUrl}}/sales-returns/{{ex3return.response.body.$.data.id}}/cancel
 Authorization: Bearer {{w3token}}
 
@@ -4413,7 +4489,7 @@ Authorization: Bearer {{w3token}}
 POST {{baseUrl}}/stock-transfers/{{ex3transfer.response.body.$.data.id}}/post
 Authorization: Bearer {{w3token}}
 
-### Nasr City sells all its 3 cartons (36 brushes) -> SI-2026-000012 DRAFT
+### Nasr City sells all its 3 cartons (36 brushes) -> SI-2026-000013 DRAFT
 # @name ex3nasrSale
 POST {{baseUrl}}/sales-invoices
 Content-Type: application/json
@@ -4571,7 +4647,7 @@ Authorization: Bearer {{w3token}}
 GET {{baseUrl}}/stock-movements?warehouseId={{w3nasr.response.body.$.data.id}}&type=TRANSFER_IN
 Authorization: Bearer {{w3token}}
 
-### Every SALE movement of the brush, newest first -> 7 (SI-2026-000012, SI-2026-000011, SI-2026-000008 of W9-4, SI-2026-000005 from the van, SI-2026-000004, SI-2026-000003, SI-2026-000001)
+### Every SALE movement of the brush, newest first -> 7 (SI-2026-000013, SI-2026-000012, SI-2026-000008 of W9-4, SI-2026-000005 from the van, SI-2026-000004, SI-2026-000003, SI-2026-000001)
 # dateFrom / dateTo filter movementDate = the moment the movement was written
 # (when the document was posted / cancelled), not the document date.
 GET {{baseUrl}}/stock-movements?productId={{w2brush.response.body.$.data.id}}&type=SALE
@@ -4584,7 +4660,7 @@ Authorization: Bearer {{w3token}}
 ### =====================================================================
 ### WEEK 4 - MORE EXAMPLES (after all the big tests; same data)
 ### =====================================================================
-# Run all the big tests first (W2-0 ... W9-11 on an EMPTY database), then
+# Run all the big tests first (W2-0 ... W10-11 on an EMPTY database), then
 # "WEEK 2 - MORE EXAMPLES" and "WEEK 3 - MORE EXAMPLES"; the numbers in the
 # comments below are the ones of that run (document and entry numbers are
 # the next free ones, so another order gives other numbers).
@@ -4593,8 +4669,8 @@ Authorization: Bearer {{w3token}}
 # EVERY change is undone at the end of its part (posted things are
 # cancelled, drafts deleted, added accounts / customers / products deleted,
 # the cost put back), so after this section the numbers of the big tests are
-# the same: الشفاء 559.52, النيل 0.00, cash 4,742.56, trial balance
-# 22,002.65, Maadi 34 (the last request checks it). Only one row stays: the
+# the same: الشفاء 559.52, النيل 0.00, cash 4,492.56, trial balance
+# 24,414.11, Maadi 34 (the last request checks it). Only one row stays: the
 # customer "عميل سند" (balance 0; a cancelled voucher uses it, so it can't
 # be deleted). One login (@ex4token); request names start with ex4.
 # Docs: doc/week4/*.txt; the story: doc/week4/week4flow.txt.
@@ -4918,7 +4994,7 @@ Authorization: Bearer {{ex4token}}
 # cancelled, so every balance is back to the big test's at the end (original
 # + its reversal). The big test's capital is JE-2026-000010.
 
-### Capital 10,000 on 2026-11-01: cash 1101 debit / capital 3101 credit -> 201, JE-2026-000050 DRAFT, sourceType MANUAL
+### Capital 10,000 on 2026-11-01: cash 1101 debit / capital 3101 credit -> 201, JE-2026-000054 DRAFT, sourceType MANUAL
 # @name ex4jeCapital
 POST {{baseUrl}}/journal-entries
 Content-Type: application/json
@@ -5046,7 +5122,7 @@ Authorization: Bearer {{ex4token}}
 GET {{baseUrl}}/journal-entries/{{ex4jeCapital.response.body.$.data.id}}
 Authorization: Bearer {{ex4token}}
 
-### A second draft, to show delete -> 201, JE-2026-000051 DRAFT (deleted below: the number stays used)
+### A second draft, to show delete -> 201, JE-2026-000055 DRAFT (deleted below: the number stays used)
 # @name ex4jeDraft
 POST {{baseUrl}}/journal-entries
 Content-Type: application/json
@@ -5098,7 +5174,7 @@ Authorization: Bearer {{ex4token}}
 DELETE {{baseUrl}}/accounts/acc-1102
 Authorization: Bearer {{ex4token}}
 
-### List (paginated): MANUAL entries with a line on 1101, newest first, no lines, _count.lines -> 2: JE-2026-000050, JE-2026-000010 (the big test's capital)
+### List (paginated): MANUAL entries with a line on 1101, newest first, no lines, _count.lines -> 2: JE-2026-000054, JE-2026-000010 (the big test's capital)
 GET {{baseUrl}}/journal-entries?sourceType=MANUAL&accountId=acc-1101&dateFrom=2026-11-01&dateTo=2026-11-30
 Authorization: Bearer {{ex4token}}
 
@@ -5106,12 +5182,12 @@ Authorization: Bearer {{ex4token}}
 GET {{baseUrl}}/journal-entries?search=رأس المال&status=POSTED
 Authorization: Bearer {{ex4token}}
 
-### Cancel the capital -> 201: the original is CANCELLED, "reversedBy" = JE-2026-000052 (entryDate 2026-11-01, the SAME date)
+### Cancel the capital -> 201: the original is CANCELLED, "reversedBy" = JE-2026-000056 (entryDate 2026-11-01, the SAME date)
 # @name ex4jeCancel
 POST {{baseUrl}}/journal-entries/{{ex4jeCapital.response.body.$.data.id}}/cancel
 Authorization: Bearer {{ex4token}}
 
-### The reversing entry -> POSTED, isReversal true, reversalOf = the capital, "عكس قيد JE-2026-000050", debit <-> credit
+### The reversing entry -> POSTED, isReversal true, reversalOf = the capital, "عكس قيد JE-2026-000054", debit <-> credit
 GET {{baseUrl}}/journal-entries/{{ex4jeCancel.response.body.$.data.reversedBy.id}}
 Authorization: Bearer {{ex4token}}
 
@@ -5224,7 +5300,7 @@ Authorization: Bearer {{ex4token}}
   "openingBalance": 300
 }
 
-### Its entries -> 3 (newest first): JE-2026-000055 300 POSTED, JE-2026-000054 "عكس قيد JE-2026-000053" 500 POSTED (isReversal), JE-2026-000053 500 CANCELLED
+### Its entries -> 3 (newest first): JE-2026-000059 300 POSTED, JE-2026-000058 "عكس قيد JE-2026-000057" 500 POSTED (isReversal), JE-2026-000057 500 CANCELLED
 GET {{baseUrl}}/journal-entries?sourceType=CUSTOMER_OPENING&customerId={{ex4stCustomer.response.body.$.data.id}}
 Authorization: Bearer {{ex4token}}
 
@@ -5246,7 +5322,7 @@ Authorization: Bearer {{ex4token}}
   "openingBalance": 100
 }
 
-### PATCH product-inventory, ONLY costPrice: Maadi 34 @ 10.6818 -> 11 => JE-2026-000056 STOCK_ADJUSTMENT 10.82 (34 x 11 - 34 x 10.6818 = 374.00 - 363.18): 1104 Dr / 5102 Cr
+### PATCH product-inventory, ONLY costPrice: Maadi 34 @ 10.6818 -> 11 => JE-2026-000060 STOCK_ADJUSTMENT 10.82 (34 x 11 - 34 x 10.6818 = 374.00 - 363.18): 1104 Dr / 5102 Cr
 PATCH {{baseUrl}}/product-inventory/{{w2stock.response.body.$.data.id}}
 Content-Type: application/json
 Authorization: Bearer {{ex4token}}
@@ -5256,11 +5332,11 @@ Authorization: Bearer {{ex4token}}
   "reason": "تصحيح التكلفة"
 }
 
-### The adjustments now -> 2: JE-2026-000056 10.82 and JE-2026-000005 21.36 (W2-15)
+### The adjustments now -> 2: JE-2026-000060 10.82 and JE-2026-000005 21.36 (W2-15)
 GET {{baseUrl}}/journal-entries?sourceType=STOCK_ADJUSTMENT
 Authorization: Bearer {{ex4token}}
 
-### Undo: cost back to 10.6818 -> JE-2026-000057 STOCK_ADJUSTMENT 14.64 the other way (5102 Dr / 1104 Cr)
+### Undo: cost back to 10.6818 -> JE-2026-000061 STOCK_ADJUSTMENT 10.82 the other way (5102 Dr / 1104 Cr)
 PATCH {{baseUrl}}/product-inventory/{{w2stock.response.body.$.data.id}}
 Content-Type: application/json
 Authorization: Bearer {{ex4token}}
@@ -5270,7 +5346,7 @@ Authorization: Bearer {{ex4token}}
   "reason": "رجوع التكلفة"
 }
 
-### Undo: the new customer's openingBalance back to 0 -> the 300 entry is reversed (JE-2026-000058), no new entry (its balance is 0)
+### Undo: the new customer's openingBalance back to 0 -> the 300 entry is reversed (JE-2026-000062), no new entry (its balance is 0)
 PATCH {{baseUrl}}/customer/{{ex4stCustomer.response.body.$.data.id}}
 Content-Type: application/json
 Authorization: Bearer {{ex4token}}
@@ -5325,7 +5401,7 @@ Authorization: Bearer {{ex4token}}
 GET {{baseUrl}}/payment-vouchers/{{ex4vRv.response.body.$.data.id}}
 Authorization: Bearer {{ex4token}}
 
-### Post it -> 201 POSTED, journalEntry JE-2026-000059; الشفاء 259.52
+### Post it -> 201 POSTED, journalEntry JE-2026-000063; الشفاء 259.52
 POST {{baseUrl}}/receipt-vouchers/{{ex4vRv.response.body.$.data.id}}/post
 Authorization: Bearer {{ex4token}}
 
@@ -5333,7 +5409,7 @@ Authorization: Bearer {{ex4token}}
 POST {{baseUrl}}/receipt-vouchers/{{ex4vRv.response.body.$.data.id}}/post
 Authorization: Bearer {{ex4token}}
 
-### Its entry -> JE-2026-000059 RV, 300: 1101 الخزنة Dr 300 / 1103 العملاء Cr 300 (customerId = الشفاء), "سند قبض RV-2026-000004 - دفعة من حساب الشفاء"
+### Its entry -> JE-2026-000063 RV, 300: 1101 الخزنة Dr 300 / 1103 العملاء Cr 300 (customerId = الشفاء), "سند قبض RV-2026-000004 - دفعة من حساب الشفاء"
 GET {{baseUrl}}/journal-entries?sourceType=RV&sourceCode={{ex4vRv.response.body.$.data.code}}
 Authorization: Bearer {{ex4token}}
 
@@ -5365,7 +5441,7 @@ Authorization: Bearer {{ex4token}}
   "amount": 1039
 }
 
-### Post it -> POSTED, JE-2026-000060: 2101 الموردين Dr 1,039 (supplierId = النيل) / 1101 Cr 1,039, "سند صرف PV-2026-000004 - النيل"; النيل -1039.00 (now HE owes us)
+### Post it -> POSTED, JE-2026-000064: 2101 الموردين Dr 1,039 (supplierId = النيل) / 1101 Cr 1,039, "سند صرف PV-2026-000004 - النيل"; النيل -1039.00 (now HE owes us)
 POST {{baseUrl}}/payment-vouchers/{{ex4vPvNil.response.body.$.data.id}}/post
 Authorization: Bearer {{ex4token}}
 
@@ -5385,7 +5461,7 @@ Authorization: Bearer {{ex4token}}
   "notes": "كهرباء"
 }
 
-### Post it -> POSTED, JE-2026-000061: 5201 Dr 250 / 1101 Cr 250, "سند صرف PV-2026-000005 - كهرباء"; cash 1101 3,753.56 (a negative cash balance would be allowed too, decision 13)
+### Post it -> POSTED, JE-2026-000065: 5201 Dr 250 / 1101 Cr 250, "سند صرف PV-2026-000005 - كهرباء"; cash 1101 3,503.56 (a negative cash balance would be allowed too, decision 13)
 POST {{baseUrl}}/payment-vouchers/{{ex4vPvExp.response.body.$.data.id}}/post
 Authorization: Bearer {{ex4token}}
 
@@ -5572,7 +5648,7 @@ Authorization: Bearer {{ex4token}}
 DELETE {{baseUrl}}/customer/{{ex4vCustomer.response.body.$.data.id}}
 Authorization: Bearer {{ex4token}}
 
-### A DRAFT voucher doesn't lock the opening balance: 0 -> 20 -> 200 (JE-2026-000062 CUSTOMER_OPENING 20)
+### A DRAFT voucher doesn't lock the opening balance: 0 -> 20 -> 200 (JE-2026-000066 CUSTOMER_OPENING 20)
 PATCH {{baseUrl}}/customer/{{ex4vCustomer.response.body.$.data.id}}
 Content-Type: application/json
 Authorization: Bearer {{ex4token}}
@@ -5581,7 +5657,7 @@ Authorization: Bearer {{ex4token}}
   "openingBalance": 20
 }
 
-### ... and back to 0 -> 200 (JE-2026-000062 CANCELLED + its reversal JE-2026-000063)
+### ... and back to 0 -> 200 (JE-2026-000066 CANCELLED + its reversal JE-2026-000067)
 PATCH {{baseUrl}}/customer/{{ex4vCustomer.response.body.$.data.id}}
 Content-Type: application/json
 Authorization: Bearer {{ex4token}}
@@ -5590,7 +5666,7 @@ Authorization: Bearer {{ex4token}}
   "openingBalance": 0
 }
 
-### Post the voucher -> POSTED, JE-2026-000064 (1101 Dr 100 / 1103 Cr 100)
+### Post the voucher -> POSTED, JE-2026-000068 (1101 Dr 100 / 1103 Cr 100)
 POST {{baseUrl}}/receipt-vouchers/{{ex4vRv2.response.body.$.data.id}}/post
 Authorization: Bearer {{ex4token}}
 
@@ -5603,7 +5679,7 @@ Authorization: Bearer {{ex4token}}
   "openingBalance": 50
 }
 
-### Cancel it -> CANCELLED; JE-2026-000064 CANCELLED + its reversal JE-2026-000065 with the SAME date (2026-11-30)
+### Cancel it -> CANCELLED; JE-2026-000068 CANCELLED + its reversal JE-2026-000069 with the SAME date (2026-11-30)
 POST {{baseUrl}}/receipt-vouchers/{{ex4vRv2.response.body.$.data.id}}/cancel
 Authorization: Bearer {{ex4token}}
 
@@ -5611,19 +5687,19 @@ Authorization: Bearer {{ex4token}}
 POST {{baseUrl}}/receipt-vouchers/{{ex4vRv2.response.body.$.data.id}}/cancel
 Authorization: Bearer {{ex4token}}
 
-### Undo: cancel RV-2026-000004 -> CANCELLED + reversal JE-2026-000066 (الشفاء back to 559.52)
+### Undo: cancel RV-2026-000004 -> CANCELLED + reversal JE-2026-000070 (الشفاء back to 559.52)
 POST {{baseUrl}}/receipt-vouchers/{{ex4vRv.response.body.$.data.id}}/cancel
 Authorization: Bearer {{ex4token}}
 
-### Undo: cancel PV-2026-000004 -> CANCELLED + reversal JE-2026-000067 (النيل back to 0.00)
+### Undo: cancel PV-2026-000004 -> CANCELLED + reversal JE-2026-000071 (النيل back to 0.00)
 POST {{baseUrl}}/payment-vouchers/{{ex4vPvNil.response.body.$.data.id}}/cancel
 Authorization: Bearer {{ex4token}}
 
-### Undo: cancel PV-2026-000005 -> CANCELLED + reversal JE-2026-000068 (cash 1101 back to 4,742.56)
+### Undo: cancel PV-2026-000005 -> CANCELLED + reversal JE-2026-000072 (cash 1101 back to 4,492.56)
 POST {{baseUrl}}/payment-vouchers/{{ex4vPvExp.response.body.$.data.id}}/cancel
 Authorization: Bearer {{ex4token}}
 
-### The cancelled voucher: status CANCELLED, journalEntry = the original entry JE-2026-000059 (now CANCELLED; its reversal is in GET /journal-entries/:id reversedBy)
+### The cancelled voucher: status CANCELLED, journalEntry = the original entry JE-2026-000063 (now CANCELLED; its reversal is in GET /journal-entries/:id reversedBy)
 GET {{baseUrl}}/receipt-vouchers/{{ex4vRv.response.body.$.data.id}}
 Authorization: Bearer {{ex4token}}
 
@@ -5635,11 +5711,11 @@ Authorization: Bearer {{ex4token}}
 # (a new customer with an opening balance, deleted at the end).
 # (doc/week4/statements.txt)
 
-### Customers with their balance -> 4: عميل سند "0.00", صيدلية الأمل "413.25" (Week 9: SI-2026-000008 1106.56 - SR-2026-000003 693.31), سوبر ماركت النور "1050.40" (309.40 of the van sale of W7-13 + Week 8: SI-2026-000006 1482 - SR-2026-000002 741), صيدلية الشفاء "559.52"
+### Customers with their balance -> 4: عميل سند "0.00", صيدلية الأمل "2762.25" (Week 9: SI-2026-000008 1106.56 - SR-2026-000003 693.31 = 413.25, + SI-2026-000010 2349 of W10-4), سوبر ماركت النور "1050.40" (309.40 of the van sale of W7-13 + Week 8: SI-2026-000006 1482 - SR-2026-000002 741), صيدلية الشفاء "559.52"
 GET {{baseUrl}}/customer
 Authorization: Bearer {{ex4token}}
 
-### Statement of صيدلية الشفاء, all its lines -> 24: the 5 of W4-19 + every posted-then-cancelled sample (W3 samples SI-2026-000011 / SR-2026-000004 / SI-2026-000012, RV-2026-000004 above: original + reversal = 0) + SI-2026-000004 of W5-8 (CASH: debit 389.88 and paid 389.88, 2026-12-01) + RV-2026-000002 of W7-14 (300, 2026-12-07) + SI-2026-000007 of W8-14 (CASH: debit 171 and paid 171, the last 2 lines); closingBalance "559.52"
+### Statement of صيدلية الشفاء, all its lines -> 24: the 5 of W4-19 + every posted-then-cancelled sample (W3 samples SI-2026-000012 / SR-2026-000004 / SI-2026-000013, RV-2026-000004 above: original + reversal = 0) + SI-2026-000004 of W5-8 (CASH: debit 389.88 and paid 389.88, 2026-12-01) + RV-2026-000002 of W7-14 (300, 2026-12-07) + SI-2026-000007 of W8-14 (CASH: debit 171 and paid 171, the last 2 lines); closingBalance "559.52"
 GET {{baseUrl}}/customer/{{w3customer.response.body.$.data.id}}/statement
 Authorization: Bearer {{ex4token}}
 
@@ -5655,7 +5731,7 @@ Authorization: Bearer {{ex4token}}
 GET {{baseUrl}}/supplier/{{w2supplier.response.body.$.data.id}}
 Authorization: Bearer {{ex4token}}
 
-### Ledger of the cash box 1101 from 2026-11-30 -> openingBalance "9900.00", 19 lines: the vouchers of W4 and of the samples (originals + reversals) + the 389.88 paid with SI-2026-000004 on 2026-12-01 + the 4 of Week 7 on 2026-12-07 (PV-2026-000003, VX-2026-000001, VD-2026-000001, RV-2026-000003) + the 3 of Week 8 (CT-2026-000001 Cr 5000, CT-2026-000002 Dr 500, SI-2026-000007 Dr 171); closingBalance "4742.56"
+### Ledger of the cash box 1101 from 2026-11-30 -> openingBalance "9900.00", 20 lines: the vouchers of W4 and of the samples (originals + reversals) + the 389.88 paid with SI-2026-000004 on 2026-12-01 + the 4 of Week 7 on 2026-12-07 (PV-2026-000003, VX-2026-000001, VD-2026-000001, RV-2026-000003) + the 3 of Week 8 (CT-2026-000001 Cr 5000, CT-2026-000002 Dr 500, SI-2026-000007 Dr 171) + LC-2026-000002 Cr 250 of W10-5; closingBalance "4492.56"
 GET {{baseUrl}}/accounts/acc-1101/ledger?dateFrom=2026-11-30
 Authorization: Bearer {{ex4token}}
 
@@ -5663,15 +5739,15 @@ Authorization: Bearer {{ex4token}}
 GET {{baseUrl}}/accounts/acc-11/ledger?branchId={{w3nasrBranch.response.body.$.data.id}}
 Authorization: Bearer {{ex4token}}
 
-### The tree with balances -> 1 الأصول "15532.89" (1101 4742.56, 1102 4495.00 = بنك مصر 110201, 1103 2023.17, 1104 4049.56, 1105 222.60, 1106 0.00, 1107 0.00), 2 الخصوم "1967.65" (2101 1483.60, 2102 484.05), 3 حقوق الملكية "14930.00", 4 الإيرادات "3600.00" (4101 5105 - 4102 1505), 5 المصروفات "4964.76" (51 3219.76 with 5103 421.36 and 5104 400.00, 52 1745.00 with 5207 5.00)
+### The tree with balances -> 1 الأصول "16319.39" (1101 4492.56, 1102 4495.00 = بنك مصر 110201, 1103 4372.17, 1104 2737.06, 1105 222.60, 1106 0.00, 1107 0.00), 2 الخصوم "2016.65" (2101 1483.60, 2102 533.05), 3 حقوق الملكية "14930.00", 4 الإيرادات "5900.00" (4101 7405 - 4102 1505), 5 المصروفات "6527.26" (51 4782.26 with 5101 4023.36, 5102 -62.46 (a credit balance), 5103 421.36 and 5104 400.00, 52 1745.00 with 5207 5.00)
 GET {{baseUrl}}/accounts
 Authorization: Bearer {{ex4token}}
 
-### One account -> 1104 المخزون "balance": "4049.56"
+### One account -> 1104 المخزون "balance": "2737.06"
 GET {{baseUrl}}/accounts/acc-1104
 Authorization: Bearer {{ex4token}}
 
-### Trial balance -> 21 accounts with lines (the 21 of W9-11; the sample capital's بنك مصر line was reversed); totals balanceDebit "22002.65" = balanceCredit "22002.65", balanced true (the same as W9-11)
+### Trial balance -> 21 accounts with lines (the 21 of W10-11; the sample capital's بنك مصر line was reversed); totals balanceDebit "24414.11" = balanceCredit "24414.11", balanced true (the same as W10-11)
 GET {{baseUrl}}/accounts/trial-balance
 Authorization: Bearer {{ex4token}}
 
@@ -5679,11 +5755,11 @@ Authorization: Bearer {{ex4token}}
 GET {{baseUrl}}/accounts/trial-balance?dateTo=2026-11-24&includeZero=true
 Authorization: Bearer {{ex4token}}
 
-### Integrity check -> ok true, 5 checks ok; DOCUMENTS_HAVE_ENTRIES 43 documents, noEntryOnPurpose 2 (the W3 sample count SC-2026-000003, no difference, and MO-2026-000002 of W8-15, delivered without parts); INVENTORY_VALUE Maadi ledger 3793.20 vs stock 3793.18 (difference "0.02", rounding: ok while < 1.00, as W9-11), «تالف - فرع المعادي» 0.00, total 4049.56 vs 4049.54
+### Integrity check -> ok true, 5 checks ok; DOCUMENTS_HAVE_ENTRIES 46 documents, noEntryOnPurpose 2 (the W3 sample count SC-2026-000003, no difference, and MO-2026-000002 of W8-15, delivered without parts); INVENTORY_VALUE Maadi ledger 2480.70 vs stock 2480.68 (difference "0.02", rounding: ok while < 1.00, as W10-11), «تالف - فرع المعادي» 0.00, total 2737.06 vs 2737.04
 GET {{baseUrl}}/accounts/integrity
 Authorization: Bearer {{ex4token}}
 
-### A CREDIT invoice of 3 cartons -> 201 SI-2026-000013 DRAFT, netTotal 584.82, remainingAmount 584.82
+### A CREDIT invoice of 3 cartons -> 201 SI-2026-000014 DRAFT, netTotal 584.82, remainingAmount 584.82
 # @name ex4rInvoice
 POST {{baseUrl}}/sales-invoices
 Content-Type: application/json
@@ -5828,7 +5904,7 @@ Authorization: Bearer {{ex4token}}
   ]
 }
 
-### Post A -> 201 POSTED (JE-2026-000071: 5201 Dr 50 / 1101 Cr 50)
+### Post A -> 201 POSTED (JE-2026-000075: 5201 Dr 50 / 1101 Cr 50)
 POST {{baseUrl}}/purchase-invoices/{{ex49invoiceA.response.body.$.data.id}}/post
 Authorization: Bearer {{ex4token}}
 
@@ -5840,7 +5916,7 @@ Authorization: Bearer {{ex4token}}
 DELETE {{baseUrl}}/purchase-invoices/{{ex49invoiceB.response.body.$.data.id}}
 Authorization: Bearer {{ex4token}}
 
-### Undo: cancel A -> 201 CANCELLED (its entry is reversed: JE-2026-000072)
+### Undo: cancel A -> 201 CANCELLED (its entry is reversed: JE-2026-000076)
 POST {{baseUrl}}/purchase-invoices/{{ex49invoiceA.response.body.$.data.id}}/cancel
 Authorization: Bearer {{ex4token}}
 
@@ -5891,9 +5967,9 @@ Authorization: Bearer {{ex4token}}
 ### ---------------------------------------------------------------------
 ### 8) Final check: everything above was undone
 ### ---------------------------------------------------------------------
-# The same numbers as the end of "WEEK 9 - THE BIG TEST" (W9-11).
+# The same numbers as the end of "WEEK 10 - THE BIG TEST" (W10-11).
 
-### Trial balance -> totals balanceDebit "22002.65" = balanceCredit "22002.65", balanced true (as W9-11)
+### Trial balance -> totals balanceDebit "24414.11" = balanceCredit "24414.11", balanced true (as W10-11)
 GET {{baseUrl}}/accounts/trial-balance
 Authorization: Bearer {{ex4token}}
 
@@ -5905,7 +5981,7 @@ Authorization: Bearer {{ex4token}}
 GET {{baseUrl}}/supplier/{{w2supplier.response.body.$.data.id}}
 Authorization: Bearer {{ex4token}}
 
-### The cash box 1101 -> "balance": "4742.56" (as W9-11)
+### The cash box 1101 -> "balance": "4492.56" (as W10-11)
 GET {{baseUrl}}/accounts/acc-1101
 Authorization: Bearer {{ex4token}}
 
@@ -5913,7 +5989,7 @@ Authorization: Bearer {{ex4token}}
 GET {{baseUrl}}/stock-movements/item-card?productId={{w2brush.response.body.$.data.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
 Authorization: Bearer {{ex4token}}
 
-### Integrity check -> ok true (as W9-11; DOCUMENTS_HAVE_ENTRIES 44 documents with the samples' PI-2026-000004, noEntryOnPurpose 2)
+### Integrity check -> ok true (as W10-11; DOCUMENTS_HAVE_ENTRIES 47 documents with the samples' PI-2026-000004, noEntryOnPurpose 2)
 GET {{baseUrl}}/accounts/integrity
 Authorization: Bearer {{ex4token}}
 
@@ -5921,7 +5997,7 @@ Authorization: Bearer {{ex4token}}
 ### WEEK 5 - MORE EXAMPLES (after all the big tests; same data)
 ### =====================================================================
 # Runs AFTER everything above: an empty DB, all the big tests (W2-0 ...
-# W9-11), then the MORE EXAMPLES of Weeks 2, 3 and 4. The numbers in the
+# W10-11), then the MORE EXAMPLES of Weeks 2, 3 and 4. The numbers in the
 # comments are the ones of that run (document and entry numbers are the next
 # free ones, so another order gives other numbers).
 # Parts: 1) roles  2) a user on a new role  3) change password  4) users
@@ -5933,7 +6009,7 @@ Authorization: Bearer {{ex4token}}
 # it adds are deleted, the test invoice is posted then cancelled, the settings
 # and ETA fields are put back, the imports are previews only (dryRun) or
 # refused. So the last part reads the big test's numbers again: trial balance
-# 22,002.65 = 22,002.65, Maadi 34, الشفاء 559.52, integrity ok.
+# 24,414.11 = 24,414.11, Maadi 34, الشفاء 559.52, integrity ok.
 # Leftovers (no number changes): the deleted rows (users / roles / employee /
 # customer / branch keep their username, name or code), and the audit lines.
 # Docs: doc/week5/*.txt; the story: doc/week5/week5flow.txt.
@@ -6107,7 +6183,7 @@ Content-Type: application/json
 ###
 @ex5karimToken = {{ex5karimLogin.response.body.$.data.access_token}}
 
-### karim: a CASH test invoice, 1 piece x 15 in Maadi -> 201 SI-2026-000014 DRAFT
+### karim: a CASH test invoice, 1 piece x 15 in Maadi -> 201 SI-2026-000015 DRAFT
 # @name ex5invoice
 POST {{baseUrl}}/sales-invoices
 Content-Type: application/json
@@ -6399,12 +6475,12 @@ Content-Type: application/json
 ###
 @ex5nasrToken = {{ex5nasrLogin.response.body.$.data.access_token}}
 
-### The sales invoices he sees -> 200, meta.total 1: SI-2026-000012 (the CANCELLED Nasr City sale of the W3 samples); the admin sees 10
+### The sales invoices he sees -> 200, meta.total 1: SI-2026-000013 (the CANCELLED Nasr City sale of the W3 samples); the admin sees 11
 # @name ex5nasrInvoices
 GET {{baseUrl}}/sales-invoices
 Authorization: Bearer {{ex5nasrToken}}
 
-### The admin's list, for comparison -> 200, meta.total 10, every branch: SI-2026-000008 (Week 9), 000007, 000006 (Week 8), 000005, 000004, 000014, 000003, 000012, 000011, 000001 (000002, 000009, 000010 and 000013 were deleted DRAFTs)
+### The admin's list, for comparison -> 200, meta.total 11, every branch: SI-2026-000010 (Week 10), 000008 (Week 9), 000007, 000006 (Week 8), 000005, 000004, 000015, 000003, 000013, 000012, 000001 (000002, 000009, 000011 and 000014 were deleted DRAFTs)
 GET {{baseUrl}}/sales-invoices
 Authorization: Bearer {{ex5token}}
 
@@ -6481,7 +6557,7 @@ Authorization: Bearer {{ex5nasrToken}}
 # avgCostAfter, avgCost, stockUnitCost, lineCost, grossProfit) are REMOVED from
 # every answer (not null). The seller has no cost.view; mona (محاسب) has it.
 
-### The Nasr City sale SI-2026-000012 as the seller -> 200, no totalCost / grossProfit / stockUnitCost / lineCost keys
+### The Nasr City sale SI-2026-000013 as the seller -> 200, no totalCost / grossProfit / stockUnitCost / lineCost keys
 GET {{baseUrl}}/sales-invoices/{{ex5nasrInvoices.response.body.$.data.items[0].id}}
 Authorization: Bearer {{ex5nasrToken}}
 
@@ -6563,7 +6639,7 @@ Authorization: Bearer {{ex5token}}
 GET {{baseUrl}}/audit-logs?entityType=CompanySetting
 Authorization: Bearer {{ex5token}}
 
-### The sales invoices of the Nasr City branch -> 200, meta.total 3: SI-2026-000012 CANCEL, POST, CREATE (newest first)
+### The sales invoices of the Nasr City branch -> 200, meta.total 3: SI-2026-000013 CANCEL, POST, CREATE (newest first)
 GET {{baseUrl}}/audit-logs?branchId={{w3nasrBranch.response.body.$.data.id}}&entityType=SalesInvoice
 Authorization: Bearer {{ex5token}}
 
@@ -6937,13 +7013,13 @@ Authorization: Bearer {{ex5monaToken}}
 ### ---------------------------------------------------------------------
 ### 11) Final check: everything above was undone
 ### ---------------------------------------------------------------------
-# The same numbers as the end of "WEEK 9 - THE BIG TEST" (W9-11).
+# The same numbers as the end of "WEEK 10 - THE BIG TEST" (W10-11).
 
 ### The roles -> the 6 default roles again (مدير النظام usersCount 1, محاسب usersCount 1 = mona, بياع usersCount 1 = sara of W6-2: karim of W5 and nasr.seller are deleted)
 GET {{baseUrl}}/roles
 Authorization: Bearer {{ex5token}}
 
-### Trial balance -> 21 accounts (as W9-11), totals balanceDebit "22002.65" = balanceCredit "22002.65", balanced true (as W9-11)
+### Trial balance -> 21 accounts (as W10-11), totals balanceDebit "24414.11" = balanceCredit "24414.11", balanced true (as W10-11)
 GET {{baseUrl}}/accounts/trial-balance
 Authorization: Bearer {{ex5token}}
 
@@ -6955,7 +7031,7 @@ Authorization: Bearer {{ex5token}}
 GET {{baseUrl}}/stock-movements/item-card?productId={{w2brush.response.body.$.data.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
 Authorization: Bearer {{ex5token}}
 
-### Integrity check -> ok true (DOCUMENTS_HAVE_ENTRIES 45 documents, noEntryOnPurpose 2; INVENTORY_VALUE total 4049.56 vs 4049.54, difference "0.02", Maadi "0.02" as W9-11)
+### Integrity check -> ok true (DOCUMENTS_HAVE_ENTRIES 48 documents, noEntryOnPurpose 2; INVENTORY_VALUE total 2737.06 vs 2737.04, difference "0.02", Maadi "0.02" as W10-11)
 GET {{baseUrl}}/accounts/integrity
 Authorization: Bearer {{ex5token}}
 
@@ -7001,7 +7077,7 @@ Authorization: Bearer {{ex6token}}
 ### 2) Sales and purchases reports (Task 4)
 ### ---------------------------------------------------------------------
 
-### Sales by product -> 200, four rows: فرشة quantity "156" (in pieces: sold 60 + 48 + 24 + 24 from the van + 12 of W9-4 = 168 - returned 12), netSales 2241.00, taxValue 313.74; فرشة كهربائية "1" (2 of W8-7 + 1 of W9-4 - the damaged return of W8-16 - 1 of W9-5), 650.00, taxValue 91.00 (the Week 9 piece is exempt: tax 0.00); معجون نعناع quantity "12", 416.50, taxValue 58.31; أجرة صيانة "2", 292.50 (W8-14 + W9-4), taxValue 21.00; totals netSales 3600.00 (W6-6's 1710.00 + the van's 710.00 + Week 8's 800.00 + Week 9's 380.00), taxValue 484.05 (= 2102)
+### Sales by product -> 200, four rows: فرشة quantity "156" (in pieces: sold 60 + 48 + 24 + 24 from the van + 12 of W9-4 = 168 - returned 12), netSales 2241.00, taxValue 313.74; فرشة كهربائية "4" (2 of W8-7 + 1 of W9-4 + 3 of W10-4 - the damaged return of W8-16 - 1 of W9-5), 2600.00, taxValue 91.00 (the pieces of Weeks 9 and 10 are exempt: tax 0.00), totalCost 1655.50; معجون نعناع quantity "22" (10 of W10-4), 766.50, taxValue 107.31, totalCost 544.00; أجرة صيانة "2", 292.50 (W8-14 + W9-4), taxValue 21.00; totals netSales 5900.00 (W6-6's 1710.00 + the van's 710.00 + Week 8's 800.00 + Week 9's 380.00 + Week 10's 2300.00), taxValue 533.05 (= 2102); the rows by netSales: كهربائية, فرشة, معجون, أجرة صيانة
 GET {{baseUrl}}/reports/sales?groupBy=product
 Authorization: Bearer {{ex6token}}
 
@@ -7057,11 +7133,11 @@ Authorization: Bearer {{w6sara}}
 ### 4) Financial statements and VAT (Task 6; reports.accounts, no branch scope)
 ### ---------------------------------------------------------------------
 
-### VAT of December -> 200; 8 documents (taxable / exempt / tax): SI-2026-000004 2026-12-01 342.00 / 0.00 / 47.88 · PI-2026-000002 2026-12-07 240.00 / 760.00 / 33.60 · SI-2026-000005 (the van) 710.00 / 0.00 / 99.40 · SI-2026-000006 1300.00 / 0.00 / 182.00 · SI-2026-000007 150.00 / 0.00 / 21.00 · SI-2026-000008 304.00 / 760.00 / 42.56 · SR-2026-000002 -650.00 / 0.00 / -91.00 (Week 8) · SR-2026-000003 -66.50 / -617.50 / -9.31 (Week 9); outputTax 292.53 · inputTax 33.60 · netVat 258.93 · taxableSales 2089.50 · taxablePurchases 240.00 · exemptSales 142.50 · exemptPurchases 760.00 · byRate [0%: 142.50 / 0.00 / 760.00 / 0.00, 14%: 2089.50 / 292.53 / 240.00 / 33.60] · matchesLedger true
+### VAT of December -> 200; 9 documents (taxable / exempt / tax): SI-2026-000004 2026-12-01 342.00 / 0.00 / 47.88 · PI-2026-000002 2026-12-07 240.00 / 760.00 / 33.60 · SI-2026-000005 (the van) 710.00 / 0.00 / 99.40 · SI-2026-000006 1300.00 / 0.00 / 182.00 · SI-2026-000007 150.00 / 0.00 / 21.00 · SI-2026-000008 304.00 / 760.00 / 42.56 · SI-2026-000010 350.00 / 1950.00 / 49.00 (Week 10) · SR-2026-000002 -650.00 / 0.00 / -91.00 (Week 8) · SR-2026-000003 -66.50 / -617.50 / -9.31 (Week 9); outputTax 341.53 · inputTax 33.60 · netVat 307.93 · taxableSales 2439.50 · taxablePurchases 240.00 · exemptSales 2092.50 · exemptPurchases 760.00 · byRate [0%: 2092.50 / 0.00 / 760.00 / 0.00, 14%: 2439.50 / 341.53 / 240.00 / 33.60] · matchesLedger true (no purchase cost in it: no tax on them)
 GET {{baseUrl}}/reports/vat?dateFrom=2026-12-01&dateTo=2026-12-31
 Authorization: Bearer {{ex6token}}
 
-### VAT with no dates -> 200; 12 documents; outputTax 484.05 · inputTax 222.60 · netVat 261.45 · taxableSales 3457.50 · taxablePurchases 1590.00 · exemptSales 142.50 · exemptPurchases 760.00 · byRate [0%: 142.50 / 0.00 / 760.00 / 0.00, 14%: 3457.50 / 484.05 / 1590.00 / 222.60] · matchesLedger true
+### VAT with no dates -> 200; 13 documents; outputTax 533.05 · inputTax 222.60 · netVat 310.45 · taxableSales 3807.50 · taxablePurchases 1590.00 · exemptSales 2092.50 · exemptPurchases 760.00 · byRate [0%: 2092.50 / 0.00 / 760.00 / 0.00, 14%: 3807.50 / 533.05 / 1590.00 / 222.60] · matchesLedger true
 GET {{baseUrl}}/reports/vat
 Authorization: Bearer {{ex6token}}
 
@@ -7093,7 +7169,7 @@ Authorization: Bearer {{ex6token}}
 GET {{baseUrl}}/reports/aging?type=customers&customerId={{w3customer.response.body.$.data.id}}
 Authorization: Bearer {{ex6token}}
 
-### Dashboard without a date = today -> 200; date = today; (on 2026-12-07: today 4 invoices, netSales 1890.00 (the van's 710.00 + Week 8's 650.00 + 150.00 after the damaged return + Week 9's 380.00), totalWithTax 2134.65, returnsAmount 1334.00 (650.00 + 684.00), month 2026-12-01 -> 2026-12-07 2232.00, profit today 805.46 / month 891.10, cash 1101 4742.56 + بنك مصر 4495.00 + the custody 0.00 = cashTotal 9237.56, receivables 2023.17, payables 1483.60, lowStock 3: the empty van's warehouse is in it too, Maadi فرشة 34)
+### Dashboard without a date = today -> 200; date = today; (on 2026-12-07: today 5 invoices, netSales 4190.00 (the van's 710.00 + Week 8's 650.00 + 150.00 after the damaged return + Week 9's 380.00 + Week 10's 2300.00), totalWithTax 4483.65, returnsAmount 1334.00 (650.00 + 684.00), month 2026-12-01 -> 2026-12-07 4532.00, profit today 1605.96 / month 1691.60, cash 1101 4492.56 + بنك مصر 4495.00 + the custody 0.00 = cashTotal 8987.56, receivables 4372.17, payables 1483.60, lowStock 3: the empty van's warehouse is in it too, Maadi فرشة 34)
 GET {{baseUrl}}/dashboard
 Authorization: Bearer {{ex6token}}
 
@@ -7125,11 +7201,11 @@ Authorization: Bearer {{w6sara}}
 ### =====================================================================
 # Run "WEEK 7 - THE BIG TEST" first (it uses its @name's: w7vehicle, w7driver,
 # w7workshop, w7customer, w7paste ...). Like every MORE EXAMPLES section it
-# runs after W9-11 (here, after the other MORE EXAMPLES; Weeks 8 and 9 don't
+# runs after W10-11 (here, after the other MORE EXAMPLES; Weeks 8 - 10 don't
 # touch the van, so its fleet numbers are the ones of W7-25 ... W7-28). One login
 # (@ex7token); names ex7*. The codes VX-2026-000004 / 000005, VD-2026-000002 /
 # 000003 and 110602 are the ones of the FIRST run. EVERY change is undone, so
-# the last part gives the numbers of W7-25 ... W7-28 and W9-11 again. Leftovers (no number changes): the
+# the last part gives the numbers of W7-25 ... W7-28 and W10-11 again. Leftovers (no number changes): the
 # cancelled documents, and the plate "م ع د 5678" of a deleted vehicle.
 # Parts: 1) negative custody  2) custody surplus  3) cancel the last day only
 # 4) an expense on credit, cancelled  5) delete a vehicle, what is protected
@@ -7489,7 +7565,7 @@ Authorization: Bearer {{ex7token}}
 ### ---------------------------------------------------------------------
 ### 6) Final check: everything above was undone
 ### ---------------------------------------------------------------------
-# The same numbers as W7-25 ... W7-28 (the fleet) and W9-11 (the books).
+# The same numbers as W7-25 ... W7-28 (the fleet) and W10-11 (the books).
 
 ### The fleet costs -> 200, one row: totalExpenses "1490.00", km 240, fuelPer100Km "12.50", costPerKm "6.21" (as W7-25)
 GET {{baseUrl}}/reports/fleet-costs?dateFrom=2026-12-01&dateTo=2026-12-31
@@ -7507,23 +7583,23 @@ Authorization: Bearer {{ex7token}}
 GET {{baseUrl}}/vehicles/{{w7vehicle.response.body.$.data.id}}
 Authorization: Bearer {{ex7token}}
 
-### The trial balance -> 200, 22002.65 = 22002.65 (as W9-11; 5205 and 5206 have lines now, balance 0.00)
+### The trial balance -> 200, 24414.11 = 24414.11 (as W10-11; 5205 and 5206 have lines now, balance 0.00)
 GET {{baseUrl}}/accounts/trial-balance
 Authorization: Bearer {{ex7token}}
 
-### The books -> 200, ok true, INVENTORY_VALUE total difference "0.02" (as W9-11)
+### The books -> 200, ok true, INVENTORY_VALUE total difference "0.02" (as W10-11)
 GET {{baseUrl}}/accounts/integrity
 Authorization: Bearer {{ex7token}}
 
 ### =====================================================================
 ### WEEK 8 - MORE EXAMPLES (after all the big tests; same data)
 ### =====================================================================
-# Runs after W9-11, here after the other MORE EXAMPLES of Weeks 2 - 7
+# Runs after W10-11, here after the other MORE EXAMPLES of Weeks 2 - 7
 # (it uses the big tests' @name's: w2brush, w2warehouse, w2piece, w2branch,
 # w2supplier, w7customer, w8bank, w8electric, w8si6). One login (@ex8token);
 # names ex8*. The codes below are the ones of the FIRST run in that order.
 # EVERY change is undone (posted -> cancelled), so the last part reads the
-# numbers of W9-11 again. Leftovers (no number changes): the cancelled
+# numbers of W10-11 again. Leftovers (no number changes): the cancelled
 # documents and their reversing entries.
 # Parts: 1) the product image refused  2) a cash transfer posted and cancelled
 # 3) a scrap note with a supplier + the scrap rate by supplier  4) a damaged
@@ -7605,7 +7681,7 @@ Authorization: Bearer {{ex8token}}
 
 { "amount": 1500 }
 
-### Post it -> 201 POSTED, JE-2026-000085: 1101 Dr 1500 + 5207 Dr 2 / 110201 Cr 1502
+### Post it -> 201 POSTED, JE-2026-000089: 1101 Dr 1500 + 5207 Dr 2 / 110201 Cr 1502
 POST {{baseUrl}}/cash-transfers/{{ex8ct.response.body.$.data.id}}/post
 Authorization: Bearer {{ex8token}}
 
@@ -7620,7 +7696,7 @@ Authorization: Bearer {{ex8token}}
 
 { "amount": 1 }
 
-### Cancel it -> 201 CANCELLED, JE-2026-000085 CANCELLED + its reversal JE-2026-000086 (the same date)
+### Cancel it -> 201 CANCELLED, JE-2026-000089 CANCELLED + its reversal JE-2026-000090 (the same date)
 POST {{baseUrl}}/cash-transfers/{{ex8ct.response.body.$.data.id}}/cancel
 Authorization: Bearer {{ex8token}}
 
@@ -7651,7 +7727,7 @@ Authorization: Bearer {{ex8token}}
   ]
 }
 
-### Post it -> 201 POSTED, lines[0].unitCost "10.6818", totalCost "10.68"; JE-2026-000087: 5103 Dr 10.68 / 1104 Cr 10.68; Maadi 33
+### Post it -> 201 POSTED, lines[0].unitCost "10.6818", totalCost "10.68"; JE-2026-000091: 5103 Dr 10.68 / 1104 Cr 10.68; Maadi 33
 POST {{baseUrl}}/scrap-notes/{{ex8sw.response.body.$.data.id}}/post
 Authorization: Bearer {{ex8token}}
 
@@ -7663,7 +7739,7 @@ Authorization: Bearer {{ex8token}}
 GET {{baseUrl}}/supplier/{{w2supplier.response.body.$.data.id}}
 Authorization: Bearer {{ex8token}}
 
-### Cancel it -> 201 CANCELLED, the brush back at the same cost (SCRAP_CANCEL +1 @ 10.6818), JE-2026-000088 reverses JE-2026-000087; Maadi 34
+### Cancel it -> 201 CANCELLED, the brush back at the same cost (SCRAP_CANCEL +1 @ 10.6818), JE-2026-000092 reverses JE-2026-000091; Maadi 34
 POST {{baseUrl}}/scrap-notes/{{ex8sw.response.body.$.data.id}}/cancel
 Authorization: Bearer {{ex8token}}
 
@@ -7689,7 +7765,7 @@ Authorization: Bearer {{ex8token}}
   "lines": [ { "salesInvoiceLineId": "{{w8si6.response.body.$.data.lines[0].id}}", "quantity": 1 } ]
 }
 
-### Post it -> 201 POSTED, JE-2026-000089 (4102 Dr 650, 2102 Dr 91, 1103 Cr 741, 1104 the damaged warehouse Dr 400, 5101 Cr 400: like W8-16b); the damaged warehouse 1; النور 309.40
+### Post it -> 201 POSTED, JE-2026-000093 (4102 Dr 650, 2102 Dr 91, 1103 Cr 741, 1104 the damaged warehouse Dr 400, 5101 Cr 400: like W8-16b); the damaged warehouse 1; النور 309.40
 POST {{baseUrl}}/sales-returns/{{ex8sr.response.body.$.data.id}}/post
 Authorization: Bearer {{ex8token}}
 
@@ -7715,7 +7791,7 @@ Authorization: Bearer {{ex8token}}
   ]
 }
 
-### Post it -> 201 POSTED; JE-2026-000090: 5103 Dr 400 / 1104 Cr 400; the damaged warehouse 0
+### Post it -> 201 POSTED; JE-2026-000094: 5103 Dr 400 / 1104 Cr 400; the damaged warehouse 0
 POST {{baseUrl}}/scrap-notes/{{ex8sw2.response.body.$.data.id}}/post
 Authorization: Bearer {{ex8token}}
 
@@ -7723,11 +7799,11 @@ Authorization: Bearer {{ex8token}}
 POST {{baseUrl}}/sales-returns/{{ex8sr.response.body.$.data.id}}/cancel
 Authorization: Bearer {{ex8token}}
 
-### Undo: cancel the scrap note -> 201 CANCELLED, reversal JE-2026-000091 (the piece back in the damaged warehouse at 400)
+### Undo: cancel the scrap note -> 201 CANCELLED, reversal JE-2026-000095 (the piece back in the damaged warehouse at 400)
 POST {{baseUrl}}/scrap-notes/{{ex8sw2.response.body.$.data.id}}/cancel
 Authorization: Bearer {{ex8token}}
 
-### Undo: now the return can be cancelled -> 201 CANCELLED, reversal JE-2026-000092 (the piece leaves the damaged warehouse; النور 1050.40 again)
+### Undo: now the return can be cancelled -> 201 CANCELLED, reversal JE-2026-000096 (the piece leaves the damaged warehouse; النور 1050.40 again)
 POST {{baseUrl}}/sales-returns/{{ex8sr.response.body.$.data.id}}/cancel
 Authorization: Bearer {{ex8token}}
 
@@ -7780,15 +7856,15 @@ Authorization: Bearer {{ex8token}}
 
 { "status": "READY", "result": "REPLACED" }
 
-### Deliver -> 201 DELIVERED, the part unitCost "390" (the Maadi average since W9-7); JE-2026-000093: 5104 Dr 390 / 1104 Cr 390; Maadi electric brush 3
+### Deliver -> 201 DELIVERED, the part unitCost "437.5" (the Maadi average since W10-7); JE-2026-000097: 5104 Dr 437.50 / 1104 Cr 437.50; Maadi electric brush 0 (the last one)
 POST {{baseUrl}}/maintenance-orders/{{ex8mo.response.body.$.data.id}}/deliver
 Authorization: Bearer {{ex8token}}
 
-### 5104 مصروفات الضمان -> 200, "balance": "790.00"
+### 5104 مصروفات الضمان -> 200, "balance": "837.50" (400 + 437.50)
 GET {{baseUrl}}/accounts/acc-5104
 Authorization: Bearer {{ex8token}}
 
-### Cancel after the delivery -> 201 CANCELLED: the part back to Maadi at 390 (MAINTENANCE_CANCEL +1), JE-2026-000093 CANCELLED + its reversal JE-2026-000094
+### Cancel after the delivery -> 201 CANCELLED: the part back to Maadi at 437.5 (MAINTENANCE_CANCEL +1), JE-2026-000097 CANCELLED + its reversal JE-2026-000098
 POST {{baseUrl}}/maintenance-orders/{{ex8mo.response.body.$.data.id}}/cancel
 Content-Type: application/json
 Authorization: Bearer {{ex8token}}
@@ -7802,19 +7878,19 @@ Authorization: Bearer {{ex8token}}
 
 {}
 
-### The item card of the electric brush in Maadi -> 200, quantity "4", the last two movements MAINTENANCE -1 and MAINTENANCE_CANCEL +1 (MO-2026-000003)
+### The item card of the electric brush in Maadi -> 200, quantity "1", avgCost "437.5", the last two movements MAINTENANCE -1 and MAINTENANCE_CANCEL +1 (MO-2026-000003)
 GET {{baseUrl}}/stock-movements/item-card?productId={{w8electric.response.body.$.data.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
 Authorization: Bearer {{ex8token}}
 
 ### ---------------------------------------------------------------------
-### 6) Final check: everything above was undone (the numbers of W9-11)
+### 6) Final check: everything above was undone (the numbers of W10-11)
 ### ---------------------------------------------------------------------
 
-### The trial balance -> 200, 22002.65 = 22002.65 (as W9-11)
+### The trial balance -> 200, 24414.11 = 24414.11 (as W10-11)
 GET {{baseUrl}}/accounts/trial-balance?dateTo=2026-12-07
 Authorization: Bearer {{ex8token}}
 
-### The cash box 1101 -> 200, "balance": "4742.56"
+### The cash box 1101 -> 200, "balance": "4492.56"
 GET {{baseUrl}}/accounts/acc-1101
 Authorization: Bearer {{ex8token}}
 
@@ -7830,11 +7906,11 @@ Authorization: Bearer {{ex8token}}
 GET {{baseUrl}}/customer/{{w7customer.response.body.$.data.id}}
 Authorization: Bearer {{ex8token}}
 
-### The scrap rate of the electric brush -> 200, the numbers of W8-19 + the sale of W9-4 (soldQty "3", damagedReturnQty "1", scrapQty "1", scrapRate "33.33", maintenanceCount 2, warrantyCount 1)
+### The scrap rate of the electric brush -> 200, the numbers of W8-19 + the sales of W9-4 and W10-4 (soldQty "6", damagedReturnQty "1", scrapQty "1", scrapRate "16.67", maintenanceCount 2, warrantyCount 1)
 GET {{baseUrl}}/reports/scrap-rate?dateFrom=2026-12-01&dateTo=2026-12-07&productId={{w8electric.response.body.$.data.id}}
 Authorization: Bearer {{ex8token}}
 
-### The books -> 200, ok true; INVENTORY_VALUE Maadi difference "0.02", total "0.02" (as W9-11)
+### The books -> 200, ok true; INVENTORY_VALUE Maadi difference "0.02", total "0.02" (as W10-11)
 GET {{baseUrl}}/accounts/integrity
 Authorization: Bearer {{ex8token}}
 
@@ -7842,13 +7918,13 @@ Authorization: Bearer {{ex8token}}
 ### =====================================================================
 ### WEEK 9 - MORE EXAMPLES (after all the big tests; same data)
 ### =====================================================================
-# Runs after W9-11, here at the very end of the file after the other MORE
-# EXAMPLES (it uses the big tests' @name's: w2branch, w2warehouse, w2piece,
+# Runs after W10-11, here after the other MORE EXAMPLES of Weeks 2 - 8
+# (it uses the big tests' @name's: w2branch, w2warehouse, w2piece,
 # w2carton, w2brush, w3invoiceId, w3post, w7paste, w8electric, w9customer,
 # w9supplier). One login (@ex9token); names ex9*. The codes below are the ones
 # of the FIRST run in that order. EVERY change is undone (a rate set back, a
 # DRAFT deleted, a POSTED document cancelled), so the last part reads the
-# numbers of W9-11 again. Leftovers (no number changes): the ex9 category and
+# numbers of W10-11 again. Leftovers (no number changes): the ex9 category and
 # its 2 deleted products, the CONVERTED purchase quotation, the deleted DRAFTs
 # and the cancelled documents with their reversing entries.
 # Parts: 1) the bulk edit by categoryId and back  2) a purchase quotation
@@ -8032,7 +8108,7 @@ Authorization: Bearer {{ex9token}}
   ]
 }
 
-### Post it -> 201 POSTED; JE-2026-000095 (442.60 each side): 2101 Dr 425.60, 1105 Cr 5.60, 1104 Cr 437.00 (the goods leave at their average: 2 x 23.5 + 390), 5102 Dr 17.00 (437 - 420: like any purchase return below the average)
+### Post it -> 201 POSTED; JE-2026-000099 (493.10 each side): 2101 Dr 425.60, 1105 Cr 5.60, 1104 Cr 487.50 (the goods leave at their average, WITH the purchase costs of Week 10: 2 x 25 + 437.5), 5102 Dr 67.50 (487.50 - 420: like any purchase return below the average); Maadi paste 28, electric 0
 POST {{baseUrl}}/purchase-returns/{{ex9pr.response.body.$.data.id}}/post
 Authorization: Bearer {{ex9token}}
 
@@ -8040,7 +8116,7 @@ Authorization: Bearer {{ex9token}}
 GET {{baseUrl}}/supplier/{{w9supplier.response.body.$.data.id}}
 Authorization: Bearer {{ex9token}}
 
-### Undo: cancel it -> 201 CANCELLED; PURCHASE_RETURN_CANCEL +2 @ 23.5, +1 @ 390 (the cost they left with); JE-2026-000095 CANCELLED + its reversal JE-2026-000096
+### Undo: cancel it -> 201 CANCELLED; PURCHASE_RETURN_CANCEL +2 @ 25, +1 @ 437.5 (the cost they left with); JE-2026-000099 CANCELLED + its reversal JE-2026-000100
 POST {{baseUrl}}/purchase-returns/{{ex9pr.response.body.$.data.id}}/cancel
 Authorization: Bearer {{ex9token}}
 
@@ -8061,11 +8137,11 @@ Authorization: Bearer {{ex9token}}
   "lines": [ { "salesInvoiceLineId": "{{w3post.response.body.$.data.lines[0].id}}", "quantity": 1 } ]
 }
 
-### Post it -> 201 POSTED, totalCost 128.18; JE-2026-000097 (323.12 each side): 4102 Dr 171, 2102 Dr 23.94, 1103 Cr 194.94, 1104 Dr 128.18, 5101 Cr 128.18 (the entry of a one-rate return, as before Week 9); Maadi brush 46
+### Post it -> 201 POSTED, totalCost 128.18; JE-2026-000101 (323.12 each side): 4102 Dr 171, 2102 Dr 23.94, 1103 Cr 194.94, 1104 Dr 128.18, 5101 Cr 128.18 (the entry of a one-rate return, as before Week 9); Maadi brush 46
 POST {{baseUrl}}/sales-returns/{{ex9sr.response.body.$.data.id}}/post
 Authorization: Bearer {{ex9token}}
 
-### Undo: cancel it -> 201 CANCELLED, JE-2026-000097 CANCELLED + its reversal JE-2026-000098; Maadi brush 34 again
+### Undo: cancel it -> 201 CANCELLED, JE-2026-000101 CANCELLED + its reversal JE-2026-000102; Maadi brush 34 again
 POST {{baseUrl}}/sales-returns/{{ex9sr.response.body.$.data.id}}/cancel
 Authorization: Bearer {{ex9token}}
 
@@ -8073,7 +8149,7 @@ Authorization: Bearer {{ex9token}}
 ### 5) A PATCH that only changes the discount of a mixed draft
 ### ---------------------------------------------------------------------
 
-### الأمل, Maadi: 1 carton of brushes x 180 + 1 electric x 650, no rates -> 201, SI-2026-000015 DRAFT: 830 / 0 / 25.2 / 855.2, header null, lines 14 / 0, taxes [{ "0", "650.00", "0.00" }, { "14", "180.00", "25.20" }]
+### الأمل, Maadi: 1 carton of brushes x 180 + 1 electric x 650, no rates -> 201, SI-2026-000016 DRAFT: 830 / 0 / 25.2 / 855.2, header null, lines 14 / 0, taxes [{ "0", "650.00", "0.00" }, { "14", "180.00", "25.20" }]
 # @name ex9si
 POST {{baseUrl}}/sales-invoices
 Content-Type: application/json
@@ -8122,7 +8198,7 @@ Authorization: Bearer {{ex9token}}
   ]
 }
 
-### ... and 100 itself is allowed on a line (a DRAFT, deleted right after) -> 201, SI-2026-000016 DRAFT: 180 / 0 / 180 / 360, header "100"
+### ... and 100 itself is allowed on a line (a DRAFT, deleted right after) -> 201, SI-2026-000017 DRAFT: 180 / 0 / 180 / 360, header "100"
 # @name ex9si100
 POST {{baseUrl}}/sales-invoices
 Content-Type: application/json
@@ -8144,10 +8220,10 @@ DELETE {{baseUrl}}/sales-invoices/{{ex9si100.response.body.$.data.id}}
 Authorization: Bearer {{ex9token}}
 
 ### ---------------------------------------------------------------------
-### 7) Final check: everything above was undone (the numbers of W9-11)
+### 7) Final check: everything above was undone (the numbers of W10-11)
 ### ---------------------------------------------------------------------
 
-### The trial balance -> 200, 22002.65 = 22002.65 (as W9-11)
+### The trial balance -> 200, 24414.11 = 24414.11 (as W10-11)
 GET {{baseUrl}}/accounts/trial-balance?dateTo=2026-12-07
 Authorization: Bearer {{ex9token}}
 
@@ -8155,11 +8231,11 @@ Authorization: Bearer {{ex9token}}
 GET {{baseUrl}}/supplier/{{w9supplier.response.body.$.data.id}}
 Authorization: Bearer {{ex9token}}
 
-### Maadi paste -> 200, quantity "40", avgCost "23.5"
+### Maadi paste -> 200, quantity "30", avgCost "25"
 GET {{baseUrl}}/stock-movements/item-card?productId={{w7paste.response.body.$.data.product.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
 Authorization: Bearer {{ex9token}}
 
-### Maadi electric brush -> 200, quantity "4", avgCost "390"
+### Maadi electric brush -> 200, quantity "1", avgCost "437.5"
 GET {{baseUrl}}/stock-movements/item-card?productId={{w8electric.response.body.$.data.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
 Authorization: Bearer {{ex9token}}
 
@@ -8167,10 +8243,688 @@ Authorization: Bearer {{ex9token}}
 GET {{baseUrl}}/stock-movements/item-card?productId={{w2brush.response.body.$.data.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
 Authorization: Bearer {{ex9token}}
 
-### The VAT report with no dates -> 200, the numbers of "VAT with no dates" (Week 6 MORE EXAMPLES): outputTax 484.05, inputTax 222.60, netVat 261.45, exemptSales 142.50, exemptPurchases 760.00 (a cancelled document doesn't count)
+### The VAT report with no dates -> 200, the numbers of "VAT with no dates" (Week 6 MORE EXAMPLES): outputTax 533.05, inputTax 222.60, netVat 310.45, exemptSales 2092.50, exemptPurchases 760.00 (a cancelled document doesn't count)
 GET {{baseUrl}}/reports/vat
 Authorization: Bearer {{ex9token}}
 
-### The books -> 200, ok true; INVENTORY_VALUE Maadi difference "0.02", total "0.02" (as W9-11)
+### The books -> 200, ok true; INVENTORY_VALUE Maadi difference "0.02", total "0.02" (as W10-11)
 GET {{baseUrl}}/accounts/integrity
 Authorization: Bearer {{ex9token}}
+
+### =====================================================================
+### WEEK 10 - MORE EXAMPLES (after all the big tests; same data)
+### =====================================================================
+# Runs after W10-11, here at the very end of the file after the other MORE
+# EXAMPLES (it uses the big tests' @name's: w2category, w2piece, w2branch,
+# w2warehouse, w3nasrBranch, w7paste, w8electric, w9supplier, w9customer, w9pi2,
+# w10shipper, w10lc2, and the currency USD of "WEEK 2 - MORE EXAMPLES"). One
+# login (@ex10token); names ex10*. The codes below are the ones of the FIRST run
+# in that order. It buys its OWN products (ex10 ...), so the averages of the
+# story don't move. EVERY change is undone (a DRAFT deleted, a POSTED document
+# cancelled: first the purchase costs, then the sale, then the invoice), so the
+# last part reads the numbers of W10-11 again. Leftovers (no number changes):
+# the deleted products, role and user, the deleted DRAFTs and the cancelled
+# documents with their reversing entries.
+# Parts: 1) a purchase cost on a DRAFT and on a CANCELLED invoice (400)  2) an
+# invoice in another currency (the weights are in the base currency)  3) an
+# invoice with a SERVICE line (not allocated)  4) a product whose balance
+# reached 0 after the purchase (everything to 5101, no movement)  5) free goods:
+# VALUE refused, QUANTITY allowed  6) cancel every purchase cost, then the
+# invoice  7) a scoped user and another branch's invoice (403)  8) final check.
+# Docs: doc/week10/purchase-costs.txt, doc/week10/landed-cost.txt; the story:
+# doc/week10/week10flow.txt.
+
+### Login as admin -> 201 (@ex10token)
+# @name ex10login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin123"
+}
+
+###
+@ex10token = {{ex10login.response.body.$.data.access_token}}
+
+### A product of these samples: «ex10 كريم» (STOCK, no stock yet) -> 201
+# @name ex10cream
+POST {{baseUrl}}/products
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "name": "ex10 كريم",
+  "categoryId": "{{w2category.response.body.$.data.id}}",
+  "primaryItemUnitId": "{{w2piece.response.body.$.data.id}}",
+  "itemType": "STOCK",
+  "retailPrice": 80,
+  "wholesalePrice": 80,
+  "bulkWholesalePrice": 80
+}
+
+### A second one: «ex10 صابون» (STOCK) -> 201
+# @name ex10soap
+POST {{baseUrl}}/products
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "name": "ex10 صابون",
+  "categoryId": "{{w2category.response.body.$.data.id}}",
+  "primaryItemUnitId": "{{w2piece.response.body.$.data.id}}",
+  "itemType": "STOCK",
+  "retailPrice": 80,
+  "wholesalePrice": 80,
+  "bulkWholesalePrice": 80
+}
+
+### A service: «ex10 تركيب» (SERVICE: never in the stock) -> 201
+# @name ex10service
+POST {{baseUrl}}/products
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "name": "ex10 تركيب",
+  "categoryId": "{{w2category.response.body.$.data.id}}",
+  "primaryItemUnitId": "{{w2piece.response.body.$.data.id}}",
+  "itemType": "SERVICE",
+  "retailPrice": 80,
+  "wholesalePrice": 80,
+  "bulkWholesalePrice": 80
+}
+
+### ---------------------------------------------------------------------
+### 1) A purchase cost on a DRAFT invoice and on a CANCELLED one
+### ---------------------------------------------------------------------
+
+### شركة النيل للأدوات, Maadi: 4 cream x 50 -> 201, PI-2026-000007 DRAFT, 200; landedCost "0.00", lines[0].landedUnitCost null (a DRAFT)
+# @name ex10pi1
+POST {{baseUrl}}/purchase-invoices
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "invoiceDate": "2026-12-07",
+  "paymentType": "CREDIT",
+  "supplierId": "{{w9supplier.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "lines": [
+    { "productId": "{{ex10cream.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 4, "unitCost": 50, "taxPercent": 0 }
+  ]
+}
+
+### A purchase cost on it -> 400 BAD_REQUEST field purchaseInvoiceId "The purchase invoice must be POSTED" (nothing saved, no LC number used)
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{ex10pi1.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "lines": [{ "type": "SHIPPING", "amount": 20 }]
+}
+
+### Post the invoice -> 201: Maadi cream 4 @ 50; JE-2026-000103: 1104 Dr 200 / 2101 Cr 200
+POST {{baseUrl}}/purchase-invoices/{{ex10pi1.response.body.$.data.id}}/post
+Authorization: Bearer {{ex10token}}
+
+### ... and cancel it (no purchase cost on it: allowed) -> 201 CANCELLED: Maadi cream 0; reversal JE-2026-000104: 2101 Dr 200 / 1104 Cr 200
+POST {{baseUrl}}/purchase-invoices/{{ex10pi1.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex10token}}
+
+### A purchase cost on the CANCELLED invoice -> 400 BAD_REQUEST field purchaseInvoiceId, the same message
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{ex10pi1.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "lines": [{ "type": "SHIPPING", "amount": 20 }]
+}
+
+### ---------------------------------------------------------------------
+### 2) An invoice in another currency (USD, rate 50): the weights are in the base currency
+### ---------------------------------------------------------------------
+
+### The currencies -> 200: EGP (the default) and USD (made in "WEEK 2 - MORE EXAMPLES")
+# @name ex10currencies
+GET {{baseUrl}}/currency
+Authorization: Bearer {{ex10token}}
+
+### 10 cream x 2 $ + 5 soap x 12 $ at 50 -> 201, PI-2026-000008 DRAFT, 80 $
+# @name ex10pi2
+POST {{baseUrl}}/purchase-invoices
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "invoiceDate": "2026-12-07",
+  "paymentType": "CREDIT",
+  "supplierId": "{{w9supplier.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "currencyId": "{{ex10currencies.response.body.$.data[?(@.code=='USD')].id}}",
+  "exchangeRate": 50,
+  "lines": [
+    { "productId": "{{ex10cream.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 10, "unitCost": 2, "taxPercent": 0 },
+    { "productId": "{{ex10soap.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 5, "unitCost": 12, "taxPercent": 0 }
+  ]
+}
+
+### Post it -> 201: stockUnitCost in EGP: cream "100" (2 x 50), soap "600" (12 x 50); Maadi cream 10 @ 100, soap 5 @ 600; JE-2026-000105: 1104 Dr 4000 / 2101 Cr 4000
+POST {{baseUrl}}/purchase-invoices/{{ex10pi2.response.body.$.data.id}}/post
+Authorization: Bearer {{ex10token}}
+
+### Customs 400 EGP (always the base currency) from the cash box, by VALUE -> 201, LC-2026-000004 DRAFT: the weights are 10 x 100 = 1000 and 5 x 600 = 3000 EGP -> cream "100", soap "300"
+# @name ex10lc1
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{ex10pi2.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "lines": [{ "type": "CUSTOMS", "amount": 400 }]
+}
+
+### Post it -> 201: onHandShare "1", stockCost "100" / "300"; Maadi cream 10 @ 110, soap 5 @ 660; JE-2026-000106: 1104 Dr 400 / 1101 Cr 400
+POST {{baseUrl}}/purchase-costs/{{ex10lc1.response.body.$.data.id}}/post
+Authorization: Bearer {{ex10token}}
+
+### The invoice -> 200: landedCost "400.00"; cream unitCost "2" ($), stockUnitCost "100", landedCost "100.00", landedUnitCost "110"; soap "12", "600", "300.00", "660" (landedCost / landedUnitCost are in EGP, like stockUnitCost)
+GET {{baseUrl}}/purchase-invoices/{{ex10pi2.response.body.$.data.id}}
+Authorization: Bearer {{ex10token}}
+
+### Undo: cancel the purchase cost -> 201: Maadi cream 10 @ 100, soap 5 @ 600; reversal JE-2026-000107: 1101 Dr 400 / 1104 Cr 400 (no 5102 line: nothing was sold)
+POST {{baseUrl}}/purchase-costs/{{ex10lc1.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex10token}}
+
+### Undo: cancel the invoice -> 201: Maadi cream 0, soap 0; reversal JE-2026-000108: 2101 Dr 4000 / 1104 Cr 4000
+POST {{baseUrl}}/purchase-invoices/{{ex10pi2.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex10token}}
+
+### ---------------------------------------------------------------------
+### 3) An invoice with a SERVICE line: the service takes no share
+### ---------------------------------------------------------------------
+
+### 4 cream x 50 + 1 service x 300 -> 201, PI-2026-000009 DRAFT, 500
+# @name ex10pi3
+POST {{baseUrl}}/purchase-invoices
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "invoiceDate": "2026-12-07",
+  "paymentType": "CREDIT",
+  "supplierId": "{{w9supplier.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "lines": [
+    { "productId": "{{ex10cream.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 4, "unitCost": 50, "taxPercent": 0 },
+    { "productId": "{{ex10service.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 1, "unitCost": 300, "taxPercent": 0 }
+  ]
+}
+
+### Post it -> 201: Maadi cream 4 @ 50; JE-2026-000109: 1104 Dr 200, 5201 Dr 300 / 2101 Cr 500
+POST {{baseUrl}}/purchase-invoices/{{ex10pi3.response.body.$.data.id}}/post
+Authorization: Bearer {{ex10token}}
+
+### Shipping 40 -> 201, LC-2026-000005 DRAFT: ONE allocation row: cream "40" (the service has none, although it is 300 of the 500)
+# @name ex10lc2
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{ex10pi3.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "lines": [{ "type": "SHIPPING", "amount": 40 }]
+}
+
+### Post it -> 201: Maadi cream 4 @ 60; JE-2026-000110: 1104 Dr 40 / 1101 Cr 40
+POST {{baseUrl}}/purchase-costs/{{ex10lc2.response.body.$.data.id}}/post
+Authorization: Bearer {{ex10token}}
+
+### The invoice -> 200: landedCost "40.00"; cream "40.00" / landedUnitCost "60"; the service landedCost "0.00", landedUnitCost null
+GET {{baseUrl}}/purchase-invoices/{{ex10pi3.response.body.$.data.id}}
+Authorization: Bearer {{ex10token}}
+
+### Undo: cancel the purchase cost -> 201: cream 4 @ 50; reversal JE-2026-000111: 1101 Dr 40 / 1104 Cr 40
+POST {{baseUrl}}/purchase-costs/{{ex10lc2.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex10token}}
+
+### Undo: cancel the invoice -> 201: cream 0; reversal JE-2026-000112: 2101 Dr 500 / 1104 Cr 200, 5201 Cr 300
+POST {{baseUrl}}/purchase-invoices/{{ex10pi3.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex10token}}
+
+### An invoice with ONLY the service -> 201, PI-2026-000010 DRAFT, 300
+# @name ex10pi4
+POST {{baseUrl}}/purchase-invoices
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "invoiceDate": "2026-12-07",
+  "paymentType": "CREDIT",
+  "supplierId": "{{w9supplier.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "lines": [
+    { "productId": "{{ex10service.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 1, "unitCost": 300, "taxPercent": 0 }
+  ]
+}
+
+### Post it -> 201 (no stock movement); JE-2026-000113: 5201 Dr 300 / 2101 Cr 300
+POST {{baseUrl}}/purchase-invoices/{{ex10pi4.response.body.$.data.id}}/post
+Authorization: Bearer {{ex10token}}
+
+### A purchase cost on it -> 400 BAD_REQUEST field purchaseInvoiceId "The purchase invoice has no stock lines"
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{ex10pi4.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "lines": [{ "type": "SHIPPING", "amount": 40 }]
+}
+
+### Undo: cancel it -> 201; reversal JE-2026-000114: 2101 Dr 300 / 5201 Cr 300
+POST {{baseUrl}}/purchase-invoices/{{ex10pi4.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex10token}}
+
+### ---------------------------------------------------------------------
+### 4) A product whose balance reached 0 after the purchase: everything to 5101
+### ---------------------------------------------------------------------
+
+### 4 cream x 50 -> 201, PI-2026-000011 DRAFT, 200
+# @name ex10pi5
+POST {{baseUrl}}/purchase-invoices
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "invoiceDate": "2026-12-07",
+  "paymentType": "CREDIT",
+  "supplierId": "{{w9supplier.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "lines": [
+    { "productId": "{{ex10cream.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 4, "unitCost": 50, "taxPercent": 0 }
+  ]
+}
+
+### Post it -> 201: Maadi cream 4 @ 50; JE-2026-000115: 1104 Dr 200 / 2101 Cr 200
+POST {{baseUrl}}/purchase-invoices/{{ex10pi5.response.body.$.data.id}}/post
+Authorization: Bearer {{ex10token}}
+
+### الأمل buys all 4 x 80 on credit -> 201, SI-2026-000018 DRAFT, 320
+# @name ex10si1
+POST {{baseUrl}}/sales-invoices
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "invoiceDate": "2026-12-07",
+  "paymentType": "CREDIT",
+  "customerId": "{{w9customer.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "lines": [
+    { "productId": "{{ex10cream.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 4, "unitPrice": 80, "taxPercent": 0 }
+  ]
+}
+
+### Post it -> 201, totalCost "200": Maadi cream 0; JE-2026-000116: 1103 Dr 320, 5101 Dr 200 / 4101 Cr 320, 1104 Cr 200
+POST {{baseUrl}}/sales-invoices/{{ex10si1.response.body.$.data.id}}/post
+Authorization: Bearer {{ex10token}}
+
+### The shipping bill comes now: 40 -> 201, LC-2026-000006 DRAFT, cream "40"
+# @name ex10lc3
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{ex10pi5.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "lines": [{ "type": "SHIPPING", "amount": 40 }]
+}
+
+### Post it -> 201: onHandShare "0", stockCost "0", cogsCost "40" (all the goods left); JE-2026-000117: 5101 Dr 40 / 1101 Cr 40 (no 1104 line)
+POST {{baseUrl}}/purchase-costs/{{ex10lc3.response.body.$.data.id}}/post
+Authorization: Bearer {{ex10token}}
+
+### The LANDED_COST movements of the cream -> 200, meta.total 2: the ones of parts 2 and 3 only (stockCost 0 writes no movement)
+GET {{baseUrl}}/stock-movements?productId={{ex10cream.response.body.$.data.id}}&type=LANDED_COST&pageSize=100
+Authorization: Bearer {{ex10token}}
+
+### The invoice -> 200: landedCost "40.00", landedUnitCost "60" (what a piece cost, wherever it is now)
+GET {{baseUrl}}/purchase-invoices/{{ex10pi5.response.body.$.data.id}}
+Authorization: Bearer {{ex10token}}
+
+### Undo: cancel the purchase cost -> 201: no stock movement; reversal JE-2026-000118: 1101 Dr 40 / 5101 Cr 40 (the mirror, no 5102 line)
+POST {{baseUrl}}/purchase-costs/{{ex10lc3.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex10token}}
+
+### Undo: cancel the sale -> 201: Maadi cream 4 @ 50; reversal JE-2026-000119: 4101 Dr 320, 1104 Dr 200 / 1103 Cr 320, 5101 Cr 200
+POST {{baseUrl}}/sales-invoices/{{ex10si1.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex10token}}
+
+### Undo: cancel the invoice -> 201: cream 0; reversal JE-2026-000120: 2101 Dr 200 / 1104 Cr 200
+POST {{baseUrl}}/purchase-invoices/{{ex10pi5.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex10token}}
+
+### ---------------------------------------------------------------------
+### 5) Free goods: VALUE refused, QUANTITY allowed
+### ---------------------------------------------------------------------
+
+### A gift of the supplier: 6 cream + 3 soap x 0 -> 201, PI-2026-000012 DRAFT, 0
+# @name ex10pi6
+POST {{baseUrl}}/purchase-invoices
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "invoiceDate": "2026-12-07",
+  "paymentType": "CREDIT",
+  "supplierId": "{{w9supplier.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "lines": [
+    { "productId": "{{ex10cream.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 6, "unitCost": 0, "taxPercent": 0 },
+    { "productId": "{{ex10soap.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 3, "unitCost": 0, "taxPercent": 0 }
+  ]
+}
+
+### Post it -> 201: Maadi cream 6 @ 0, soap 3 @ 0; no entry (nothing to write)
+POST {{baseUrl}}/purchase-invoices/{{ex10pi6.response.body.$.data.id}}/post
+Authorization: Bearer {{ex10token}}
+
+### Shipping 90 by VALUE (the default) -> 400 BAD_REQUEST field allocationMethod "The stock lines have no value: use allocationMethod QUANTITY" (no LC number used)
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{ex10pi6.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "lines": [{ "type": "SHIPPING", "amount": 90 }]
+}
+
+### By QUANTITY -> 201, LC-2026-000007 DRAFT: cream "60" (90 x 6 / 9), soap "30"
+# @name ex10lc4
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{ex10pi6.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "allocationMethod": "QUANTITY",
+  "lines": [{ "type": "SHIPPING", "amount": 90 }]
+}
+
+### PATCH it back to VALUE -> 400, the same refusal (the DRAFT stays QUANTITY)
+PATCH {{baseUrl}}/purchase-costs/{{ex10lc4.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{ "allocationMethod": "VALUE" }
+
+### Post it -> 201: Maadi cream 6 @ 10, soap 3 @ 10 (the shipping is their whole cost); JE-2026-000121: 1104 Dr 90 / 1101 Cr 90
+POST {{baseUrl}}/purchase-costs/{{ex10lc4.response.body.$.data.id}}/post
+Authorization: Bearer {{ex10token}}
+
+### Undo: cancel the purchase cost -> 201: cream 6 @ 0, soap 3 @ 0; reversal JE-2026-000122: 1101 Dr 90 / 1104 Cr 90
+POST {{baseUrl}}/purchase-costs/{{ex10lc4.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex10token}}
+
+### Undo: cancel the invoice -> 201: cream 0, soap 0
+POST {{baseUrl}}/purchase-invoices/{{ex10pi6.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex10token}}
+
+### ---------------------------------------------------------------------
+### 6) Cancel every purchase cost, then the invoice
+### ---------------------------------------------------------------------
+
+### 10 cream x 20 -> 201, PI-2026-000013 DRAFT, 200
+# @name ex10pi7
+POST {{baseUrl}}/purchase-invoices
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "invoiceDate": "2026-12-07",
+  "paymentType": "CREDIT",
+  "supplierId": "{{w9supplier.response.body.$.data.id}}",
+  "branchId": "{{w2branch.response.body.$.data.id}}",
+  "warehouseId": "{{w2warehouse.response.body.$.data.id}}",
+  "lines": [
+    { "productId": "{{ex10cream.response.body.$.data.id}}", "itemUnitId": "{{w2piece.response.body.$.data.id}}", "quantity": 10, "unitCost": 20, "taxPercent": 0 }
+  ]
+}
+
+### Post it -> 201: Maadi cream 10 @ 20; JE-2026-000123: 1104 Dr 200 / 2101 Cr 200
+POST {{baseUrl}}/purchase-invoices/{{ex10pi7.response.body.$.data.id}}/post
+Authorization: Bearer {{ex10token}}
+
+### Shipping 50 from the cash box -> 201, LC-2026-000008 DRAFT
+# @name ex10lc5
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{ex10pi7.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "lines": [{ "type": "SHIPPING", "amount": 50 }]
+}
+
+### Post it -> 201: cream 10 @ 25; JE-2026-000124: 1104 Dr 50 / 1101 Cr 50
+POST {{baseUrl}}/purchase-costs/{{ex10lc5.response.body.$.data.id}}/post
+Authorization: Bearer {{ex10token}}
+
+### Clearance 30 on credit to السريع -> 201, LC-2026-000009 DRAFT
+# @name ex10lc6
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{ex10pi7.response.body.$.data.id}}",
+  "supplierId": "{{w10shipper.response.body.$.data.id}}",
+  "lines": [{ "type": "CLEARANCE", "amount": 30 }]
+}
+
+### Post it -> 201: cream 10 @ 28; السريع 30.00; JE-2026-000125: 1104 Dr 30 / 2101 Cr 30
+POST {{baseUrl}}/purchase-costs/{{ex10lc6.response.body.$.data.id}}/post
+Authorization: Bearer {{ex10token}}
+
+### A third one, left DRAFT: insurance 10 -> 201, LC-2026-000010 DRAFT
+# @name ex10lc7
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{ex10pi7.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "lines": [{ "type": "INSURANCE", "amount": 10 }]
+}
+
+### Cancel the invoice -> 400 BAD_REQUEST field status "This invoice has 2 POSTED purchase cost(s): cancel them first" (the DRAFT one is not counted)
+POST {{baseUrl}}/purchase-invoices/{{ex10pi7.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex10token}}
+
+### Cancel the shipping -> 201: cream 10 @ 23; reversal JE-2026-000126: 1101 Dr 50 / 1104 Cr 50
+POST {{baseUrl}}/purchase-costs/{{ex10lc5.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex10token}}
+
+### Cancel the invoice -> 400 "This invoice has 1 POSTED purchase cost(s): cancel them first"
+POST {{baseUrl}}/purchase-invoices/{{ex10pi7.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex10token}}
+
+### Cancel the clearance -> 201: cream 10 @ 20; السريع 0.00; reversal JE-2026-000127: 2101 Dr 30 / 1104 Cr 30
+POST {{baseUrl}}/purchase-costs/{{ex10lc6.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex10token}}
+
+### Now the invoice can be cancelled -> 201 CANCELLED: cream 0; reversal JE-2026-000128: 2101 Dr 200 / 1104 Cr 200; landedCost "0.00", landedUnitCost "20"
+POST {{baseUrl}}/purchase-invoices/{{ex10pi7.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex10token}}
+
+### The DRAFT left behind can't be posted any more -> 400 BAD_REQUEST field purchaseInvoiceId "The purchase invoice must be POSTED"; still DRAFT
+POST {{baseUrl}}/purchase-costs/{{ex10lc7.response.body.$.data.id}}/post
+Authorization: Bearer {{ex10token}}
+
+### Undo: delete it -> 200
+DELETE {{baseUrl}}/purchase-costs/{{ex10lc7.response.body.$.data.id}}
+Authorization: Bearer {{ex10token}}
+
+### ---------------------------------------------------------------------
+### 7) A scoped user (Nasr City) and an invoice of another branch (Maadi)
+### ---------------------------------------------------------------------
+
+### A role with the purchase costs, no branches.all, no cost.view -> 201
+# @name ex10role
+POST {{baseUrl}}/roles
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "name": "ex10 مشتريات",
+  "permissions": ["purchase-costs.view", "purchase-costs.create", "purchase-costs.post", "purchase-costs.cancel"]
+}
+
+### A user on it in Nasr City -> 201
+# @name ex10user
+POST {{baseUrl}}/users
+Content-Type: application/json
+Authorization: Bearer {{ex10token}}
+
+{
+  "username": "ex10.nasr",
+  "password": "nasr1234",
+  "roleId": "{{ex10role.response.body.$.data.id}}",
+  "branchId": "{{w3nasrBranch.response.body.$.data.id}}"
+}
+
+### The user logs in -> 201 (@ex10nasrToken)
+# @name ex10nasrLogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "ex10.nasr",
+  "password": "nasr1234"
+}
+
+###
+@ex10nasrToken = {{ex10nasrLogin.response.body.$.data.access_token}}
+
+### A purchase cost on PI-2026-000002 (Maadi) -> 403 FORBIDDEN field purchaseInvoiceId "You can only work on your own branch" (nothing saved)
+POST {{baseUrl}}/purchase-costs
+Content-Type: application/json
+Authorization: Bearer {{ex10nasrToken}}
+
+{
+  "costDate": "2026-12-07",
+  "purchaseInvoiceId": "{{w9pi2.response.body.$.data.id}}",
+  "cashAccountId": "acc-1101",
+  "lines": [{ "type": "SHIPPING", "amount": 10 }]
+}
+
+### The list with that token -> 200, meta.total 0 (every purchase cost is in Maadi)
+GET {{baseUrl}}/purchase-costs
+Authorization: Bearer {{ex10nasrToken}}
+
+### LC-2026-000002 (Maadi) -> 404 NOT_FOUND, like a missing one
+GET {{baseUrl}}/purchase-costs/{{w10lc2.response.body.$.data.id}}
+Authorization: Bearer {{ex10nasrToken}}
+
+### ... and it can't be cancelled with that token -> 404 NOT_FOUND
+POST {{baseUrl}}/purchase-costs/{{w10lc2.response.body.$.data.id}}/cancel
+Authorization: Bearer {{ex10nasrToken}}
+
+### The summary with that token -> 200, Nasr City only: count 0, totalAmount "0.00"; no stockCost / cogsCost keys (no cost.view)
+GET {{baseUrl}}/purchase-costs/summary
+Authorization: Bearer {{ex10nasrToken}}
+
+### The summary of Maadi -> 403 FORBIDDEN field branchId "You can only work on your own branch"
+GET {{baseUrl}}/purchase-costs/summary?branchId={{w2branch.response.body.$.data.id}}
+Authorization: Bearer {{ex10nasrToken}}
+
+### Undo: delete the user -> 200
+DELETE {{baseUrl}}/users/{{ex10user.response.body.$.data.id}}
+Authorization: Bearer {{ex10token}}
+
+### Undo: delete the role -> 200
+DELETE {{baseUrl}}/roles/{{ex10role.response.body.$.data.id}}
+Authorization: Bearer {{ex10token}}
+
+### ---------------------------------------------------------------------
+### 8) Final check: everything above was undone (the numbers of W10-11)
+### ---------------------------------------------------------------------
+
+### Undo: delete the cream (no stock) -> 200
+DELETE {{baseUrl}}/products/{{ex10cream.response.body.$.data.id}}
+Authorization: Bearer {{ex10token}}
+
+### Undo: delete the soap -> 200
+DELETE {{baseUrl}}/products/{{ex10soap.response.body.$.data.id}}
+Authorization: Bearer {{ex10token}}
+
+### Undo: delete the service -> 200
+DELETE {{baseUrl}}/products/{{ex10service.response.body.$.data.id}}
+Authorization: Bearer {{ex10token}}
+
+### The trial balance -> 200, 24414.11 = 24414.11 (as W10-11)
+GET {{baseUrl}}/accounts/trial-balance?dateTo=2026-12-07
+Authorization: Bearer {{ex10token}}
+
+### النيل للأدوات -> 200, "balance": "1033.60"
+GET {{baseUrl}}/supplier/{{w9supplier.response.body.$.data.id}}
+Authorization: Bearer {{ex10token}}
+
+### السريع -> 200, "balance": "0.00"
+GET {{baseUrl}}/supplier/{{w10shipper.response.body.$.data.id}}
+Authorization: Bearer {{ex10token}}
+
+### الأمل -> 200, "balance": "2762.25"
+GET {{baseUrl}}/customer/{{w9customer.response.body.$.data.id}}
+Authorization: Bearer {{ex10token}}
+
+### Maadi paste -> 200, quantity "30", avgCost "25"
+GET {{baseUrl}}/stock-movements/item-card?productId={{w7paste.response.body.$.data.product.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
+Authorization: Bearer {{ex10token}}
+
+### Maadi electric brush -> 200, quantity "1", avgCost "437.5"
+GET {{baseUrl}}/stock-movements/item-card?productId={{w8electric.response.body.$.data.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
+Authorization: Bearer {{ex10token}}
+
+### Every purchase cost -> 200, meta.total 8: LC-2026-000009 CANCELLED, LC-2026-000008 CANCELLED, LC-2026-000007 CANCELLED, LC-2026-000006 CANCELLED, LC-2026-000005 CANCELLED, LC-2026-000004 CANCELLED, LC-2026-000002 POSTED, LC-2026-000001 CANCELLED
+GET {{baseUrl}}/purchase-costs?pageSize=100
+Authorization: Bearer {{ex10token}}
+
+### The summary, no dates -> 200: count 1, "250.00" = "92.50" + "157.50", as W10-10 (a cancelled one is not counted)
+GET {{baseUrl}}/purchase-costs/summary
+Authorization: Bearer {{ex10token}}
+
+### The books -> 200, ok true; DOCUMENTS_HAVE_ENTRIES 74 documents; INVENTORY_VALUE Maadi difference "0.02", total "0.02" (as W10-11)
+GET {{baseUrl}}/accounts/integrity
+Authorization: Bearer {{ex10token}}

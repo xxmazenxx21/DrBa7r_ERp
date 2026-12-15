@@ -3,8 +3,9 @@ ERP API - Week 10: the rules of the landed cost (مصاريف الشراء)
 
 This file explains HOW a purchase cost (LC) is spread, what it does to the
 stock and which entry it writes. The API of the document is in
-doc/week10/purchase-costs.txt (Tasks 2, 3); why and the decisions are in
-doc/week10/00-overview.txt.
+doc/week10/purchase-costs.txt; why and the decisions are in
+doc/week10/00-overview.txt; the story with the real answers is in
+doc/week10/week10flow.txt.
 The code: src/purchase-costs/landed-cost.ts (the pure rules, no database,
 + landed-cost.spec.ts), src/stock/stock.service.ts (addCost, removeCost,
 movementsAfter, + stock.service.spec.ts), src/purchase-costs/

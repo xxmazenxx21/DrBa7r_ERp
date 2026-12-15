@@ -22,7 +22,7 @@ One section per task. Each entry says:
 Every Week 10 task updates this file in the same commit. The files of Weeks 4 -
 9 stay as they are.
 
-Last update: Week 10 Task 4 (the landed cost on the invoice, the summary, the books).
+Last update: Week 10 Task 5 (docs, requests.http; no code change).
 
 
 =====================================================================
@@ -351,3 +351,73 @@ skipped after: W10-9 ... W10-11 added; every W2 ... W10-8 step unchanged).
                     the Task 4 log.
     Why           : the docs follow the code.
     Frontend      : not affected.
+
+
+=====================================================================
+Task 5 - docs + week10flow.txt + the big test (no code change)
+=====================================================================
+5.1 File / module : requests.http, the MORE EXAMPLES of Weeks 2 - 9
+    Week          : Weeks 2 - 9
+    Change        : comments only (no request changed). They gave the numbers of
+                    a run after W9-11; now after W10-11: every entry code from
+                    JE-2026-000042 on +4, every sales invoice code from
+                    SI-2026-000010 on +1 (the other codes don't move);
+                    trial balance 24,414.11, cash 4,492.56, الأمل 2,762.25,
+                    1104 2,737.06, Maadi paste 30 @ 25 and electric brush 1 @
+                    437.5, the reports with SI-2026-000010 and LC-2026-000002,
+                    integrity +3 documents. The return to the supplier of the
+                    Week 9 sample leaves at the averages WITH the costs
+                    (487.50, 5102 Dr 67.50; it was 437.00 and 17.00).
+                    Also fixed, wrong since Week 9 (the brush is 34, not 46,
+                    after W9-4): Week 3 "Maadi 34 / 46 / 70" -> 22 / 34 / 58;
+                    Week 4 "14.64 the other way" -> 10.82.
+    Why           : the MORE EXAMPLES run after ALL the big tests; Week 10 is
+                    the last one now. Every comment was compared with the real
+                    answer of a run from W2-0 on an empty database.
+    Frontend      : no.
+
+5.2 File / module : requests.http, "WEEK 10 - THE BIG TEST", the header of "WEEK
+                    2 - THE BIG TEST", the Week 1 sample login
+    Week          : Weeks 1, 2 (and 10)
+    Change        : the Week 10 section = exactly the checks of
+                    test/e2e/steps/week10.ts: added the reads the e2e does
+                    (the audit lines, the entry of SI-10, the balances of
+                    الأمل and السريع, the item cards after each step, PI-2
+                    still POSTED and the two counts of W10-6, no entry of
+                    LC-3, PI-1 without a cost). The old header says W10-0 ...
+                    W10-11 and Weeks 2 - 10; the sample login 92 -> 96 keys.
+    Why           : Task 5 point 3: the file = the e2e.
+    Frontend      : no.
+
+5.3 File / module : requests.http, "WEEK 10 - MORE EXAMPLES" (new, at the end)
+    Week          : Week 10
+    Change        : one login (@ex10token), names ex10*, its own products: a
+                    DRAFT / CANCELLED invoice refused, an invoice in USD, a
+                    service line, everything sold before the bill, free goods
+                    by VALUE / QUANTITY, the costs cancelled then the invoice,
+                    a user of another branch. Everything undone; the last part
+                    reads the W10-11 numbers again.
+    Why           : Task 5 point 3.
+    Frontend      : no (examples to copy).
+
+5.4 File / module : README.md
+    Week          : all
+    Change        : the Week 10 line (done, waiting for the review) + the link
+                    to doc/week10/week10flow.txt; the requests.http paragraph
+                    gets the Week 10 numbers and "MORE EXAMPLES (Weeks 2 -
+                    10), after W10-11".
+    Why           : the project rules.
+    Frontend      : no.
+
+5.5 File / module : CLAUDE.md, doc/ARCHITECTURE.md, doc/PROJECT_HISTORY.md
+    Week          : all
+    Change        : "Week 10 progress" -> all done (short); the e2e / MORE
+                    EXAMPLES lines (after W10-11); the task log.
+    Why           : the project rules.
+    Frontend      : no.
+
+5.6 Not changed (on purpose): the "MORE EXAMPLES" lines quoted in the docs
+    of earlier weeks (e.g. doc/week9/week9flow.txt 5.1, doc/week6/
+    accounting-reports.txt) keep the codes and numbers of the run of THEIR
+    week, as every earlier week did. doc/week5/permissions.txt: generated
+    again, no difference (96 keys, 250 endpoints).

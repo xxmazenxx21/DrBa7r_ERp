@@ -1,0 +1,789 @@
+DrBa7r ERP - WEEK 10 FLOW (landed cost / مصاريف الشراء), start to finish
+========================================================================
+
+This file is SELF-CONTAINED: you can understand and build the Week 10 screens
+from it alone (section 1.1 is a short primer). Every term has its Arabic
+screen label next to it, e.g. Purchase cost (مصاريف شراء). Every request,
+field, rule and error below was checked against the backend code, and every
+answer in section 5 is a REAL answer: an empty database, then requests.http
+from W2-0 to W10-11 (the Week 2 ... 10 big tests, in order) over HTTP, with
+the server's clock on 2026-12-07. The same steps pass in npm run test:e2e
+(test/e2e/steps/week10.ts, one it() per step, the same names).
+
+Two readers:
+  - the frontend developer (paste this file into a Claude chat and ask), and
+  - Claude Code on the frontend repo (build the screens from section 11,
+    using sections 5 - 10 for the exact requests, keys and errors).
+
+Week 10 has ONE new document and one report: «مصاريف الشراء» and «تقرير
+مصاريف الشراء». It also changes a few OLD screens (the purchase invoice and
+its print, the item card, the roles ...): doc/FRONTEND_WEEK10_READ_FIRST.txt
+PART 0 (read it first). The rules with their examples:
+doc/week10/landed-cost.txt. The API: doc/week10/purchase-costs.txt. The
+decisions: doc/week10/00-overview.txt.
+
+Backend: run it locally with Docker (git pull origin main, then
+docker compose up -d --build). Base URL: http://localhost:3000
+Login: POST /auth/login { "username": "admin", "password": "admin123" }
+-> data.access_token. Send it on EVERY request:  Authorization: Bearer <token>
+
+General API rules (they apply to everything below):
+  - Every success response is   { "message": "...", "data": ... }
+  - Every error response is     { "statusCode", "message", "error", "code", "field" }
+    Translate errors with "code" (+ "field"), never by reading "message".
+    "message" is a string, or an ARRAY of strings for validation errors.
+  - An unknown body or query key -> 400 "property X should not exist".
+  - Every POST answers 201 (also /post and /cancel); GET, PATCH and DELETE
+    answer 200.
+  - Dates are SENT as "YYYY-MM-DD". A document RETURNS them as
+    "2026-12-07T00:00:00.000Z" (take the first 10 characters, don't convert
+    the time zone).
+  - Decimals are STRINGS. A saved column has no trailing zeros ("150", "47.5",
+    "24.4"); a computed amount has 2 decimals ("250.00", "92.50"). Use
+    Number(value) before any math.
+  - Weeks 2 - 9 are in doc/week2/week2flow.txt ... doc/week9/week9flow.txt.
+
+
+=====================================================================
+1. WHAT WEEK 10 IS
+=====================================================================
+The owner's father asked: «المورد بعتلي بضاعة، ودفعت شحن وجمارك وتخليص لحد ما
+دخلت المخزن. البضاعة مكلفاني كام فعلًا؟». Until Week 9 a purchase invoice knew
+the price of the goods only. The shipping was a normal expense, so the cost of
+the item was too low and the profit of its sales too high. Week 10:
+  - a new document «مصاريف شراء» (LC-2026-000001) on ONE posted purchase
+    invoice; its amount is spread over the invoice's stock lines (Task 2),
+  - posting it raises the average cost of the goods still in the warehouse;
+    the share of the goods already sold goes to the cost of goods sold;
+    cancelling it takes back what is still there (Task 3),
+  - the purchase invoice shows what each piece really cost, and a report adds
+    up the costs of a period (Task 4).
+8 new endpoints (242 -> 250), 4 new permissions (92 -> 96, 11 groups), 0 new
+accounts (35 in the default chart), 2 new stock movement types.
+
+1.1 The landed cost in 5 minutes (مصاريف الشراء باختصار)
+---------------------------------------------------------------------
+THE GOODS: PI-2026-000002 put 12 paste x 20 = 240 and 2 electric brushes x
+380 = 760 in the Maadi warehouse.
+
+STEP 1, WHO TAKES HOW MUCH (the allocation, التوزيع). A bill of 150 for the
+shipping: by VALUE (the default) paste 150 x 240 / 1,000 = 36.00, electric the
+rest 114.00. By QUANTITY (12 and 2 pieces): 128.57 / 21.43.
+
+STEP 2, IS THE GOODS STILL HERE? (the share still in the warehouse). Nothing
+sold yet -> 100%: the whole 36 and 114 go on the stock:
+  paste     (40 x 23.5 + 36) / 40  = 24.4       (the 12 new pieces are mixed
+  electric  (4 x 390 + 114) / 4    = 418.5       with the old ones: ONE average)
+Every sale from now on takes the cost WITH the shipping.
+
+THE LATE BILL: 10 paste and 3 electric are sold, THEN a bill of 250 (customs +
+clearance) comes: paste 60.00, electric 190.00.
+  paste     40 -> 30 still here: 30 / 40 = 75%  -> 45.00 on the stock, 15.00 to 5101
+  electric   4 ->  1 still here:  1 / 4  = 25%  -> 47.50 on the stock, 142.50 to 5101
+The entry: 1104 Dr 92.50, 5101 Dr 157.50 / the cash box Cr 250.00.
+
+A WRONG BILL is cancelled: what is STILL in the warehouse of it (75% of 36,
+25% of 114 = 55.50) comes off the averages; the rest (94.50), which the goods
+sold already carried, comes back on 5102.
+
+WHAT DOES NOT CHANGE: the purchase invoice (its totals, its entry, what we owe
+its supplier), the returns, the tax and the VAT report, the old documents.
+
+OLD SCREENS STILL WORK: nothing is removed or renamed in an old answer.
+
+1.2 What is NOT in Week 10 (decided; don't build screens for it)
+---------------------------------------------------------------------
+a tax on the cost lines (a reclaimable VAT = a manual entry on 1105) · costs in
+a foreign currency · one document on several invoices · a split by weight or
+volume · the share of goods moved to another warehouse before the costs (it
+goes to 5101) · estimated costs before the real bill.
+
+
+=====================================================================
+2. THE BIG PICTURE
+=====================================================================
+  PI-2026-000002 (W9-7, POSTED, شركة النيل للأدوات, Maadi)
+     12 paste x 20 + 2 electric x 380 = 1,000
+        |
+        |-- LC-1  shipping 150, on credit to السريع, posted BEFORE a sale
+        |         36.00 / 114.00, all on the stock      JE-42  1104 Dr 150.00
+        |         paste 40 @ 24.4, electric 4 @ 418.5          2101 Cr 150.00
+        |
+        |      SI-10  الأمل buys 10 paste + 3 electric   JE-43  1103 Dr 2,349.00
+        |         cost 10 x 24.4 + 3 x 418.5 = 1,499.50         4101 Cr 2,300.00
+        |         paste 30, electric 1                          2102 Cr    49.00
+        |                                                       5101 Dr / 1104 Cr 1,499.50
+        |-- LC-2  customs 200 + clearance 50, cash, posted AFTER the sale
+        |         60.00 x 0.75 = 45.00 | 15.00          JE-44  1104 Dr  92.50
+        |         190.00 x 0.25 = 47.50 | 142.50               5101 Dr 157.50
+        |         paste 30 @ 25.9, electric 1 @ 466            1101 Cr 250.00
+        |
+        |-- cancel PI-2 -> 400 (2 POSTED purchase costs)
+        |
+        |-- LC-1 CANCELLED (the bill was wrong)         JE-45  2101 Dr 150.00
+        |         - 27.00 / - 28.50                            1104 Cr  55.50
+        |         paste 30 @ 25, electric 1 @ 437.5            5102 Cr  94.50
+        |
+        |-- LC-3  a DRAFT (loading 30, by QUANTITY), DELETED: no entry
+        |
+        `-> GET /purchase-invoices/:id   landedCost 250.00
+                                         paste 25 a piece, electric 475 a piece
+  THE REPORTS
+    /purchase-costs/summary     1 document, 250.00 = 92.50 stock + 157.50 COGS
+    /accounts/trial-balance     24,414.11 = 24,414.11
+
+  Every request -> AuthGuard (401) -> PermissionsGuard (403) -> validation
+                (400) -> branch scope (404 / 403) -> the rules (400 / 409)
+                -> one transaction: document + stock + entry + audit line
+
+
+=====================================================================
+3. GLOSSARY
+=====================================================================
+3.1 The terms
+  purchase cost (مصاريف شراء), LC    the document: what was paid to bring the goods
+                                    of ONE purchase invoice to the warehouse
+  costDate (التاريخ)                 its date, not before the invoice's
+  payee (المدفوع له)                  a cash box / bank (cashAccountId) OR a supplier
+                                    on credit (supplierId): exactly one
+  allocationMethod (طريقة التوزيع)    VALUE بالقيمة (default) | QUANTITY بالكمية
+  allocations (التوزيع على الأصناف)   one row per STOCK line of the invoice, saved with
+                                    the document
+  landedCost (نصيب المصاريف)          a line's share of the amount (cost key)
+  onHandShare (الموجود في المخزن)     the part of the line's goods still in the
+                                    warehouse when the document is posted: "1",
+                                    "0.75" (show a percent); null in a DRAFT
+  stockCost (على المخزون)             landedCost x onHandShare: raises the average,
+                                    1104 (cost key); null in a DRAFT
+  cogsCost (على تكلفة المبيعات)        the rest: 5101 (cost key); null in a DRAFT
+  landedUnitCost                    on the purchase invoice: what ONE piece cost until
+    (التكلفة الواصلة للقطعة)           it entered the warehouse (cost key). To show
+                                    only: a sale takes the average, not this number
+  the average (متوسط التكلفة)          the cost of one piece in one warehouse (avgCost of
+                                    the item card)
+
+3.2 The new enum values
+  PurchaseCostType     SHIPPING شحن · CUSTOMS جمارك · CLEARANCE تخليص ·
+                       INSURANCE تأمين · LOADING تحميل وتفريغ · OTHER أخرى
+  CostAllocationMethod VALUE بالقيمة · QUANTITY بالكمية
+  stock movement type  LANDED_COST مصاريف شراء · LANDED_COST_CANCEL إلغاء مصاريف شراء
+  journal sourceType   LC مصاريف شراء
+  status               DRAFT مسودة · POSTED مرحّل · CANCELLED ملغي (as before)
+
+3.3 Accounts: none new. Used here (use the ids): acc-1104 المخزون, acc-5101
+    تكلفة البضاعة المباعة, acc-5102 فروق وتسويات المخزون, acc-2101 الموردين,
+    acc-1101 الخزنة الرئيسية (or any cash box / bank).
+
+3.4 The 4 new permissions (group المشتريات; مدير and محاسب have them)
+  purchase-costs.view     عرض مصاريف الشراء      the list, a document, the report
+  purchase-costs.create   إنشاء مصاريف الشراء    create, edit, delete a DRAFT
+  purchase-costs.post     ترحيل مصاريف الشراء    post
+  purchase-costs.cancel   إلغاء مصاريف الشراء    cancel a POSTED one
+  The cost keys also need cost.view: without it they are ABSENT (not null).
+
+3.5 The 8 new endpoints (250 in all; doc/week5/permissions.txt)
+  POST   /purchase-costs              purchase-costs.create   a new DRAFT
+  GET    /purchase-costs              purchase-costs.view     the list (paginated)
+  GET    /purchase-costs/summary      purchase-costs.view     the report
+  GET    /purchase-costs/:id          purchase-costs.view     one document
+  PATCH  /purchase-costs/:id          purchase-costs.create   DRAFT only
+  DELETE /purchase-costs/:id          purchase-costs.create   DRAFT only
+  POST   /purchase-costs/:id/post     purchase-costs.post     DRAFT -> POSTED
+  POST   /purchase-costs/:id/cancel   purchase-costs.cancel   POSTED -> CANCELLED
+
+3.6 Changed answers / behavior (no new route): GET /purchase-invoices/:id and
+    every answer with ONE invoice (landedCost, lines[].landedCost,
+    lines[].landedUnitCost); POST /purchase-invoices/:id/cancel (a new 400);
+    DELETE / PATCH openingBalance of a supplier (count the purchase costs);
+    the item card and /stock-movements (2 new types); /journal-entries
+    (sourceType LC); GET /accounts/integrity (counts the purchase costs).
+
+
+=====================================================================
+4. THE DECISIONS AND THE RULES OF THE WEEK (and what they mean for the UI)
+=====================================================================
+The 12 decisions (taken by the owner; the full text: doc/week10/00-overview.txt)
+  1. One document on ONE POSTED purchase invoice; several documents per
+     invoice are fine. Its branch and warehouse are the invoice's.
+                              UI: open it from the invoice; never ask for a branch.
+  2. 1 - 20 lines, 6 types, amount > 0, 2 decimals, in EGP.
+                              UI: no currency field, even on an invoice in USD.
+  3. Exactly one payee: a cash account or a supplier.
+                              UI: a switch «نقدي» / «آجل».
+  4. Spread over the STOCK lines only, by VALUE (default) or QUANTITY; the last
+     line takes the rest; free goods need QUANTITY.
+                              UI: show the server's "allocations".
+  5. The share still in the warehouse = the product of (balance after /
+     balance before) of every movement out after the purchase.
+                              UI: «75% لسه في المخزن» (section 9).
+  6. Posting: that share raises the average, the rest goes to 5101.
+                              UI: ask before «ترحيل».
+  7. Cancelling takes off only what is still in the warehouse; the rest -> 5102.
+                              UI: ask before «إلغاء»; the table stays as posted.
+  8. A movement of quantity 0, the value in totalCost.
+                              UI: the item card shows an empty quantity.
+  9. costDate >= the invoice's date; another branch's invoice -> 403.
+ 10. A purchase invoice with a POSTED purchase cost can't be cancelled; a
+     purchase return is allowed.   UI: a link to the costs in the message.
+ 11. 4 permissions, 4 new cost keys.
+ 12. No tax on the lines, no new account.
+
+The owner's decision of Task 4: ?supplierId of the REPORT = the supplier of
+the GOODS (the purchase invoice's); ?supplierId of the LIST = the payee.
+
+The rules of the week (on top of Weeks 2 - 9)
+  - Only StockService.addCost / removeCost change an average without a
+    quantity. Only JournalService writes the entry, in the same transaction.
+  - The entry is built from the saved numbers: 1104 = the sum of the
+    LANDED_COST movements, 5101 = the sum of cogsCost.
+  - The only old numbers that changed: the permission counts (92 -> 96; roles
+    94 / 63 / 14 / 15 / 11) and the list of the cost keys.
+
+
+=====================================================================
+5. THE FULL FLOW, STEP BY STEP (W10-0 ... W10-11)
+=====================================================================
+These are exactly the requests of requests.http, section "WEEK 10 - THE BIG
+TEST", right after "WEEK 9 - THE BIG TEST" on the same database (EMPTY before
+W2-0: a database you can throw away).
+Names from the earlier weeks: <pi2Id> (PI-2026-000002, W9-7), <nileToolsId>
+(شركة النيل للأدوات, W9-7), <amalId> (صيدلية الأمل, W9-2), <maadiBranchId>
+(فرع المعادي), <maadiId> (مخزن المعادي), <pieceId> (قطعة), <pasteId> (معجون
+نعناع), <electricId> (فرشة كهربائية), <saraToken> (sara, بياع in Nasr City, no
+purchase-costs key).
+Ids and codes like PRD-... / SUP-... change on every run; document numbers
+(LC, SI, PI, JE) are always these.
+Where Week 9 ended: JE-2026-000041, SI-2026-000008 (000009 was a deleted
+draft), PI-2026-000002; cash 1101 4,742.56, الأمل 413.25, النيل للأدوات
+1,033.60; Maadi معجون نعناع 40 @ 23.5, فرشة كهربائية 4 @ 390, فرشة 34 @
+10.6818; trial balance 22,002.65 = 22,002.65.
+In the answers below "..." = keys left out (the audit columns createdBy,
+createdDate, deletedAt ...; a nested object already shown above).
+
+---------------------------- A. THE SETUP ----------------------------
+STEP W10-0 - The admin logs in; the new permissions
+---------------------------------------------------------------------
+  POST /auth/login  { "username": "admin", "password": "admin123" }
+Response 201 "Logged in successfully": data.access_token, data.user.role
+{ id "role-superadmin", isSuperAdmin true }, permissions [ 96 keys A-Z ]
+  GET /roles -> 200: مدير 94 keys, محاسب 63, أمين مخزن 15, بياع 14, عرض فقط 11.
+    The last 4 keys of مدير and محاسب: "purchase-costs.view",
+    "purchase-costs.create", "purchase-costs.post", "purchase-costs.cancel".
+  GET /permissions -> 200: 96 keys in 11 groups; المشتريات has 14, its last 4:
+    { "key": "purchase-costs.view",   "label": "عرض مصاريف الشراء" }
+    { "key": "purchase-costs.create", "label": "إنشاء مصاريف الشراء" }
+    { "key": "purchase-costs.post",   "label": "ترحيل مصاريف الشراء" }
+    { "key": "purchase-costs.cancel", "label": "إلغاء مصاريف الشراء" }
+  GET /accounts -> 200: the default chart is still 35 accounts.
+
+---------------------------- B. THE DRAFT ----------------------------
+STEP W10-1 - The shipping company, and 7 refused requests
+---------------------------------------------------------------------
+Screen: المشتريات -> مصاريف الشراء -> جديد.
+  POST /supplier  { "name": "شركة السريع للشحن" }
+Response 201 "supplier created successfully": a normal supplier, <shipperId>,
+openingBalance "0".
+The refusals. The base body is the one of W10-2; only the changed part is
+shown. POST /purchase-costs with:
+  "purchaseInvoiceId": "no-such"
+    -> 400 { "statusCode": 400, "message": "purchaseInvoiceId does not exist",
+             "error": "Bad Request", "code": "DOES_NOT_EXIST", "field": "purchaseInvoiceId" }
+  "costDate": "2026-12-06"   (the invoice is of 2026-12-07)
+    -> 400 "costDate must be on or after invoiceDate", BAD_REQUEST, field costDate
+  "cashAccountId": "acc-1101" AND "supplierId": "<shipperId>"
+    -> 400 "Send cashAccountId OR supplierId", BAD_REQUEST, field cashAccountId
+  neither of the two
+    -> 400, the same body
+  "cashAccountId": "acc-1104"   (المخزون, not a cash account)
+    -> 400 "cashAccountId must be a cash account (a leaf account with isCash)",
+       BAD_REQUEST, field cashAccountId
+  "lines": []
+    -> 400 ["lines must contain at least 1 elements"], VALIDATION_FAILED, field lines
+  "lines": [ { "type": "SHIPPING", "amount": 0 } ]
+    -> 400 ["lines.0.amount must be a positive number"], VALIDATION_FAILED,
+       field lines.0.amount
+Nothing was saved:
+  GET /purchase-costs -> 200, items [], meta.total 0
+  GET /audit-logs?entityType=PurchaseCost -> 200, meta.total 0
+  (a refused request uses no number: the next one is LC-2026-000001)
+
+---------------------------------------------------------------------
+STEP W10-2 - LC-1: the shipping, 150 on credit (مسودة)
+---------------------------------------------------------------------
+Screen: the purchase invoice PI-2026-000002 -> «مصاريف الشراء» -> إضافة.
+  POST /purchase-costs
+  { "costDate": "2026-12-07", "purchaseInvoiceId": "<pi2Id>",
+    "supplierId": "<shipperId>", "reference": "بوليصة 5521",
+    "lines": [ { "type": "SHIPPING", "amount": 150 } ] }
+Response 201 "Purchase cost created successfully":
+  data = { id, code "LC-2026-000001", costDate "2026-12-07T00:00:00.000Z",
+           status "DRAFT", purchaseInvoiceId, branchId, warehouseId,
+           allocationMethod "VALUE", cashAccountId null, supplierId,
+           totalAmount "150", reference "بوليصة 5521", notes null, ...
+           purchaseInvoice { id, code "PI-2026-000002", invoiceDate "2026-12-07T...",
+                             supplier { id, name "شركة النيل للأدوات" } },
+           branch { id, code, name "فرع المعادي" },
+           warehouse { id, name "مخزن المعادي" },
+           cashAccount null, supplier { id, name "شركة السريع للشحن" },
+           lines [ { id, type "SHIPPING", amount "150", notes null } ],
+           allocations [
+             { product { name "معجون نعناع" }, baseQuantity "12", landedCost "36",
+               onHandShare null, stockCost null, cogsCost null, ... },
+             { product { name "فرشة كهربائية" }, baseQuantity "2", landedCost "114",
+               onHandShare null, stockCost null, cogsCost null, ... } ] }
+  36 = 150 x 240 / 1,000; 114 = the rest. The branch and the warehouse came
+  from the invoice. A DRAFT: no stock, no entry.
+  PATCH /purchase-costs/<lc1Id>  { "allocationMethod": "QUANTITY" }
+    -> 200 "Purchase cost updated successfully": paste "128.57" (150 x 12 / 14),
+       electric "21.43"
+  PATCH /purchase-costs/<lc1Id>  { "allocationMethod": "VALUE" }
+    -> 200: paste "36", electric "114" again
+  GET /purchase-costs?purchaseInvoiceId=<pi2Id>
+    -> 200 "Purchase costs returned successfully": items [ LC-2026-000001 DRAFT,
+       purchaseInvoice { id, code }, supplier { name "شركة السريع للشحن" }, ... ]
+       (no lines, no allocations), meta { page 1, pageSize 20, total 1, totalPages 1 }
+  GET /purchase-costs/<lc1Id> -> 200 "Purchase cost returned successfully", the
+       same data as above
+  GET /audit-logs?entityType=PurchaseCost -> 3 lines, newest first: UPDATE
+       { "allocationMethod": { "from": "QUANTITY", "to": "VALUE" }, "lines": { "from": 1, "to": 1 } },
+       UPDATE { "from": "VALUE", "to": "QUANTITY" }, CREATE; entityCode LC-2026-000001
+  GET /purchase-costs with <saraToken>
+    -> 403 "You do not have permission to do this", FORBIDDEN
+
+------------------------ C. POST AND CANCEL -------------------------
+STEP W10-3 - Post LC-1 BEFORE any sale (ترحيل: كله على المخزون)
+---------------------------------------------------------------------
+  POST /purchase-costs/<lc1Id>/post      (no body)
+Response 201 "Purchase cost posted successfully": status "POSTED", postedDate;
+  allocations:
+    معجون نعناع      landedCost "36"   onHandShare "1"  stockCost "36"   cogsCost "0"
+    فرشة كهربائية    landedCost "114"  onHandShare "1"  stockCost "114"  cogsCost "0"
+  (nothing left the warehouse since the purchase: 100%)
+The stock (item cards of Maadi; the quantity does not move, the average does):
+  معجون نعناع    40 @ 23.5 -> 40 @ 24.4    (40 x 23.5 + 36) / 40
+  فرشة كهربائية   4 @ 390  ->  4 @ 418.5   (4 x 390 + 114) / 4
+  the new movement of the paste: { type "LANDED_COST", quantity "0", unitCost "0",
+    totalCost "36", balanceAfter "40", avgCostAfter "24.4", sourceType "LC",
+    sourceCode "LC-2026-000001" } (the electric brush: totalCost "114")
+The entry JE-2026-000042 (2026-12-07, sourceType LC, 150.00 = 150.00),
+"مصاريف شراء LC-2026-000001 - PI-2026-000002 - شركة السريع للشحن":
+  1104 المخزون (مخزن المعادي)            Dr 150.00
+  2101 الموردين (شركة السريع للشحن)                    Cr 150.00
+Balances: السريع 150.00 · النيل للأدوات 1,033.60 (not touched).
+  POST /purchase-costs/<lc1Id>/post again
+    -> 409 { "statusCode": 409,
+             "message": "This purchase cost is POSTED: only a DRAFT purchase cost can be posted",
+             "error": "Conflict", "code": "INVALID_STATUS", "field": "status" }
+  GET /audit-logs?entityType=PurchaseCost -> the newest: POST LC-2026-000001
+
+---------------------------------------------------------------------
+STEP W10-4 - A sale takes the cost WITH the shipping (SI-2026-000010)
+---------------------------------------------------------------------
+  POST /sales-invoices
+  { "invoiceDate": "2026-12-07", "paymentType": "CREDIT", "customerId": "<amalId>",
+    "branchId": "<maadiBranchId>", "warehouseId": "<maadiId>",
+    "lines": [
+      { "productId": "<pasteId>",    "itemUnitId": "<pieceId>", "quantity": 10, "unitPrice": 35 },
+      { "productId": "<electricId>", "itemUnitId": "<pieceId>", "quantity": 3,  "unitPrice": 650 } ] }
+    -> 201 SI-2026-000010 DRAFT
+  POST /sales-invoices/<si10Id>/post
+Response 201: subTotal "2300", taxValue "49", netTotal "2349", totalCost
+  "1499.5", grossProfit "800.5"; taxes [ 0%: 1950.00 / 0.00, 14%: 350.00 / 49.00 ]
+  lines: paste stockUnitCost "24.4" lineCost "244" · electric "418.5" "1255.5"
+  (without the shipping the cost would be 10 x 23.5 + 3 x 390 = 1,405.00: the
+  94.50 of difference is the part of the shipping these goods carry)
+The entry JE-2026-000043 (3,848.50 = 3,848.50), "فاتورة بيع SI-2026-000010 -
+صيدلية الأمل":
+  1103 العملاء (صيدلية الأمل)            Dr 2,349.00
+  4101 المبيعات                                        Cr 2,300.00
+  2102 ضريبة المبيعات                                   Cr    49.00
+  5101 تكلفة البضاعة المباعة              Dr 1,499.50
+  1104 المخزون (مخزن المعادي)                          Cr 1,499.50
+Balances: الأمل 413.25 + 2,349.00 = 2,762.25.
+Maadi: paste 30 @ 24.4, electric 1 @ 418.5 (a sale never moves the average).
+
+---------------------------------------------------------------------
+STEP W10-5 - LC-2: customs + clearance, AFTER the sale (جزء للمخزون وجزء للمبيعات)
+---------------------------------------------------------------------
+  POST /purchase-costs
+  { "costDate": "2026-12-07", "purchaseInvoiceId": "<pi2Id>", "cashAccountId": "acc-1101",
+    "lines": [ { "type": "CUSTOMS", "amount": 200 }, { "type": "CLEARANCE", "amount": 50 } ] }
+    -> 201 LC-2026-000002 DRAFT, totalAmount "250", cashAccount { code "1101",
+       name "الخزنة الرئيسية" }, supplier null; paste "60" (250 x 240 / 1,000),
+       electric "190"
+  POST /purchase-costs/<lc2Id>/post
+Response 201 POSTED; allocations:
+  معجون نعناع     landedCost "60"   onHandShare "0.75"  stockCost "45"    cogsCost "15"
+  فرشة كهربائية   landedCost "190"  onHandShare "0.25"  stockCost "47.5"  cogsCost "142.5"
+  (the sale took the paste 40 -> 30 and the electric brushes 4 -> 1)
+The stock: paste 30 @ 24.4 -> 30 @ 25.9, (30 x 24.4 + 45) / 30; electric
+  1 @ 418.5 -> 1 @ 466, 418.5 + 47.5. The movements: LANDED_COST quantity "0",
+  totalCost "45" / "47.5", sourceCode LC-2026-000002.
+The entry JE-2026-000044 (250.00 = 250.00), "مصاريف شراء LC-2026-000002 -
+PI-2026-000002 - الخزنة الرئيسية":
+  1104 المخزون (مخزن المعادي)            Dr  92.50                  (45 + 47.50)
+  5101 تكلفة البضاعة المباعة              Dr 157.50                  (15 + 142.50,
+       the line says «نصيب البضاعة المباعة LC-2026-000002»)
+  1101 الخزنة الرئيسية                                 Cr 250.00
+Balances: the cash box 4,742.56 - 250.00 = 4,492.56.
+
+---------------------------------------------------------------------
+STEP W10-6 - What is refused while the costs are POSTED
+---------------------------------------------------------------------
+  POST /purchase-invoices/<pi2Id>/cancel
+    -> 400 { "statusCode": 400,
+             "message": "This invoice has 2 POSTED purchase cost(s): cancel them first",
+             "error": "Bad Request", "code": "BAD_REQUEST", "field": "status" }
+  GET /purchase-invoices/<pi2Id> -> 200, still "POSTED"
+  PATCH /purchase-costs/<lc1Id>  { "notes": "..." }
+    -> 409 "This purchase cost is POSTED: only a DRAFT purchase cost can be edited",
+       INVALID_STATUS, field status
+  DELETE /purchase-costs/<lc1Id>
+    -> 409 "This purchase cost is POSTED: only a DRAFT purchase cost can be deleted"
+Nothing moved: GET /journal-entries?pageSize=1 -> meta.total 44;
+GET /stock-movements?pageSize=1 -> meta.total 45 (the same as after W10-5).
+
+---------------------------------------------------------------------
+STEP W10-7 - The shipping bill was wrong: cancel LC-1 (إلغاء)
+---------------------------------------------------------------------
+  POST /purchase-costs/<lc1Id>/cancel      (no body)
+Response 201 "Purchase cost cancelled successfully": status "CANCELLED",
+  cancelledDate; the allocations stay as posted ("36" / "1" / "36" / "0" ...).
+The stock: what is STILL in the warehouse of the 36 and the 114 (the same
+  shares, 30 / 40 and 1 / 4: one sale since) comes off:
+  paste     36 x 0.75  = 27.00   30 @ 25.9 -> 30 @ 25      (30 x 25.9 - 27) / 30
+  electric 114 x 0.25  = 28.50    1 @ 466  ->  1 @ 437.5
+  the movements: { type "LANDED_COST_CANCEL", quantity "0", unitCost "0", totalCost
+  "-27", balanceAfter "30", avgCostAfter "25", sourceCode "LC-2026-000001" } and "-28.5"
+The reversal JE-2026-000045 (150.00 = 150.00, "عكس قيد JE-2026-000042",
+isReversal true); JE-2026-000042 is CANCELLED:
+  1104 المخزون (مخزن المعادي)                          Cr  55.50    (27.00 + 28.50)
+  2101 الموردين (شركة السريع للشحن)       Dr 150.00
+  5102 فروق وتسويات المخزون                            Cr  94.50    «فرق تكلفة إلغاء LC-2026-000001»
+  Why 94.50? The sale of W10-4 took the shipping through the higher average:
+  10 paste x 0.90 + 3 electric x 28.50 = 9.00 + 85.50 = 94.50, on 5101. The
+  shipping was never owed, so it comes back, on 5102. LC-1's effect on the
+  profit, in the end = 0.
+Balances: السريع 0.00.
+  POST /purchase-costs/<lc1Id>/cancel again
+    -> 409 "This purchase cost is CANCELLED: only a POSTED purchase cost can be cancelled"
+  GET /audit-logs?entityType=PurchaseCost -> the newest: CANCEL LC-2026-000001
+
+---------------------------------------------------------------------
+STEP W10-8 - LC-3: a DRAFT by quantity, then deleted
+---------------------------------------------------------------------
+  POST /purchase-costs
+  { "costDate": "2026-12-07", "purchaseInvoiceId": "<pi2Id>", "supplierId": "<nileToolsId>",
+    "allocationMethod": "QUANTITY", "lines": [ { "type": "LOADING", "amount": 30 } ] }
+    -> 201 LC-2026-000003 DRAFT: paste "25.71" (30 x 12 / 14), electric "4.29"
+       (the payee may be the supplier of the goods)
+  GET /purchase-costs/<lc3Id>    -> 200
+  DELETE /purchase-costs/<lc3Id> -> 200 "Purchase cost deleted successfully", data null
+  GET /purchase-costs/<lc3Id>    -> 404 "Purchase cost with id <lc3Id> not found", NOT_FOUND
+  GET /journal-entries?sourceCode=LC-2026-000003 -> items []
+  GET /audit-logs?entityType=PurchaseCost -> the newest 2: DELETE, CREATE LC-2026-000003
+
+------------------- D. THE INVOICE AND THE REPORTS -------------------
+STEP W10-9 - What did a piece really cost? (التكلفة الواصلة للقطعة)
+---------------------------------------------------------------------
+Screen: the purchase invoice and its print.
+  GET /purchase-invoices/<pi2Id>
+Response 200 "Purchase invoice returned successfully": netTotal "1033.6" (not
+changed) ..., and the 3 new fields:
+  landedCost "250.00"          (LC-2 only: LC-1 is cancelled, LC-3 deleted)
+  lines:
+    معجون نعناع     baseQuantity "12"  stockUnitCost "20"   landedCost "60.00"   landedUnitCost "25"
+    فرشة كهربائية   baseQuantity "2"   stockUnitCost "380"  landedCost "190.00"  landedUnitCost "475"
+    25 = 20 + 60 / 12;  475 = 380 + 190 / 2
+  GET /purchase-invoices -> 200: the list has none of the 3 (as before)
+  GET /purchase-invoices/<pi1Id> (no purchase cost) -> landedCost "0.00"; the
+    line: landedCost "0.00", landedUnitCost "11.25" = its stockUnitCost
+  GET /stock-movements/item-card?productId=<pasteId>&warehouseId=<maadiId>
+    -> 200, quantity "30", avgCost "25"; the last 5 movements:
+  type                quantity  unitCost  totalCost  balanceAfter  avgCostAfter  sourceCode
+  PURCHASE            "12"      "20"      "240"      "40"          "23.5"        PI-2026-000002
+  LANDED_COST         "0"       "0"       "36"       "40"          "24.4"        LC-2026-000001
+  SALE                "-10"     "24.4"    "-244"     "30"          "24.4"        SI-2026-000010
+  LANDED_COST         "0"       "0"       "45"       "30"          "25.9"        LC-2026-000002
+  LANDED_COST_CANCEL  "0"       "0"       "-27"      "30"          "25"          LC-2026-000001
+  GET /stock-movements?type=LANDED_COST        -> meta.total 4 (2 products x LC-1, LC-2)
+  GET /stock-movements?type=LANDED_COST_CANCEL -> meta.total 2 (LC-1)
+  (25 is both the average and the paste's landedUnitCost here BY CHANCE; the
+  electric brush shows the difference: average 437.5, landed unit cost 475)
+
+---------------------------------------------------------------------
+STEP W10-10 - The report (تقرير مصاريف الشراء)
+---------------------------------------------------------------------
+  GET /purchase-costs/summary?dateFrom=2026-12-07&dateTo=2026-12-07
+Response 200 "Purchase costs summary returned successfully":
+  data = { count 1, totalAmount "250.00", stockCost "92.50", cogsCost "157.50",
+           byType [ { type "CUSTOMS", amount "200.00" },
+                    { type "CLEARANCE", amount "50.00" } ],
+           byInvoice [ { purchaseInvoiceId "<pi2Id>", code "PI-2026-000002",
+                         supplierName "شركة النيل للأدوات", amount "250.00" } ] }
+  The same numbers with &supplierId=<nileToolsId> (the supplier of the GOODS),
+  with &branchId=<maadiBranchId>, and with no dates.
+  &supplierId=<shipperId> (only a payee, not a supplier of goods), &branchId=<nasrBranchId>,
+  or &dateTo=2026-12-06 -> count 0, "0.00" x 3, byType [], byInvoice []
+The refusals:
+  dateFrom=2026-12-08&dateTo=2026-12-07
+    -> 400 "dateTo must be on or after dateFrom", BAD_REQUEST, field dateTo
+  branchId=no-such   -> 404 "Branch with id no-such not found", NOT_FOUND
+  supplierId=no-such -> 404 "Supplier with id no-such not found", NOT_FOUND
+  with <saraToken>   -> 403 "You do not have permission to do this", FORBIDDEN
+
+---------------------------------------------------------------------
+STEP W10-11 - The books (ميزان المراجعة وسلامة الدفاتر)
+---------------------------------------------------------------------
+  GET /accounts/trial-balance?dateTo=2026-12-07 -> 200, balanced true,
+  totals debit "48840.69" = credit "48840.69", balanceDebit "24414.11" =
+  balanceCredit "24414.11"; the accounts (balance):
+    1101 الخزنة الرئيسية        4,492.56 Dr     2101 الموردين                1,483.60 Cr
+    110201 بنك مصر               4,495.00 Dr     2102 ضريبة المبيعات (مخرجات)   533.05 Cr
+    1103 العملاء                 4,372.17 Dr     3101 رأس المال              10,000.00 Cr
+    1104 المخزون                 2,737.06 Dr     3102 أرصدة افتتاحية          4,930.00 Cr
+    1105 ضريبة المشتريات           222.60 Dr     4101 المبيعات               7,405.00 Cr
+    110601 عهدة عربية ن ص ر 1234     0.00         4102 مردودات المبيعات        1,505.00 Dr
+    1107 سلف وعهد الموظفين           0.00         5101 تكلفة البضاعة المباعة   4,023.36 Dr
+    5102 فروق وتسويات المخزون       62.46 Cr     5103 الهالك والتالف            421.36 Dr
+    5104 مصروفات الضمان            400.00 Dr     5201 مصروفات عامة              250.00 Dr
+    5202 وقود العربيات           1,040.00 Dr     5203 صيانة العربيات            450.00 Dr
+    5207 مصروفات بنكية               5.00 Dr     (21 accounts with lines)
+    (5102 was 32.04 Dr after W9-11; - 94.50 = 62.46 Cr)
+  GET /accounts/integrity -> 200 "Integrity check done", ok true:
+    ENTRIES_BALANCED unbalanced 0 · LEDGER_BALANCED 48840.69 = 48840.69 ·
+    DOCUMENTS_HAVE_ENTRIES documents 37 (34 + SI-10, LC-1, LC-2), noEntryOnPurpose
+      1, problemCount 0 · PARTY_LINES all 0 ·
+    INVENTORY_VALUE: مخزن المعادي ledger "2480.70" / stockValue "2480.68" /
+      difference "0.02"; مخزن مدينة نصر 256.36 / 256.36; the van and «تالف»
+      0.00; total "2737.06" / "2737.04" / "0.02" (as after W9-11)
+  GET /reports/vat?dateFrom=2026-12-07&dateTo=2026-12-07 -> 200: outputTax
+    "293.65" (W9-10's 244.65 + the 49.00 of SI-10), inputTax "33.60",
+    matchesLedger true. No LC in "documents": the purchase costs have no tax.
+  GET /reports/sales?groupBy=product&customerId=<amalId>&dateFrom=2026-12-07&dateTo=2026-12-07
+    -> 200:
+    name           quantity  netSales  totalCost  grossProfit  grossMargin
+    فرشة كهربائية   "3"       1950.00   1255.50    694.50       35.62   (3 x 418.5)
+    معجون نعناع     "12"       416.50    294.00    122.50       29.41   (10 x 24.4 + 2 x 25)
+    فرشة            "12"       171.00    128.18     42.82       25.04
+    أجرة صيانة      "1"        142.50      0.00    142.50      100.00
+    totals netSales 2680.00, totalCost 1677.68, grossProfit 1002.32
+    (the report reads the cost saved on each sale. The 157.50 of LC-2 that
+    went to 5101 and the 94.50 of 5102 are in the income statement only)
+
+THE STORY ENDS AT: LC-1 150.00 (CANCELLED) · SI-10 2,349.00 · LC-2 250.00 =
+92.50 stock + 157.50 COGS · السريع 0.00 · الأمل 2,762.25 · cash 4,492.56 ·
+paste 30 @ 25 · electric 1 @ 437.5 · trial balance 24,414.11 = 24,414.11 ·
+last entry JE-2026-000045.
+
+5.1 More examples ("WEEK 10 - MORE EXAMPLES", the same data; real answers)
+---------------------------------------------------------------------
+At the very end of requests.http, after every other MORE EXAMPLES (their
+codes below are the ones of that order). One login (@ex10token). It buys its
+own 2 products «ex10 كريم» and «ex10 صابون» + a service «ex10 تركيب», all from
+النيل للأدوات into Maadi. Every change is undone, so the numbers above stay.
+ 1) THE INVOICE MUST BE POSTED: PI-2026-000007 (4 cream x 50). While it is a
+    DRAFT, and again after it is posted and cancelled: POST /purchase-costs ->
+    400 "The purchase invoice must be POSTED", BAD_REQUEST, field
+    purchaseInvoiceId.
+ 2) AN INVOICE IN ANOTHER CURRENCY: PI-2026-000008 in USD at 50: 10 cream x 2 $
+    + 5 soap x 12 $; stockUnitCost in EGP "100" / "600". LC-2026-000004 customs
+    400 EGP: the weights are 1,000 and 3,000 EGP -> "100" / "300"; posted:
+    cream 10 @ 110, soap 5 @ 660; JE-2026-000106 1104 Dr 400 / 1101 Cr 400. The
+    invoice: landedCost "400.00", landedUnitCost "110" / "660" (EGP, although
+    unitCost is in $). Cancelled: JE-2026-000107, no 5102 line.
+ 3) A SERVICE LINE TAKES NO SHARE: PI-2026-000009, 4 cream x 50 + the service
+    300. LC-2026-000005 shipping 40 -> ONE allocation row, cream "40"; posted:
+    cream 4 @ 60; on the invoice the service has landedCost "0.00",
+    landedUnitCost null. An invoice with ONLY the service (PI-2026-000010) ->
+    400 "The purchase invoice has no stock lines", field purchaseInvoiceId.
+ 4) EVERYTHING WAS SOLD BEFORE THE BILL: PI-2026-000011, 4 cream x 50, all sold
+    by SI-2026-000018. LC-2026-000006 shipping 40, posted: onHandShare "0",
+    stockCost "0", cogsCost "40"; no stock movement; JE-2026-000117 5101 Dr 40 /
+    1101 Cr 40. Cancelled: the mirror, JE-2026-000118, nothing on 5102.
+ 5) FREE GOODS: PI-2026-000012, 6 cream + 3 soap x 0. By VALUE -> 400 "The stock
+    lines have no value: use allocationMethod QUANTITY", field
+    allocationMethod. By QUANTITY LC-2026-000007 90 -> "60" / "30"; posted:
+    cream 6 @ 10, soap 3 @ 10.
+ 6) CANCEL THE COSTS, THEN THE INVOICE: PI-2026-000013, 10 cream x 20;
+    LC-2026-000008 (50, cash: 10 @ 25) and LC-2026-000009 (30, السريع: 10 @ 28)
+    POSTED, LC-2026-000010 left DRAFT. Cancel the invoice -> 400 "This invoice
+    has 2 POSTED purchase cost(s): cancel them first"; cancel 000008 -> "... has
+    1 POSTED ..."; cancel 000009 -> the invoice can be cancelled (201). The
+    DRAFT can't be posted any more: 400 "The purchase invoice must be POSTED";
+    delete it.
+ 7) A USER OF ANOTHER BRANCH (Nasr City, the 4 keys, no cost.view): a purchase
+    cost on PI-2026-000002 -> 403 "You can only work on your own branch",
+    FORBIDDEN, field purchaseInvoiceId; the list -> total 0; LC-2026-000002 (GET
+    or cancel) -> 404; the summary -> count 0, without stockCost / cogsCost; the
+    summary with ?branchId=Maadi -> 403, field branchId.
+ 8) THE FINAL CHECK: trial balance 24,414.11 = 24,414.11; النيل للأدوات
+    1,033.60, السريع 0.00, الأمل 2,762.25; Maadi paste 30 @ 25, electric 1 @
+    437.5; the summary 1 / 250.00 / 92.50 / 157.50; integrity ok (difference
+    0.02).
+
+
+=====================================================================
+6. STATES
+=====================================================================
+  purchase cost    DRAFT --post--> POSTED --cancel--> CANCELLED
+                     |
+                     `--DELETE--> (gone)
+
+  status     read  PATCH  DELETE  post  cancel   stock / entry
+  DRAFT      yes   yes    yes     yes   409      none
+  POSTED     yes   409    409     409   yes      LANDED_COST + the entry
+  CANCELLED  yes   409    409     409   409      + LANDED_COST_CANCEL + the reversal
+  There is no way back from CANCELLED: make a new document.
+  The purchase invoice keeps its states; POSTED -> CANCELLED needs every one of
+  its purchase costs to be DRAFT, CANCELLED or deleted.
+
+
+=====================================================================
+7. LINKS BETWEEN RECORDS AND THE BLOCKS
+=====================================================================
+7.1 What comes from where (from -> to)
+  the purchase invoice        -> branchId, warehouseId, the allocation rows (its
+                                 STOCK lines), the weights (stockUnitCost, baseQuantity)
+  the lines' amounts          -> totalAmount -> landedCost of each row
+  the item card of the product -> onHandShare (posting, and again when cancelling)
+  stockCost                   -> a LANDED_COST movement -> the average, 1104
+  cogsCost                    -> 5101
+  the payee                   -> 2101 + the supplier, or the cash account
+  the POSTED costs            -> the 3 fields of the purchase invoice, the report
+
+7.2 The blocks (what the server refuses, and the error)
+  Creating / editing a purchase cost, in this order:
+    a bad field                     -> 400 VALIDATION_FAILED field lines, lines.N.amount,
+                                       lines.N.type, costDate ...
+    the invoice doesn't exist       -> 400 DOES_NOT_EXIST field purchaseInvoiceId
+    it is not POSTED                -> 400 BAD_REQUEST field purchaseInvoiceId
+                                       "The purchase invoice must be POSTED"
+    only services on it             -> 400 BAD_REQUEST field purchaseInvoiceId
+                                       "The purchase invoice has no stock lines"
+    another branch's                -> 403 FORBIDDEN field purchaseInvoiceId
+                                       "You can only work on your own branch"
+    dated before the invoice        -> 400 BAD_REQUEST field costDate
+                                       "costDate must be on or after invoiceDate"
+    none / both payees              -> 400 BAD_REQUEST field cashAccountId
+                                       "Send cashAccountId OR supplierId"
+    not a cash account              -> 400 BAD_REQUEST field cashAccountId
+                                       "cashAccountId must be a cash account (a leaf account with isCash)"
+    an unknown account / supplier   -> 400 DOES_NOT_EXIST field cashAccountId / supplierId
+    free goods by VALUE             -> 400 BAD_REQUEST field allocationMethod
+                                       "The stock lines have no value: use allocationMethod QUANTITY"
+  Posting: not DRAFT -> 409 INVALID_STATUS; the invoice cancelled since -> 400
+    field purchaseInvoiceId; the payee deleted since -> 400 DOES_NOT_EXIST
+  Cancelling: not POSTED -> 409 INVALID_STATUS
+  Any route: missing or another branch's document -> 404 NOT_FOUND; no key ->
+    403 FORBIDDEN
+  Other screens:
+    cancel a purchase invoice with POSTED costs -> 400 BAD_REQUEST field status
+      "This invoice has N POSTED purchase cost(s): cancel them first"
+    delete a supplier paid by one that is not DRAFT -> 400 BAD_REQUEST
+      "Supplier is used by N purchase cost(s) and cannot be deleted"
+    change its openingBalance -> 400 BAD_REQUEST field openingBalance
+      "openingBalance can't change after the supplier has posted documents"
+    delete a cash account used by one -> 400 BAD_REQUEST field id
+      "This account has journal entries and can't be deleted"
+
+
+=====================================================================
+8. DROPDOWNS AND LOOKUPS (which GET fills each field)
+=====================================================================
+  the purchase invoice       GET /purchase-invoices?status=POSTED (or opened from
+                             the invoice's own screen)
+  the cash account (نقدي)     GET /accounts/cash
+  the supplier (آجل)          GET /supplier
+  the line types, the method  the enums of 3.2 (fixed labels)
+  the report's filters        GET /branch · GET /supplier («مورد البضاعة»)
+
+
+=====================================================================
+9. HOW THE SERVER DECIDES
+=====================================================================
+m2 = 2 decimals, half up. q4 = 4 decimals, half up.
+
+The allocation (on every save; use it for an optional LIVE PREVIEW):
+  weight = VALUE:    stockUnitCost x baseQuantity   (the cost in the warehouse, after
+                                                     the discount, in EGP)
+           QUANTITY: baseQuantity                    (the pieces)
+  share  = m2(total x weight / the sum of the weights), in the invoice-line id
+           order; the LAST line takes the rest, so they add up exactly.
+
+The share still in the warehouse (on post), for each line: read the item card
+of the product in the invoice's warehouse, AFTER the line's PURCHASE movement:
+  start with 1; for every movement with a negative quantity multiply by
+  balanceAfter / (balanceAfter - quantity)
+  goods coming in don't change it; a balance that reached 0 -> 0
+  nothing left                          1
+  40 -> 30                              30 / 40 = 0.75
+  40 -> 10, a purchase to 60, 60 -> 30   10/40 x 30/60 = 0.125
+  40 -> 0, then a new purchase          0
+  Why 30 / 40 and not 12 pieces? The warehouse has ONE average for the 40
+  pieces: the 10 sold were taken from all of them, not from the 12 new ones.
+
+The split:     stockCost = m2(landedCost x share); cogsCost = landedCost - stockCost
+The average:   q4((quantity x average + stockCost) / quantity)
+The entry:     1104 Dr sum of stockCost + 5101 Dr sum of cogsCost / the payee Cr
+               totalAmount (a line of 0 is left out)
+
+The cancel: the same share rule, from each row's LANDED_COST movement on:
+  taken off = m2(stockCost x share), never more than the value of the stock;
+  the average = q4((quantity x average - taken off) / quantity);
+  the reversal: 1104 Cr the sum taken off, the payee Dr totalAmount, 5101 Cr
+  the cogsCost of the post (if any), the rest on 5102.
+
+On the purchase invoice (when it is read; POSTED costs only):
+  landedUnitCost = q4(stockUnitCost + landedCost / baseQuantity); null for a
+  service and for a DRAFT invoice.
+
+
+=====================================================================
+10. LISTS
+=====================================================================
+  GET /purchase-costs: paginated (page, pageSize; { items, meta }), newest
+  first (costDate, then the creation). Filters: status, purchaseInvoiceId,
+  supplierId (the PAYEE), branchId, dateFrom, dateTo, search (a part of the
+  code or of the reference). Columns: code, costDate, purchaseInvoice.code,
+  the payee (supplier.name or cashAccount.name), totalAmount, status. No
+  lines and no allocations in a list item.
+  GET /purchase-costs/summary is not paginated.
+
+
+=====================================================================
+11. BUILD ORDER FOR THE FRONTEND, MODULE BY MODULE
+=====================================================================
+11.0 FIRST: PART 0 of doc/FRONTEND_WEEK10_READ_FIRST.txt (the old screens).
+11.1 The labels: 2 movement types, the sourceType LC (item card, stock
+     movements, journal entries, the books check); the 4 permissions.
+11.2 The list «مصاريف الشراء» (menu المشتريات) and the same list as a tab of the
+     POSTED purchase invoice (?purchaseInvoiceId=).
+11.3 The form: the invoice, the date, «نقدي» / «آجل», the method, the lines,
+     the allocation table from the answer (W10-2: 36 / 114, 128.57 / 21.43).
+11.4 «ترحيل» and «إلغاء» with a question before each; the 3 filled columns
+     (W10-5: 75% 45.00 15.00 · 25% 47.50 142.50).
+11.5 The purchase invoice: the 2 columns, the total of the costs, the print,
+     the refused cancel with a link to the tab (W10-6, W10-9).
+11.6 The report «تقرير مصاريف الشراء» (W10-10).
+11.7 Hide the cost columns from a user without cost.view.
+11.8 Test it end to end: requests.http "WEEK 10 - THE BIG TEST" on a database
+     you can throw away, then compare your screens with section 5. How to
+     explain the numbers to the user: PART 5 of the FRONTEND file.
+
+
+=====================================================================
+12. BREAKING CHANGES FROM WEEKS 1 - 9 (short)
+=====================================================================
+  Nothing is removed or renamed. What an old screen will notice:
+  - POST /purchase-invoices/:id/cancel may answer a new 400 (POSTED purchase
+    costs).
+  - ONE purchase invoice has 3 more fields (cost keys); don't send them back.
+  - The item card has rows of quantity "0" (LANDED_COST, LANDED_COST_CANCEL):
+    the average moves, the balance doesn't.
+  - An average may change without a purchase.
+  - New enum values: the movement types above, the journal sourceType LC.
+  - DELETE /supplier/:id and its openingBalance count the purchase costs.
+  - 96 permissions (92 before); مدير 94, محاسب 63.
+  Everything is in PART 0 of doc/FRONTEND_WEEK10_READ_FIRST.txt (0.1 - 0.8),
+  with the exact BEFORE / AFTER.

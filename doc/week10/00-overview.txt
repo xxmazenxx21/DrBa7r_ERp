@@ -13,15 +13,18 @@ The Week 10 files:
   doc/week10/landed-cost.txt                the rules: the allocation, the share still in
                                             the warehouse (with its 4 examples), the stock
                                             movements, the rounding, posting, the entry,
-                                            cancelling (the 94.50 explained)
+                                            cancelling (the 94.50 explained), the
+                                            purchase invoice, the summary
   doc/week10/CHANGES_TO_PREVIOUS_WEEKS.txt  every change to Weeks 1 - 9
   doc/week5/permissions.txt                 who may call EVERY endpoint (generated from the
                                             code; it stays in doc/week5 and lists all weeks)
   doc/week10/purchase-costs.txt             the API of the document (Task 2: the draft,
-                                            Task 3: post / cancel)
-  (added by the next tasks: doc/week10/week10flow.txt = the whole story, Task 5)
+                                            Task 3: post / cancel, Task 4: the summary)
+  doc/week10/week10flow.txt                 the whole story step by step with the REAL
+                                            answers, W10-0 ... W10-11 (Task 5;
+                                            self-contained: start here to build the screens)
 
-The task list is doc/week10/Week_10_Tasks.pdf (5 tasks).
+The task list is doc/week10/Week_10_Tasks.pdf (5 tasks, all done).
 Week 6 Tasks 10 and 11 stay postponed: the owner decides when.
 
 Base URL
@@ -182,7 +185,10 @@ The story (continues after W9-11; every document on 2026-12-07, Maadi)
   Paste 30 @ 25 · Electric 1 @ 437.5 · Trial balance 24,414.11 = 24,414.11
 
 The big test: requests.http "WEEK 10 - THE BIG TEST" = npm run test:e2e
-(test/e2e/steps/week10.ts), W10-0 ... W10-11, added task by task. The new ctx
+(test/e2e/steps/week10.ts), W10-0 ... W10-11; with the real answers:
+doc/week10/week10flow.txt. More cases (a DRAFT invoice, another currency, a
+service line, everything sold before the bill, free goods, another branch):
+requests.http "WEEK 10 - MORE EXAMPLES", at the end of the file. The new ctx
 names: w10token, w10shipper (شركة السريع للشحن), w10lc1, w10si10, w10lc2; the
 products w7paste (معجون) and w8electric (فرشة كهربائية); the invoice w9pi2.
 
@@ -296,4 +302,16 @@ Task 4 (done): what it made
 - e2e W10-9 (PI-2: 250.00, paste 60.00 / 25, electric 190.00 / 475), W10-10
   (250.00 = 92.50 + 157.50), W10-11 (trial balance 24,414.11, integrity ok with
   37 documents, VAT 293.65 / 33.60).
-- Next: Task 5 (docs + week10flow.txt + the whole big test).
+
+
+Task 5 (done): what it made (no new feature, no code change)
+------------------------------------------------------------
+- doc/week10/week10flow.txt: the story step by step with the real answers.
+- Every Week 10 doc checked against the code; FRONTEND PART 0 complete, PART 5
+  = LC-2 worked out step by step, to explain the numbers to the user.
+- requests.http: the Week 10 big test = exactly the steps of the e2e; the
+  comments of the MORE EXAMPLES of Weeks 2 - 9 rewritten for a run after
+  W10-11; "WEEK 10 - MORE EXAMPLES" at the end of the file (everything undone).
+- A check of every POSTED / CANCELLED purchase cost on a copy of the data (the
+  shares add up to the total, stock + COGS = the share, the LANDED_COST
+  movements = the 1104 line, cogsCost = the 5101 line): no mismatch.

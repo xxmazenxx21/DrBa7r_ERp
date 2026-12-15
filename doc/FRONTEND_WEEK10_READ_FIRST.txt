@@ -3,9 +3,12 @@ FRONTEND - READ THIS FIRST (Week 10 backend changes: landed cost, مصاريف �
 
 >>> Check the "Last update" line below after every pull.
 
-Last update: Week 10 Task 4 (the invoice, the summary, the books): 2 new
-columns on the purchase invoice screen and its print, the new report «تقرير
-مصاريف الشراء» (PART 4; PART 0 0.7, 0.8).
+Last update: Week 10 Task 5 (the end of the week): no change in the API. New:
+PART 5 (LC-2 worked out step by step, to explain the numbers to the user) and
+doc/week10/week10flow.txt (the whole story with the real answers).
+Task 4 (the invoice, the summary, the books): 2 new columns on the purchase
+invoice screen and its print, the new report «تقرير مصاريف الشراء» (PART 4;
+PART 0 0.7, 0.8).
 Task 3 (post / cancel): the buttons «ترحيل» and «إلغاء»
 of «مصاريف الشراء» (PART 3; the API in doc/week10/purchase-costs.txt), the
 filled allocation columns, the 2 item-card rows. Old screens: the purchase
@@ -27,7 +30,11 @@ HOW TO READ WEEK 10 (in this order):
   5. PART 2 and PART 3 below + doc/week10/purchase-costs.txt: the new screen
      and its API (the draft, then post / cancel); PART 4: the purchase invoice
      screen and the report.
-  6. requests.http "WEEK 10 - THE BIG TEST" (the same steps as the e2e).
+  6. PART 5 below: one document worked out step by step, to explain the numbers.
+  7. doc/week10/week10flow.txt: the whole story with the real answers, every
+     entry and every refusal (paste it into a Claude chat and ask); the same
+     steps: requests.http "WEEK 10 - THE BIG TEST", more cases: "WEEK 10 - MORE
+     EXAMPLES".
 
 Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks).
 Week 9 stays in doc/FRONTEND_WEEK9_READ_FIRST.txt.
@@ -42,9 +49,9 @@ body, what you must do and a suggested Arabic message.
 
 THE CHECKLIST (every old screen that changes in Week 10, and its entries):
   [ ] roles screen (the permission checkboxes) ...... 0.1 (+ PART 1)
-  [ ] stock movements list + item card (the type) ... 0.2
+  [ ] stock movements list + item card (2 types) .... 0.2
   [ ] journal entries list (the sourceType) ......... 0.2
-  [ ] any screen that hides the cost ................ 0.3 (nothing to do)
+  [ ] any screen that hides the cost ................ 0.3 (only the invoice, 0.7)
   [ ] purchase invoice screen: the cancel button ..... 0.4
   [ ] supplier screen: delete + opening balance ...... 0.5
   [ ] chart of accounts: delete a cash account ....... 0.6 (message unchanged)
@@ -69,7 +76,7 @@ AFTER:  96 keys; المشتريات has 14: its last 4 are
 What you must do: nothing if the checkboxes are built from GET /permissions
 (they are grouped and labelled by the backend). If you hard-coded a count or
 the keys of المشتريات, add the 4. Show the new screen «مصاريف الشراء» only to a
-user who has purchase-costs.view (Task 2).
+user who has purchase-costs.view.
 
 
 0.2 Stock movements, item card, journal entries - new enum values (Task 1)
@@ -78,8 +85,8 @@ Request: GET /stock-movements?type=..., GET /stock-movements/item-card,
 GET /journal-entries?sourceType=... (unchanged requests).
 BEFORE: the movement types ended with MAINTENANCE / MAINTENANCE_CANCEL; the
         journal sourceType ended with MO.
-AFTER:  two new movement types (they appear from Task 3, when a purchase cost
-        is posted / cancelled):
+AFTER:  two new movement types (written when a purchase cost is posted /
+        cancelled):
           LANDED_COST         «مصاريف شراء»          quantity 0, totalCost > 0
           LANDED_COST_CANCEL  «إلغاء مصاريف شراء»    quantity 0, totalCost < 0
         They change the AVERAGE only: quantity "0", unitCost "0", the value in
@@ -91,7 +98,7 @@ item card; on the item card show a LANDED_COST row with an empty / 0
 quantity column (the balance doesn't move, the average does). The ?type=
 and ?sourceType= filters accept the new values already.
 Suggested Arabic: «مصاريف شراء» / «إلغاء مصاريف شراء».
-Since Task 3 these rows really appear. The item card of the paste in Maadi
+The item card of the paste in Maadi
 after the big test (W10-3 ... W10-7), the new rows:
   type                 quantity  unitCost  totalCost  balanceAfter  avgCostAfter  sourceCode
   LANDED_COST          "0"       "0"       "36"       "40"          "24.4"        LC-2026-000001
@@ -107,10 +114,10 @@ sourceCode of the cancelled document (LC-2026-000001 above).
 BEFORE: 10 cost keys were removed from every answer for a user without
         cost.view.
 AFTER:  14: + landedCost (a line's share of a purchase cost), landedUnitCost
-        (the landed cost of one piece, Task 4), stockCost (the part on the
-        stock), cogsCost (the part on 5101). No OLD answer has these keys, so
-        nothing changes on the screens you built; the new screens must treat
-        them like totalCost (the key is ABSENT, not null, for such a user).
+        (the landed cost of one piece), stockCost (the part on the
+        stock), cogsCost (the part on 5101). The only OLD answer
+        that has some of them is ONE purchase invoice (landedCost,
+        landedUnitCost: 0.7); every screen must treat them like totalCost (the key is ABSENT, not null, for such a user).
 
 
 0.4 Purchase invoice screen - cancel refused while a purchase cost is POSTED (Task 3)
@@ -210,11 +217,14 @@ PART 1 - PERMISSIONS (Task 1)
 Default roles: مدير 94, محاسب 63, بياع 14, أمين مخزن 15, عرض فقط 11; the system
 administrator (مدير النظام) passes everything.
 
-What each key will open (the endpoints come with Tasks 2 - 4):
-  purchase-costs.view     the list and the details of the purchase costs (Task 2)
-  purchase-costs.create   create, edit and delete a DRAFT (Task 2)
-  purchase-costs.post     post it: the stock and the entry (Task 3, PART 3)
-  purchase-costs.cancel   cancel a posted one (Task 3, PART 3)
+What each key opens:
+  purchase-costs.view     the list and the details of the purchase costs (PART 2)
+                          and the report «تقرير مصاريف الشراء» (PART 4)
+  purchase-costs.create   create, edit and delete a DRAFT (PART 2)
+  purchase-costs.post     post it: the stock and the entry (PART 3)
+  purchase-costs.cancel   cancel a posted one (PART 3)
+The 2 new columns of the purchase invoice (PART 4) need no new key:
+purchase-invoices.view + cost.view.
 A user without the key gets 403 { "code": "FORBIDDEN" } (the protection is in
 the backend; hide the buttons too).
 The cost keys of the document (landedCost, stockCost, cogsCost) also need
@@ -276,7 +286,7 @@ after every save. Changing «طريقة التوزيع» = PATCH { allocationMet
 table changes (PI-2026-000002: by value 36.00 / 114.00, by quantity 128.57 /
 21.43).
 The columns «على المخزون» (stockCost) and «على تكلفة المبيعات» (cogsCost) are
-empty in a DRAFT (they are set on post, Task 3). landedCost / stockCost /
+empty in a DRAFT (they are set on post, PART 3). landedCost / stockCost /
 cogsCost are cost keys: for a user without cost.view they are ABSENT (PART 0
 0.3): hide the column, show the rows (product, quantity) only.
 
@@ -437,3 +447,83 @@ average, so a sale AFTER the purchase cost already carries its part. The part
 of the goods sold BEFORE it is in the income statement only (5101), not in the
 profit of the sales report: tell the user to enter the shipping and customs as
 early as possible.
+
+
+=====================================================================
+PART 5 - HOW TO EXPLAIN THE NUMBERS TO THE USER (LC-2026-000002, step by step)
+=====================================================================
+The question you will hear: «دفعت 250 جنيه جمارك وتخليص، ليه تكلفة المخزون زادت
+92.50 بس؟». This is the document of W10-5, from the first number to the last.
+All the numbers are on the screens: the purchase cost, the item card, the entry.
+
+The start
+---------
+  The invoice PI-2026-000002 brought 12 paste x 20 and 2 electric brushes x 380
+  to Maadi. After it (and after LC-1) the warehouse had 40 paste and 4
+  electric brushes; then SI-2026-000010 sold 10 and 3. NOW the bill comes:
+  customs 200 + clearance 50 = 250.00, paid from the cash box.
+  Before the post: paste 30 @ 24.4, electric 1 @ 418.5.
+
+Step 1 - Who takes how much? (التوزيع, landedCost)
+--------------------------------------------------
+By VALUE: what each line was worth when it entered the warehouse.
+  معجون نعناع      12 x 20  =   240       250 x 240 / 1,000 =  60.00
+  فرشة كهربائية     2 x 380 =   760       the rest            190.00
+                              1,000                           250.00
+  «المعجون 24% من قيمة الفاتورة، فشال 24% من المصاريف.»
+
+Step 2 - How much of it is still in the warehouse? (onHandShare)
+----------------------------------------------------------------
+Read the item card after the purchase: only the sale took goods out.
+  معجون نعناع      40 -> 30      30 / 40 = 0.75      75%
+  فرشة كهربائية     4 ->  1       1 / 4  = 0.25      25%
+  Not 30 / 12: the warehouse has ONE average for all its pieces, so the 10 sold
+  were taken from all the 40, the old ones and the new ones together.
+  «لسه عندك 75% من المعجون و 25% من الفرش، والباقي اتباع.»
+
+Step 3 - The split (stockCost / cogsCost)
+-----------------------------------------
+                  نصيب المصاريف    على المخزون             على تكلفة المبيعات
+  معجون نعناع       60.00         60 x 0.75  = 45.00      the rest  15.00
+  فرشة كهربائية    190.00        190 x 0.25  = 47.50      the rest 142.50
+  الإجمالي         250.00                      92.50               157.50
+  «نصيب اللي لسه عندك بيعلّي تكلفته. نصيب اللي اتباع بيروح على تكلفة المبيعات،
+  لأن البضاعة دي مش موجودة عشان نعلّي تكلفتها.»
+
+Step 4 - The new averages (the item card)
+-----------------------------------------
+  معجون نعناع      (30 x 24.4 + 45) / 30 = 777 / 30 = 25.9     24.4  -> 25.9
+  فرشة كهربائية    (1 x 418.5 + 47.5) / 1           = 466      418.5 -> 466
+  The quantity does not move (30 and 1): on the item card the row «مصاريف
+  شراء» has quantity 0, value 45.00 / 47.50 and the new average.
+  The next sale of a paste costs 25.9.
+
+Step 5 - The entry (JE-2026-000044)
+-----------------------------------
+  1104 المخزون                   Dr  92.50     = 45.00 + 47.50
+  5101 تكلفة البضاعة المباعة      Dr 157.50     = 15.00 + 142.50
+  1101 الخزنة الرئيسية                          Cr 250.00
+
+So the answer: «الـ 250 كلها اتحسبت: 92.50 على البضاعة اللي لسه في المخزن، و 157.50
+على البضاعة اللي اتباعت قبل ما الفاتورة توصل. لو كنت سجلت الجمارك قبل البيع،
+كانت الـ 250 كلها راحت على المخزون، والبيع كان خد نصيبه لوحده.»
+
+Three more questions
+--------------------
+  «ليه القطعة مكتوبة 25 و 475 في الفاتورة، والمتوسط رقم تاني؟»
+     The invoice's «التكلفة الواصلة للقطعة» is about THIS invoice only: 20 +
+     60 / 12 = 25 and 380 + 190 / 2 = 475 (LC-2 alone: LC-1 is cancelled). The
+     average (25 and 437.5 at the end of the story) mixes every piece in the
+     warehouse, old and new, and it is the one a sale takes.
+  «لغيت مصاريف الشحن (LC-1)، ليه المتوسط مانزلش بالـ 150 كلها؟»
+     Because part of it had already left with the goods sold. What is still
+     here comes off: 36 x 0.75 + 114 x 0.25 = 27.00 + 28.50 = 55.50. The other
+     94.50 comes back on 5102 فروق وتسويات المخزون.
+  «المصاريف اللي على المبيعات مش باينة في تقرير الأرباح؟»
+     The sales report keeps the cost each sale had on its day. The 157.50 is in
+     the income statement (قائمة الدخل) under تكلفة البضاعة المباعة. The report
+     «تقرير مصاريف الشراء» shows the two parts.
+
+On the screen, next to the table after a post, one line is enough:
+  «من إجمالي 250.00: 92.50 على المخزون، 157.50 على تكلفة المبيعات (بضاعة
+  خرجت قبل الترحيل)». Hide it from a user without cost.view.
