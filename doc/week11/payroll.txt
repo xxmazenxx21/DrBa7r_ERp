@@ -1,4 +1,4 @@
-Payroll API Documentation (مسير الرواتب, PY) - Week 11 Prompt 2
+Payroll API Documentation (مسير الرواتب, PY) - Week 11
 ================================================================
 
 Base URL
@@ -13,7 +13,8 @@ What is here
                            the entry, the month lock
   C. The month's summary   GET /attendance/summary
 Salary data, attendance, bonuses / penalties and advances: doc/week11/hr.txt.
-The 14 decisions: doc/week11/00-overview.txt.
+The 14 decisions: doc/week11/00-overview.txt. The story with the real answers:
+doc/week11/week11flow.txt.
 
 Authentication & access
 -----------------------
@@ -36,7 +37,8 @@ A. THE FORMULA (decision 4)
 =========================================================
 All of it is src/payroll/payroll-calc.ts (calcLine). The 3 settings are in GET
 /settings: payrollDayDivisor 30, workHoursPerDay 8, overtimeMultiplier 1.5.
-m2 = 2 decimals, half-up. Every item is rounded on its own; the rates are NOT
+In the formula 30, 8 and 1.5 stand for them: with another divisor the "at most 30" becomes
+that divisor too. m2 = 2 decimals, half-up. Every item is rounded on its own; the rates are NOT
 rounded inside an amount (dayRate / hourRate in the answer are shown with 6 decimals).
 
   dayRate            (basicSalary + allowance) / 30
@@ -60,7 +62,8 @@ rounded inside an amount (dayRate / hourRate in the answer are shown with 6 deci
 An open advance = POSTED, startMonth not after the payroll's month, and something
 remains (its installments in POSTED payrolls are already taken off).
 A paid leave is counted (paidLeaveDays) and not deducted. The month always counts
-as 30 days: 31 days of absence deduct 30, so the absence never makes earned < 0.
+as 30 days: 31 days of absence deduct 30, so the absence never makes earned < 0. So in a
+month of 31 days somebody hired on the 16th has 15 days deducted and 15 paid.
 An attendance record of a day BEFORE the hire date (the hire date was moved later) is
 ignored: that day is already in notEmployedDays.
 
@@ -233,12 +236,14 @@ An employee with a line in a payroll that is not CANCELLED can't be deleted: DEL
 /employees/:id -> 400 field id "Employee is used by 1 payroll(s) and cannot be deleted".
 
 Paying the insurance to the authority: a payment voucher with partyType ACCOUNT on
-acc-2103 (no new endpoint).
+acc-2103 (no new endpoint): { "partyType": "ACCOUNT", "accountId": "acc-2103", "amount": 350,
+... } -> 2103 debit / the cash account credit (requests.http "WEEK 11 - MORE EXAMPLES" 6).
 
 Audit of B: CREATE / UPDATE / DELETE / POST / CANCEL, entityType "Payroll", entityCode the PY number.
 A recalculation = an UPDATE with the totals that changed and lines { from, to } (the
 number of employees). For a user with audit.view but no payroll.view every total is
-{ "from": "***", "to": "***" } (the counts stay).
+{ "from": "***", "to": "***" } (the counts stay). The same rule hides the salary of an Employee
+and the amounts of an EmployeeAdvance (doc/week5/audit.txt).
 
 
 =========================================================

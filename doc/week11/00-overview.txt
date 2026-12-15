@@ -16,10 +16,11 @@ The Week 11 files:
   doc/week5/permissions.txt                 who may call EVERY endpoint (generated)
   doc/week11/payroll.txt                    the payroll: the formula, every endpoint,
                                             the attendance summary
-  doc/week11/week11flow.txt                 the story with the real answers (Prompt 3)
+  doc/week11/week11flow.txt                 the story W11-0 ... W11-11 with the real answers,
+                                            every entry and refusal, the build order
 
 The task list is doc/week11/Week_11_Tasks.pdf: 3 prompts (1 and 2 have two parts,
-one commit each). Week 6 Tasks 10 and 11 stay postponed.
+one commit each). All 3 are done. Week 6 Tasks 10 and 11 stay postponed.
 
 Base URL: http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
 
@@ -100,7 +101,9 @@ The 14 decisions (taken by the owner; don't change them without asking)
      attendance.manage, payroll.view, payroll.create, payroll.post,
      payroll.cancel. مدير has all of them, محاسب has attendance.view + the 4
      payroll keys. 96 -> 102; the roles 100 / 68 / 14 / 15 / 11. The advances are
-     under the payroll keys.
+     under the payroll keys. A salary is confidential in the audit log too (owner
+     decision): without payroll.view GET /audit-logs shows "***" for the salary of an
+     Employee, the totals of a Payroll and the amounts of an EmployeeAdvance.
  14. Branch scope: a user limited to a branch sees and records for the employees
      of his branch only, and the payrolls of his branch only.
 
@@ -153,12 +156,27 @@ The story (continues after W10-11, the fixed clock 2026-12-07)
   W11-4    the bonus «مكافأة جرد» 200                                   (Prompt 1 Part A)
   W11-5 .. the payroll PY-2026-000001: draft, recalculated, posted,     (Prompt 2)
   W11-11   the month lock, cancelled, PY-2026-000002, the books
-End of the week (Prompt 2): EA-1 1,500 · PY-2 earned 4,431.87 = insurance 250 +
-advances 500 + net 3,681.87 · أحمد owes 1,000 · trial balance 24,664.11.
+End of the week: EA-1 1,500 · PY-1 cancelled · PY-2 earned 4,431.87 = insurance 250 +
+advances 500 + net 3,681.87 · أحمد owes 1,000 · بنك مصر 813.13 · cash 2,992.56 ·
+trial balance 24,664.11 = 24,664.11 · JE-2026-000049. The whole story with the real
+answers: week11flow.txt.
 
 
 Endpoints: 250 -> 266 (Prompt 1: salary 2, attendance 3, adjustments 4, advances 7)
 -> 275 (Prompt 2: payroll 8, attendance summary 1).
+
+
+The prompts
+-----------
+  Prompt 1 (done)  A: the schema (one migration, week11_hr), the settings, the salary data,
+                   the attendance, the bonuses / penalties. B: the advances EA
+  Prompt 2 (done)  A: the calculation, the payroll's draft, recalculate, the summary.
+                   B: post, cancel, the month lock
+  Two fixes        the audit log hides the money of a payroll and of an advance; the text of
+                   the payroll's entry («مسير رواتب PY-...»)
+  Prompt 3 (done)  the docs, week11flow.txt, requests.http: "WEEK 11 - THE BIG TEST" = the e2e
+                   steps, the MORE EXAMPLES of Weeks 2 - 10 for a run after W11-11, the new
+                   "WEEK 11 - MORE EXAMPLES" at the end of the file (everything undone)
 
 
 What doesn't change
@@ -173,6 +191,7 @@ Not in Week 11 (decided, don't open them)
 -----------------------------------------
   - the company's share of the insurance, the insurance as a percentage
   - the income tax (ضريبة كسب العمل) by brackets
+  - moving an employee to another branch (PATCH branchId -> 400)
   - a fingerprint device, clock-in / clock-out times (today: minutes are typed)
   - yearly leave balances, leaving the job, end-of-service pay
   - accruing the salaries at the end of the month and paying later (posting = paying)

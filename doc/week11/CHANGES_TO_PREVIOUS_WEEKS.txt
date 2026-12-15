@@ -22,7 +22,7 @@ One section per commit. Each entry says:
 Every Week 11 prompt updates this file in the same commit. The files of Weeks 4 -
 10 stay as they are.
 
-Last update: Week 11 fix (the text of the payroll entry).
+Last update: Week 11 Prompt 3 (docs, week11flow, the big test).
 
 
 =====================================================================
@@ -287,3 +287,45 @@ F.1 File / module : src/journal/hr-entries.ts (buildPayrollEntry)
                     is never edited).
     Why           : owner decision.
     Frontend      : not affected (a text to show; the link is sourceType + sourceId).
+
+
+=====================================================================
+Prompt 3 - docs, week11flow.txt, the big test
+=====================================================================
+No code change, no migration. Old expected values changed: none. e2e 238 + 1 skipped,
+npm test 343.
+
+G.1 File / module : requests.http, the MORE EXAMPLES of Weeks 2 - 10
+    Week          : Weeks 2 - 10
+    Change        : only comments and notes, rewritten for a run after W11-11 (before: after
+                    W10-11). What moved: every entry code from JE-2026-000046 on is + 4; the
+                    trial balance 24,414.11 -> 24,664.11 with 23 accounts (21 before); cash
+                    1101 4,492.56 -> 2,992.56 and every balance of it - 1,500; بنك مصر 4,495.00
+                    -> 813.13 (-688.87 in the middle of the Week 8 cash transfer sample);
+                    cashTotal of the Dashboard 8,987.56 -> 3,805.69; the assets / liabilities /
+                    expenses of the accounts tree; DOCUMENTS_HAVE_ENTRIES + 3; the branch delete
+                    "3 employee(s)"; the fleet's drivers report has أحمد 1,000.00. Two numbers
+                    were old since Week 11 Prompt 1 and are right now: 39 accounts (the 37 default
+                    ones + 2) and the next free code under 52, 5209.
+    Why           : these examples run after ALL the big tests. The requests didn't change and
+                    no status changed.
+    Frontend      : not affected.
+
+G.2 File / module : requests.http, "WEEK 2 - THE BIG TEST" and "WEEK 7 - THE BIG TEST" (notes)
+    Week          : Weeks 2, 7
+    Change        : where the MORE EXAMPLES are and after which step they run.
+    Frontend      : not affected.
+
+G.3 File / module : README.md, CLAUDE.md, doc/ARCHITECTURE.md, doc/PROJECT_HISTORY.md
+    Week          : Weeks 1 - 10 (shared files)
+    Change        : Week 11 is done: the links, the big-test paragraph, the counts, the log.
+    Frontend      : not affected.
+
+Not changed on purpose: the week2flow.txt ... week10flow.txt files. Their "More examples"
+parts keep the codes of the run of their own week.
+Inside Week 11: "WEEK 11 - THE BIG TEST" now has the checks of week11.ts that it did not have
+(186 requests), and the new "WEEK 11 - MORE EXAMPLES" (ex11*) is at the end of the file.
+Corrected in the docs: hr.txt said that somebody with audit.view can read the salary numbers
+in the audit log (he can't without payroll.view; fixed with E.1); payroll.txt said "at most 30"
+days without saying that it is the divisor of the settings; PART 0 of the FRONTEND file didn't
+say that an advance puts an employee in the fleet's drivers report (0.9).

@@ -1,0 +1,984 @@
+DrBa7r ERP - WEEK 11 FLOW (HR and payroll / الموارد البشرية والرواتب), start to finish
+======================================================================================
+
+This file is SELF-CONTAINED: you can understand and build the Week 11 screens
+from it alone (section 1.1 is a short primer). Every term has its Arabic
+screen label next to it, e.g. Payroll (مسير الرواتب). Every request, field,
+rule and error below was checked against the backend code, and every answer in
+section 5 is a REAL answer: an empty database, then requests.http from W2-0 to
+W11-11 (the Week 2 ... 11 big tests, in order) over HTTP, with the server's
+clock on 2026-12-07. The same steps pass in npm run test:e2e
+(test/e2e/steps/week11.ts, one it() per step, the same names).
+
+Two readers:
+  - the frontend developer (paste this file into a Claude chat and ask), and
+  - Claude Code on the frontend repo (build the screens from section 11,
+    using sections 5 - 10 for the exact requests, keys and errors).
+
+Week 11 has ONE new tab and FOUR new screens: «بيانات المرتب» on the employee,
+«الحضور والانصراف», «المكافآت والجزاءات», «سلف الموظفين», «مسير الرواتب» (with
+its payslip). It also changes a few OLD screens (roles, settings, audit log,
+the employee's delete and statement ...): doc/FRONTEND_WEEK11_READ_FIRST.txt
+PART 0 (read it first). The API: doc/week11/hr.txt and doc/week11/payroll.txt
+(the formula). The decisions: doc/week11/00-overview.txt.
+
+Backend: run it locally with Docker (git pull origin main, then
+docker compose up -d --build). Base URL: http://localhost:3000
+Login: POST /auth/login { "username": "admin", "password": "admin123" }
+-> data.access_token. Send it on EVERY request:  Authorization: Bearer <token>
+
+General API rules (they apply to everything below):
+  - Every success response is   { "message": "...", "data": ... }
+  - Every error response is     { "statusCode", "message", "error", "code", "field" }
+    Translate errors with "code" (+ "field"), never by reading "message".
+    "message" is a string, or an ARRAY of strings for validation errors.
+  - An unknown body or query key -> 400 "property X should not exist".
+  - Every POST answers 201 (also /post, /cancel and /recalculate); GET, PATCH
+    and DELETE answer 200.
+  - Dates are SENT as "YYYY-MM-DD" and RETURNED as "2026-12-07T00:00:00.000Z"
+    (take the first 10 characters, don't convert the time zone). A MONTH is
+    "2026-11" in every request and every answer.
+  - Decimals are STRINGS. A saved column has no trailing zeros ("250", "82.5",
+    "20.63"); a computed amount has 2 decimals ("1500.00"). Use Number(value)
+    before any math.
+  - Weeks 2 - 10 are in doc/week2/week2flow.txt ... doc/week10/week10flow.txt.
+
+
+=====================================================================
+1. WHAT WEEK 11 IS
+=====================================================================
+The client wants to compute the salaries in the system: «مين غاب، ومين اتأخر،
+ومين عليه سلفة، وكل واحد هيقبض كام؟». Before Week 11 an employee was a name and
+a branch, and an advance was a payment voucher that nothing took back. Week 11:
+  - the salary data of each employee: basic, allowance, insurance (Prompt 1),
+  - the attendance: ONLY the exceptions (absence, leave, lateness, overtime),
+  - bonuses and penalties on a month, an amount or a number of days,
+  - an advance (سلفة, EA-2026-000001) taken back in monthly installments,
+  - the payroll (مسير, PY-2026-000001) of a branch and a month: computed as a
+    draft, then posted = the salaries are PAID with one entry (Prompt 2).
+25 new endpoints (250 -> 275), 6 new permissions (96 -> 102, 12 groups), 2 new
+accounts (35 -> 37 in the default chart), 3 new settings.
+
+1.1 The payroll in 5 minutes (مسير الرواتب باختصار)
+---------------------------------------------------------------------
+THE EMPLOYEE: أحمد سمير, basic 3,000 + allowance 300, insurance 250 a month.
+A day of his = 3,300 / 30 = 110; an hour = 110 / 8 = 13.75. (30, 8 and the 1.5 of
+the overtime are settings.)
+
+STEP 1, WHAT HAPPENED IN NOVEMBER. Nobody records "present": a day without a
+record is a normal day. Recorded: late 60 + 30 minutes, absent 2 days, a paid
+leave (free), 4 hours of overtime, a bonus of 200, a penalty of one day.
+
+STEP 2, WHAT HE EARNED (المستحق):
+  3,300.00 + 82.50 overtime + 200.00 bonus
+           - 220.00 absence - 20.63 late - 110.00 penalty     = 3,231.87
+
+STEP 3, WHAT HE TAKES HOME (الصافي):
+  3,231.87 - 250.00 insurance - 500.00 installment of his advance = 2,481.87
+
+STEP 4, PAYING. The payroll is a DRAFT until somebody presses «صرف الرواتب».
+Then ONE entry for the whole branch:
+  5208 الرواتب والأجور                 Dr 4,431.87   (what everybody earned)
+  2103 التأمينات الاجتماعية المستحقة  Cr   250.00   (we owe it to the authority)
+  1107 سلف وعهد الموظفين (أحمد)       Cr   500.00   (his debt goes down)
+  110201 بنك مصر                       Cr 3,681.87   (the money that left)
+
+THE DRAFT DOES NOT CHANGE BY ITSELF. An absence recorded after it was made needs
+«احسب تاني»; the server refuses to pay old numbers.
+
+THE MONTH LOCK. Once paid, nobody can change the attendance, the bonuses or the
+penalties of that branch in that month. A mistake? Cancel the payroll (the entry
+is reversed, the installments come back, the month opens), fix, make a new one.
+
+OLD SCREENS STILL WORK: nothing is removed or renamed in an old answer.
+
+1.2 What is NOT in Week 11 (decided; don't build screens for it)
+---------------------------------------------------------------------
+moving an employee to another branch · the company's share of the insurance, the
+insurance as a percentage · the income tax · a fingerprint device or clock-in /
+clock-out times (the minutes are typed) · leave balances, end of service ·
+accruing the salaries and paying later (posting = paying) · taking a shortage
+from the salary automatically.
+
+
+=====================================================================
+2. THE BIG PICTURE
+=====================================================================
+  أحمد سمير (Maadi, since 2024)            كريم عادل (Maadi, hired 2026-11-16)
+   3,000 + 300, insurance 250               2,400, no insurance
+        |                                        |
+        |-- EA-1  advance 1,500 on 11-05, 500 a month    JE-46  1107 Dr 1,500.00
+        |                                                       1101 Cr 1,500.00
+        |-- attendance: late 60 + 30, absent 2,
+        |   paid leave 1, overtime 240                   (no entry)
+        |-- bonus 200, penalty 1 day                     (no entry)
+        |                                        |
+        `------------------+---------------------'
+                           v
+     PY-1  Maadi, 2026-11, DRAFT       earned 4,541.87 -> net 3,791.87
+        |  + the penalty, «احسب تاني»  earned 4,431.87 -> net 3,681.87
+        |
+        |-- post (paid from بنك مصر)                     JE-47  5208 Dr 4,431.87
+        |      the month is LOCKED                              2103 Cr   250.00
+        |      أحمد owes 1,000.00                                1107 Cr   500.00
+        |                                                       110201 Cr 3,681.87
+        |-- cancel                                       JE-48  the mirror of JE-47
+        |      the month is OPEN, أحمد owes 1,500.00
+        v
+     PY-2  the same branch and month, posted             JE-49  the lines of JE-47
+           أحمد owes 1,000.00, بنك مصر 813.13
+
+  THE BOOKS
+    /employees/:id/statement    أحمد 1,500 - 500 + 500 - 500 = 1,000.00
+    /accounts/trial-balance     24,664.11 = 24,664.11
+
+  Every request -> AuthGuard (401) -> PermissionsGuard (403) -> validation
+                (400) -> branch scope (404 / 403) -> the rules (400 / 409)
+                -> one transaction: document + entry + audit line
+
+
+=====================================================================
+3. GLOSSARY
+=====================================================================
+3.1 The terms
+  basicSalary (المرتب الأساسي)       per month; 0 = he is not in any payroll
+  allowance (البدل الثابت)           added to it every month, counted in the day rate
+  insuranceDeduction (التأمينات)     his share, a fixed amount per month
+  attendance record (حضور)           an EXCEPTION of one employee on one day
+  adjustment (مكافأة / جزاء)         on an employee and a month, amount OR days
+  advance (سلفة), EA                 money he took, with a monthly installment
+  installmentAmount (القسط)          what the payroll takes back a month, at most
+  startMonth (أول شهر خصم)           the first month an installment is taken
+  deducted / remaining               what the POSTED payrolls took back / what is
+    (اتخصم / الباقي)                   left; computed when read, never stored
+  payroll (مسير رواتب), PY           a branch + a month, one line per employee
+  dayRate / hourRate                 (basic + allowance) / 30, then / 8
+    (أجر اليوم / الساعة)
+  notEmployedDays                    the days of the month before his hire date,
+    (أيام قبل التعيين)                 deducted like absence
+  earned (المستحق)                   before the insurance and the advances
+  netSalary (الصافي)                 what he takes home
+  payDate (تاريخ الصرف)              the date of the entry
+  the month lock (قفل الشهر)         while the payroll is POSTED
+
+3.2 The new enum values
+  AttendanceStatus     PRESENT حاضر · ABSENT غياب · PAID_LEAVE إجازة مدفوعة ·
+                       UNPAID_LEAVE إجازة من غير مرتب
+  AdjustmentType       BONUS مكافأة · PENALTY جزاء
+  journal sourceType   EA سلفة موظف · PY مسير رواتب
+  status (EA, PY)      DRAFT مسودة · POSTED مرحّل (اتصرف) · CANCELLED ملغي
+  audit entityType     Attendance · EmployeeAdjustment · EmployeeAdvance · Payroll
+
+3.3 Accounts (use the ids, never the codes). New: acc-2103 التأمينات الاجتماعية
+    المستحقة, acc-5208 الرواتب والأجور. Also used: acc-1107 سلف وعهد الموظفين (with
+    the employee), acc-1101 الخزنة الرئيسية or any cash box / bank.
+
+3.4 The 6 new permissions (group الموارد البشرية)
+  attendance.view     عرض الحضور                 attendance, adjustments, the summary
+  attendance.manage   تسجيل الحضور والجزاءات     record, edit, delete them
+  payroll.view        عرض الرواتب                the salary data, advances, payrolls
+  payroll.create      إعداد الرواتب              edit the salary data; the DRAFTs
+  payroll.post        صرف الرواتب                post an advance or a payroll
+  payroll.cancel      إلغاء الرواتب              cancel a POSTED one
+  مدير has the 6, محاسب all but attendance.manage, the other roles none.
+  A salary is CONFIDENTIAL: it is in no /employees answer, and in the audit log
+  its numbers are "***" for a user without payroll.view (so are the totals of a
+  Payroll and the amounts of an EmployeeAdvance). The amount of a bonus / penalty
+  is NOT hidden: attendance.view already shows it.
+
+3.5 The 25 new endpoints (275 in all; doc/week5/permissions.txt)
+  GET    /employees/:id/salary             payroll.view       the 3 numbers
+  PATCH  /employees/:id/salary             payroll.create
+  POST   /attendance                       attendance.manage  a day, 1 - 200 employees
+  GET    /attendance                       attendance.view    the list (paginated)
+  GET    /attendance/summary               attendance.view    a month, per employee
+  DELETE /attendance/:id                   attendance.manage  the day is normal again
+  POST   /employee-adjustments             attendance.manage
+  GET    /employee-adjustments             attendance.view    the list (paginated)
+  PATCH  /employee-adjustments/:id         attendance.manage
+  DELETE /employee-adjustments/:id         attendance.manage
+  POST   /employee-advances                payroll.create     a new DRAFT
+  GET    /employee-advances                payroll.view       the list (paginated)
+  GET    /employee-advances/:id            payroll.view
+  PATCH  /employee-advances/:id            payroll.create     DRAFT only
+  DELETE /employee-advances/:id            payroll.create     DRAFT only
+  POST   /employee-advances/:id/post       payroll.post       DRAFT -> POSTED
+  POST   /employee-advances/:id/cancel     payroll.cancel     POSTED -> CANCELLED
+  POST   /payrolls                         payroll.create     a new DRAFT, computed
+  GET    /payrolls                         payroll.view       the list (paginated)
+  GET    /payrolls/:id                     payroll.view       with its lines
+  PATCH  /payrolls/:id                     payroll.create     DRAFT only
+  DELETE /payrolls/:id                     payroll.create     DRAFT only
+  POST   /payrolls/:id/recalculate         payroll.create     DRAFT only
+  POST   /payrolls/:id/post                payroll.post       DRAFT -> POSTED
+  POST   /payrolls/:id/cancel              payroll.cancel     POSTED -> CANCELLED
+
+3.6 Changed answers / behavior (no new route): GET / PATCH /settings (3 new
+    fields); GET /permissions and /roles (the new group); GET /accounts (2 new
+    rows); DELETE /employees/:id (a new 400); GET /audit-logs (the "***");
+    /journal-entries and every statement (sourceType EA and PY);
+    GET /accounts/integrity (counts EA and PY).
+
+
+=====================================================================
+4. THE DECISIONS AND THE RULES OF THE WEEK (and what they mean for the UI)
+=====================================================================
+The 14 decisions (taken by the owner; the full text: doc/week11/00-overview.txt)
+  1. The salary data has its own endpoint and permission.
+                              UI: a tab shown only with payroll.view.
+  2. 3 settings: 30 days, 8 hours, 1.5.   UI: a section of the settings screen.
+  3. Attendance = the exceptions; one record per employee and day; the same day
+     again REPLACES it.       UI: say «سجّل الاستثناءات بس»; send the whole row.
+  4. The formula; each item rounded on its own; at most 30 deducted days.
+                              UI: show the server's numbers (section 9).
+  5. A bonus / penalty: exactly one of amount / days; the reason is required.
+                              UI: a switch «مبلغ» / «أيام» with ONE input.
+  6. An advance: installment <= amount, start month >= the advance's month.
+                              UI: show «على 3 شهور».
+  7. One active payroll per branch and month; everybody with a basic salary is
+     in it.                   UI: never ask "which employees?".
+  8. A draft is recalculated by hand; the post refuses old numbers.
+                              UI: the button «احسب تاني»; never chain the two.
+  9. Posting = paying, ONE entry on payDate; a negative net is refused.
+                              UI: ask before «صرف الرواتب».
+ 10. The month lock.          UI: show the message with a link to the payroll.
+ 11. Cancelling gives the installments back and opens the month.
+ 12. 2 accounts. Paying the insurance = a payment voucher on acc-2103.
+ 13. 6 permissions.
+ 14. Branch scope: a limited user works on his branch only.
+
+The owner's decisions during the week: an employee's branch can't change (PATCH
+/employees/:id with branchId -> 400); the audit log hides the salary values, and
+the money of a Payroll and of an EmployeeAdvance, without payroll.view.
+
+The rules of the week (on top of Weeks 2 - 10)
+  - One pure function (calcLine) computes a line; posting only compares.
+  - Only JournalService writes the entries, in the same transaction, from the
+    SAVED numbers.
+  - deducted / remaining and the lock are never stored: they read the POSTED
+    payrolls.
+  - The only old numbers that changed: the counts (permissions 96 -> 102; roles
+    100 / 68 / 14 / 15 / 11; default accounts 35 -> 37).
+
+
+=====================================================================
+5. THE FULL FLOW, STEP BY STEP (W11-0 ... W11-11)
+=====================================================================
+These are exactly the requests of requests.http, section "WEEK 11 - THE BIG
+TEST", right after "WEEK 10 - THE BIG TEST" on the same database (EMPTY before
+W2-0: a database you can throw away).
+Names from the earlier weeks: <maadiBranchId> (فرع المعادي), <nasrBranchId> (فرع
+مدينة نصر), <bankId> (بنك مصر 110201, W8-2), <saidId> (سعيد محمود, the driver of
+W7-1, Maadi, no salary), <saraToken> (sara, بياع in Nasr City, no HR key).
+Ids and codes like EMP-... change on every run; document numbers (EA, PY, JE)
+are always these.
+Where Week 10 ended: JE-2026-000045; cash 1101 4,492.56, بنك مصر 4,495.00, 1107
+0.00; trial balance 24,414.11 = 24,414.11.
+In the answers below "..." = keys left out (the audit columns createdBy,
+createdDate, deletedAt ...; a nested object already shown above).
+
+---------------------------- A. THE SETUP ----------------------------
+STEP W11-0 - The admin logs in; permissions, accounts, settings
+---------------------------------------------------------------------
+  POST /auth/login  { "username": "admin", "password": "admin123" }
+Response 201 "Logged in successfully": data.access_token, permissions [ 102 keys ]
+  GET /permissions -> 200 "Permissions returned successfully": 102 keys in 12
+    groups; the new one:
+    { "group": "الموارد البشرية", "items": [
+      { "key": "attendance.view",   "label": "عرض الحضور" },
+      { "key": "attendance.manage", "label": "تسجيل الحضور والجزاءات" },
+      { "key": "payroll.view",      "label": "عرض الرواتب" },
+      { "key": "payroll.create",    "label": "إعداد الرواتب" },
+      { "key": "payroll.post",      "label": "صرف الرواتب" },
+      { "key": "payroll.cancel",    "label": "إلغاء الرواتب" } ] }
+  GET /roles -> 200: مدير 100, محاسب 68, أمين مخزن 15, بياع 14, عرض فقط 11.
+  GET /accounts -> 200: 37 default accounts; new: acc-2103 "التأمينات الاجتماعية
+    المستحقة" (LIABILITY, under acc-21), acc-5208 "الرواتب والأجور" (EXPENSE, under
+    acc-52).
+  GET /settings -> 200 "Company settings returned successfully":
+    ... "payrollDayDivisor": 30, "workHoursPerDay": "8", "overtimeMultiplier": "1.5"
+The refusals: PATCH /settings with
+  { "payrollDayDivisor": 32 }
+    -> 400 ["payrollDayDivisor must not be greater than 31"], VALIDATION_FAILED,
+       field payrollDayDivisor
+  { "payrollDayDivisor": null }      (0 and 30.5 are refused on the same field)
+    -> 400 ["payrollDayDivisor must not be greater than 31",
+            "payrollDayDivisor must not be less than 1",
+            "payrollDayDivisor must be an integer number"], the same field
+  { "workHoursPerDay": 25 }
+    -> 400 ["workHoursPerDay must not be greater than 24"], field workHoursPerDay
+  { "overtimeMultiplier": 1.555 }    (0.5 too: less than 1)
+    -> 400 ["overtimeMultiplier must have at most 2 decimal places"], field
+       overtimeMultiplier
+
+---------------------------------------------------------------------
+STEP W11-1 - Two employees and their salary data (بيانات المرتب)
+---------------------------------------------------------------------
+Screen: الموظفين -> جديد, then the tab «بيانات المرتب».
+  POST /employees/branch/<maadiBranchId>
+  { "fullName": "أحمد سمير", "hireDate": "2024-03-01" }
+Response 201 "Employee created successfully": <ahmedId>, "code": "EMP-231286",
+  "hireDate": "2024-03-01T00:00:00.000Z", ... NO salary field.
+  POST /employees/branch/<maadiBranchId>
+  { "fullName": "كريم عادل", "hireDate": "2026-11-16" }       -> 201, <kareemId>
+  GET /employees/<ahmedId>/salary
+Response 200 "Employee salary returned successfully":
+  { "employee": { "id": "...", "code": "EMP-231286", "fullName": "أحمد سمير" },
+    "basicSalary": "0.00", "allowance": "0.00", "insuranceDeduction": "0.00" }
+The refusals:
+  PATCH /employees/<ahmedId>/salary
+  { "basicSalary": -1 }      -> 400 ["basicSalary must not be less than 0"],
+                                VALIDATION_FAILED, field basicSalary
+  { "basicSalary": 10.555 }  -> 400 ["basicSalary must have at most 2 decimal places"]
+                                (null: the same field)
+  { "bonus": 5 }             -> 400 ["property bonus should not exist"], field bonus
+  PATCH /employees/no-such/salary  { "basicSalary": 1 }
+    -> 404 "Employee with id no-such not found", NOT_FOUND
+  PATCH /employees/<ahmedId>  { "basicSalary": 5000 }
+    -> 400 ["property basicSalary should not exist"], field basicSalary
+  PATCH /employees/<ahmedId>  { "branchId": "<nasrBranchId>" }
+    -> 400 ["property branchId should not exist"], field branchId
+       (an employee never changes branch)
+The salaries:
+  PATCH /employees/<ahmedId>/salary
+  { "basicSalary": 3000, "allowance": 300, "insuranceDeduction": 250 }
+Response 200 "Employee salary updated successfully":
+  { "employee": { ... }, "basicSalary": "3000.00", "allowance": "300.00",
+    "insuranceDeduction": "250.00" }
+  PATCH /employees/<kareemId>/salary  { "basicSalary": 2400 }
+    -> 200: "2400.00" / "0.00" / "0.00"
+  GET /employees/<ahmedId>/salary -> 200, the 3 numbers
+  GET /employees/<ahmedId> -> 200 "Employee returned successfully": NO salary
+    field, "balance": "0.00"
+  GET /employees/<ahmedId>/salary with <saraToken>, and PATCH
+    -> 403 "You do not have permission to do this", FORBIDDEN
+Who sees the numbers in the audit log: a role «مراجع السجل» with audit.view only
+and its user "auditor" (POST /roles, POST /users, POST /auth/login -> 201):
+  GET /audit-logs?entityType=Employee&entityId=<ahmedId>
+    the auditor  -> "action": "UPDATE", "changes":
+                    { "basicSalary": { "from": "***", "to": "***" },
+                      "allowance": { "from": "***", "to": "***" },
+                      "insuranceDeduction": { "from": "***", "to": "***" } }
+    the admin    -> "basicSalary": { "from": "0", "to": "3000" }, "allowance":
+                    { "from": "0", "to": "300" }, "insuranceDeduction":
+                    { "from": "0", "to": "250" }
+  PATCH /employees/<ahmedId>  { "jobTitle": "محاسب مخزن" } -> 200, GET /employees
+    -> 200 (3 employees: كريم, أحمد, سعيد), GET /employees/branch/<maadiBranchId>
+    -> 200 (the same 3): no salary field in any of them.
+
+--------------------------- B. THE ADVANCE ---------------------------
+STEP W11-2 - EA-1: أحمد takes 1,500, 500 a month (سلفة)
+---------------------------------------------------------------------
+Screen: الموارد البشرية -> سلف الموظفين -> جديد.
+The base body:
+  { "advanceDate": "2026-11-05", "employeeId": "<ahmedId>", "amount": 1500,
+    "installmentAmount": 500, "startMonth": "2026-11", "cashAccountId": "acc-1101" }
+The refusals, POST /employee-advances with:
+  "installmentAmount": 2000
+    -> 400 "installmentAmount can't be greater than amount", BAD_REQUEST, field
+       installmentAmount
+  "startMonth": "2026-10"
+    -> 400 "startMonth can't be before the month of advanceDate", BAD_REQUEST,
+       field startMonth
+  "cashAccountId": "acc-1104"   (المخزون, not a cash account)
+    -> 400 "cashAccountId must be a cash account (a leaf account with isCash)",
+       BAD_REQUEST, field cashAccountId
+  "employeeId": "nope"
+    -> 400 "employeeId does not exist", DOES_NOT_EXIST, field employeeId
+  "amount": 0
+    -> 400 ["amount must be a positive number"], VALIDATION_FAILED, field amount
+  "startMonth": "2026-13"
+    -> 400 ["startMonth must be a month like \"2026-11\" (YYYY-MM)"],
+       VALIDATION_FAILED, field startMonth
+  GET /employee-advances -> 200, meta.total 0 (a refused request uses no number)
+The draft (typed with 400 a month by mistake):
+  POST /employee-advances  { ..., "installmentAmount": 400 }
+Response 201 "Employee advance created successfully":
+  { "id": "<ea1Id>", "code": "EA-2026-000001",
+    "advanceDate": "2026-11-05T00:00:00.000Z", "status": "DRAFT",
+    "employeeId": "<ahmedId>", "branchId": "<maadiBranchId>",
+    "amount": "1500", "installmentAmount": "400", "startMonth": "2026-11",
+    "cashAccountId": "acc-1101", "notes": null, "postedDate": null, ...
+    "employee": { "id", "code", "fullName": "أحمد سمير" },
+    "branch": { "id", "code", "name": "فرع المعادي" },
+    "cashAccount": { "id", "code": "1101", "name": "الخزنة الرئيسية" },
+    "deducted": "0.00", "remaining": "1500.00", "journalEntry": null }
+  PATCH /employee-advances/<ea1Id>  { "amount": 300 }
+    -> 400 "installmentAmount can't be greater than amount", field
+       installmentAmount (merged with the saved 400, then checked)
+  PATCH /employee-advances/<ea1Id>  { "installmentAmount": 500 }
+    -> 200 "Employee advance updated successfully", "installmentAmount": "500"
+  POST /employee-advances/<ea1Id>/post with <saraToken> -> 403, FORBIDDEN
+Pay it:
+  POST /employee-advances/<ea1Id>/post      (no body)
+Response 201 "Employee advance posted successfully": "status": "POSTED",
+  "journalEntry": { "id": "...", "code": "JE-2026-000046" }
+The entry (GET /journal-entries/:id):
+  JE-2026-000046, 2026-11-05, sourceType "EA", sourceCode "EA-2026-000001",
+  "سلفة EA-2026-000001 - أحمد سمير"
+    1107 سلف وعهد الموظفين  (أحمد سمير)   Dr 1,500.00
+    1101 الخزنة الرئيسية                              Cr 1,500.00
+  GET /employees/<ahmedId> -> "balance": "1500.00"  (he owes it)
+  Again: /post -> 409 "This employee advance is POSTED: only a DRAFT employee
+    advance can be posted"; PATCH -> "... can be edited"; DELETE -> "... can be
+    deleted"; all INVALID_STATUS, field status
+  GET /employee-advances?employeeId=<ahmedId> -> 200 "Employee advances returned
+    successfully", 1 item: POSTED, deducted "0.00", remaining "1500.00";
+    ?dateTo=2026-11-04 -> meta.total 0 (the filter is on advanceDate)
+  GET /audit-logs?entityType=EmployeeAdvance -> 3 lines, newest first: POST,
+    UPDATE { "installmentAmount": { "from": "400", "to": "500" } }, CREATE
+  GET /accounts/integrity -> ok true, 38 documents (37 + EA-1)
+Balances now: cash 1101 2,992.56 · 1107 1,500.00 (أحمد).
+
+------------------------- C. THE MONTH'S DATA ------------------------
+STEP W11-3 - أحمد's November (الحضور: الاستثناءات بس)
+---------------------------------------------------------------------
+Screen: الموارد البشرية -> الحضور والانصراف.
+  POST /attendance
+  { "date": "2026-11-03",
+    "records": [ { "employeeId": "<ahmedId>", "status": "PRESENT", "lateMinutes": 60 } ] }
+Response 201 "Attendance saved successfully":
+  { "created": 1, "updated": 0, "records": [
+    { "id": "...", "employeeId": "<ahmedId>", "date": "2026-11-03T00:00:00.000Z",
+      "status": "PRESENT", "lateMinutes": 60, "overtimeMinutes": 0, "notes": null, ...
+      "employee": { "id", "code", "fullName": "أحمد سمير", "branchId" } } ] }
+  The others, one POST each:
+    2026-11-04 PRESENT lateMinutes 45       -> created 1, updated 0
+    2026-11-04 PRESENT lateMinutes 30       -> created 0, updated 1 (REPLACED)
+    2026-11-10 ABSENT, 2026-11-11 ABSENT, 2026-11-20 PAID_LEAVE
+    2026-11-25 PRESENT overtimeMinutes 240
+The refusals (nothing is saved, not even the good records of the request):
+  2026-11-12, ABSENT with "lateMinutes": 10
+    -> 400 "lateMinutes is only allowed when status is PRESENT", BAD_REQUEST,
+       field records.0.lateMinutes
+  2026-11-12, "lateMinutes": 601
+    -> 400 ["records.0.lateMinutes must not be greater than 600"],
+       VALIDATION_FAILED, field records.0.lateMinutes
+  2026-11-10, كريم (hired on the 16th)
+    -> 400 "date is before the hire date of كريم عادل (2026-11-16)", BAD_REQUEST,
+       field date
+  a day after today
+    -> 400 "date can't be after today", BAD_REQUEST, field date
+  أحمد twice in "records"
+    -> 400 "employeeId is repeated: one record per employee", BAD_REQUEST, field
+       records.1.employeeId
+  أحمد, then "employeeId": "no-such"
+    -> 400 "records.1.employeeId does not exist", DOES_NOT_EXIST, field
+       records.1.employeeId
+  "records": []
+    -> 400 ["records must contain at least 1 elements"], VALIDATION_FAILED,
+       field records
+  with <saraToken> -> 403, FORBIDDEN
+The month:
+  GET /attendance?employeeId=<ahmedId>&dateFrom=2026-11-01&dateTo=2026-11-30
+Response 200 "Attendance returned successfully", 6 items by date:
+    11-03 PRESENT late 60 · 11-04 PRESENT late 30 · 11-10 ABSENT · 11-11 ABSENT ·
+    11-20 PAID_LEAVE · 11-25 PRESENT overtime 240;  meta.total 6
+  ?status=ABSENT -> 2; ?dateFrom=2026-11-04&dateTo=2026-11-11 -> 3;
+  ?branchId=<maadiBranchId> -> 6; ?branchId=<nasrBranchId> -> 0
+  GET /audit-logs?entityType=Attendance -> 7 lines: 6 CREATE + 1 UPDATE
+    ({ "lateMinutes": { "from": 45, "to": 30 } }), entityCode "EMP-231286 2026-11-04"
+A record by mistake (2026-11-30 ABSENT -> 201), taken away:
+  DELETE /attendance/<recordId>
+    -> 200 "Attendance deleted successfully", data null (a real delete: a normal
+       present day again); again -> 404 "Attendance with id ... not found"
+
+---------------------------------------------------------------------
+STEP W11-4 - A bonus (مكافأة جرد)
+---------------------------------------------------------------------
+Screen: الموارد البشرية -> المكافآت والجزاءات -> جديد.
+  POST /employee-adjustments
+  { "employeeId": "<ahmedId>", "month": "2026-11", "type": "BONUS", "amount": 200,
+    "reason": "مكافأة جرد" }
+Response 201 "Employee adjustment created successfully":
+  { "id": "<bonusId>", "month": "2026-11", "type": "BONUS", "amount": "200",
+    "days": null, "reason": "مكافأة جرد", ... "employee": { ... } }
+The refusals, the same body with:
+  "days": 1 added, or without "amount"
+    -> 400 "Send amount OR days", BAD_REQUEST, field amount
+  "amount": 0        -> 400 ["amount must be a positive number"], field amount
+  no "reason"        -> 400, VALIDATION_FAILED, field reason
+  "reason": "  "     -> 400 ["reason should not be empty"], field reason
+  "month": "2026-11-01"
+    -> 400 ["month must be a month like \"2026-11\" (YYYY-MM)"], field month
+  "employeeId": "no-such" -> 400 "employeeId does not exist", DOES_NOT_EXIST
+  with <saraToken>   -> 403, FORBIDDEN
+A penalty in days, edited, then deleted:
+  POST  { ..., "month": "2026-10", "type": "PENALTY", "days": 1,
+          "reason": "تأخير متكرر" } -> 201, "amount": null, "days": "1"
+  PATCH /employee-adjustments/<id>  { "amount": 50 }
+    -> 200 "Employee adjustment updated successfully", "amount": "50", "days": null
+       (sending one clears the other)
+  PATCH { "amount": null } -> 400 "Send amount OR days", field amount
+  DELETE -> 200 "Employee adjustment deleted successfully", data null; DELETE or
+    PATCH again -> 404 "Employee adjustment with id ... not found"
+  GET /employee-adjustments -> 200 "Employee adjustments returned successfully",
+    1 item: the bonus; ?month=2026-10 -> 0
+  GET /audit-logs?entityType=EmployeeAdjustment -> 4 lines, newest first: DELETE,
+    UPDATE, CREATE, CREATE
+
+------------------------ D. THE PAYROLL DRAFT ------------------------
+STEP W11-5 - PY-1: the payroll of Maadi, November 2026 (مسودة)
+---------------------------------------------------------------------
+Screen: الموارد البشرية -> مسير الرواتب -> مسير جديد.
+The base body:
+  { "branchId": "<maadiBranchId>", "month": "2026-11", "payDate": "2026-12-07",
+    "cashAccountId": "<bankId>" }
+The refusals, POST /payrolls with:
+  a month after the current one
+    -> 400 "month can't be after the current month", BAD_REQUEST, field month
+  "month": "2026-11-01"
+    -> 400 ["month must be a month like \"2026-11\" (YYYY-MM)"],
+       VALIDATION_FAILED, field month
+  "payDate": "2026-10-31"
+    -> 400 "payDate can't be before the 1st of the payroll's month",
+       BAD_REQUEST, field payDate
+  "cashAccountId": "acc-1104"
+    -> 400 "cashAccountId must be a cash account (a leaf account with isCash)",
+       BAD_REQUEST, field cashAccountId
+  "branchId": "no-such"
+    -> 400 "branchId does not exist", DOES_NOT_EXIST, field branchId
+  "branchId": "<nasrBranchId>"   (nobody has a salary there)
+    -> 400 "No employee with a salary in this branch", BAD_REQUEST, field branchId
+  with <saraToken> -> 403, FORBIDDEN
+  GET /payrolls -> 200, meta.total 0
+The draft:
+  POST /payrolls  (the base body)
+Response 201 "Payroll created successfully":
+  { "id": "<py1Id>", "code": "PY-2026-000001", "month": "2026-11",
+    "status": "DRAFT", "branchId": "<maadiBranchId>",
+    "payDate": "2026-12-07T00:00:00.000Z", "cashAccountId": "<bankId>",
+    "employeesCount": 2, "earnedTotal": "4541.87", "insuranceTotal": "250",
+    "advanceTotal": "500", "netTotal": "3791.87", "notes": null, ...
+    "branch": { "name": "فرع المعادي", ... },
+    "cashAccount": { "code": "110201", "name": "بنك مصر", ... },
+    "lines": [
+      { "employee": { "code": "EMP-231286", "fullName": "أحمد سمير", ... },
+        "basicSalary": "3000", "allowance": "300", "insuranceDeduction": "250",
+        "dayRate": "110", "hourRate": "13.75",
+        "absentDays": "2", "unpaidLeaveDays": "0", "notEmployedDays": "0",
+        "paidLeaveDays": "1", "lateMinutes": 90, "overtimeMinutes": 240,
+        "bonuses": "200", "penalties": "0", "absenceDeduction": "220",
+        "lateDeduction": "20.63", "overtimeAmount": "82.5", "earned": "3341.87",
+        "advanceDeduction": "500", "netSalary": "2591.87",
+        "advanceDeductions": [ { "advanceId": "<ea1Id>", "amount": "500",
+                                 "advance": { "code": "EA-2026-000001" } } ] },
+      { "employee": { "fullName": "كريم عادل", ... },
+        "basicSalary": "2400", "dayRate": "80", "hourRate": "10",
+        "notEmployedDays": "15", "absenceDeduction": "1200", "earned": "1200",
+        "advanceDeduction": "0", "netSalary": "1200", "advanceDeductions": [], ... } ],
+    "journalEntry": null }
+  سعيد has no salary: no line. كريم: 1 - 15 November = 15 days x 80.
+  POST /payrolls again
+    -> 409 "This branch already has a payroll for 2026-11: PY-2026-000001
+       (DRAFT)", ALREADY_EXISTS, field month
+  GET /employee-advances/<ea1Id> -> deducted "0.00", remaining "1500.00" (a draft
+    takes nothing)
+Edit it (payDate, cashAccountId and notes only; null clears):
+  PATCH /payrolls/<py1Id>
+  { "payDate": "2026-10-31" }  -> 400 "payDate can't be before the 1st of the
+                                  payroll's month", BAD_REQUEST, field payDate
+  { "month": "2026-10" }       -> 400 ["property month should not exist"],
+                                  VALIDATION_FAILED, field month
+  { "payDate": null, "notes": "رواتب نوفمبر" }
+    -> 200 "Payroll updated successfully", "payDate": null, the same lines
+  { "payDate": "2026-12-07" }  -> 200
+  GET /payrolls?branchId=<maadiBranchId>&month=2026-11&status=DRAFT
+    -> 200 "Payrolls returned successfully", 1 item: the header only, no "lines";
+    ?month=2026-10 -> 0
+  GET /payrolls/no-such -> 404 "Payroll with id no-such not found", NOT_FOUND
+
+---------------------------------------------------------------------
+STEP W11-6 - A penalty after the draft, «احسب تاني», the summary
+---------------------------------------------------------------------
+  POST /employee-adjustments
+  { "employeeId": "<ahmedId>", "month": "2026-11", "type": "PENALTY", "days": 1,
+    "reason": "تأخير متكرر" }                                     -> 201
+  GET /payrolls/<py1Id> -> 200: أحمد still earns "3341.87". A DRAFT NEVER CHANGES
+    BY ITSELF.
+  POST /payrolls/<py1Id>/recalculate with <saraToken> -> 403, FORBIDDEN
+  POST /payrolls/<py1Id>/recalculate      (no body)
+Response 201 "Payroll recalculated successfully":
+  أحمد  penalties "110", earned "3231.87", advanceDeduction "500", netSalary
+        "2481.87";  كريم the same as before
+  "earnedTotal": "4431.87", "insuranceTotal": "250", "advanceTotal": "500",
+  "netTotal": "3681.87"          (new line ids: the lines are replaced)
+  GET /audit-logs?action=UPDATE&entityType=Payroll&entityId=<py1Id>
+    the admin    -> the newest: { "earnedTotal": { "from": "4541.87", "to": "4431.87" },
+                    "netTotal": { "from": "3791.87", "to": "3681.87" },
+                    "lines": { "from": 2, "to": 2 } }
+    the auditor  -> { "earnedTotal": { "from": "***", "to": "***" },
+                    "netTotal": { "from": "***", "to": "***" },
+                    "lines": { "from": 2, "to": 2 } }
+  and for him the advance too (entityType=EmployeeAdvance, entityId=<ea1Id>):
+    { "installmentAmount": { "from": "***", "to": "***" } }
+  (the auditor and his role are deleted: DELETE /users/:id, DELETE /roles/:id -> 200)
+Check the month before paying it:
+  GET /attendance/summary?month=2026-11&branchId=<maadiBranchId>
+Response 200 "Attendance summary returned successfully":
+  { "month": "2026-11", "branchId": "<maadiBranchId>", "employees": [
+    { "employee": { "fullName": "أحمد سمير", ... }, "absentDays": 2,
+      "paidLeaveDays": 1, "unpaidLeaveDays": 0, "lateMinutes": 90,
+      "overtimeMinutes": 240, "bonuses": { "amount": "200.00", "days": "0.00" },
+      "penalties": { "amount": "0.00", "days": "1.00" } },
+    { "employee": { "fullName": "سعيد محمود", ... }, all 0 },
+    { "employee": { "fullName": "كريم عادل", ... }, all 0 } ] }
+  ?month=2026-10 -> 200, all 0
+  no month -> 400 ["month must be a month like \"2026-11\" (YYYY-MM)"], field month
+  &branchId=no-such -> 404 "Branch with id no-such not found", NOT_FOUND
+  with <saraToken> -> 403, FORBIDDEN
+
+------------------------- E. PAY AND CANCEL --------------------------
+STEP W11-7 - Refused 4 times, then paid (صرف الرواتب)
+---------------------------------------------------------------------
+Each refusal leaves the payroll a DRAFT with no entry. POST /payrolls/<py1Id>/post:
+  after PATCH { "payDate": null }
+    -> 400 "payDate is required to post the payroll", BAD_REQUEST, field payDate
+  after PATCH { "payDate": "2026-12-07" } and { "cashAccountId": null }
+    -> 400 "cashAccountId is required to post the payroll", field cashAccountId
+       (then PATCH { "cashAccountId": "<bankId>" } -> 200)
+  after POST /attendance: كريم 30 minutes late on 2026-11-27
+    -> 400 "The data changed since the last calculation: recalculate first",
+       BAD_REQUEST, field status
+       (the record deleted -> the saved numbers are right again)
+  after a penalty of 5000 on كريم and /recalculate -> 201: his earned and net
+  "-3800", the totals earnedTotal "-568.13", netTotal "-1318.13" (a DRAFT may show it)
+    -> 400 "Net salary of كريم عادل is negative", BAD_REQUEST, field lines
+       (the penalty deleted, /recalculate -> 201: "4431.87" ... "3681.87" again)
+  with <saraToken> -> 403, FORBIDDEN
+Pay:
+  POST /payrolls/<py1Id>/post      (no body)
+Response 201 "Payroll posted successfully": "status": "POSTED", "postedDate",
+  "postedByUser": { "username": "admin" },
+  "journalEntry": { "id": "...", "code": "JE-2026-000047" }
+The entry:
+  JE-2026-000047, 2026-12-07, sourceType "PY", sourceCode "PY-2026-000001",
+  "مسير رواتب PY-2026-000001 - فرع المعادي - 2026-11"
+    5208 الرواتب والأجور                      Dr 4,431.87
+    2103 التأمينات الاجتماعية المستحقة                    Cr   250.00
+    1107 سلف وعهد الموظفين  (أحمد سمير)                   Cr   500.00
+    110201 بنك مصر                                        Cr 3,681.87
+  GET /employees/<ahmedId> -> "balance": "1000.00"
+  GET /employee-advances/<ea1Id> -> "deducted": "500.00", "remaining": "1000.00"
+Balances now: بنك مصر 813.13 · 1107 1,000.00 · 2103 250.00 · 5208 4,431.87.
+
+---------------------------------------------------------------------
+STEP W11-8 - The month is locked (قفل الشهر)
+---------------------------------------------------------------------
+Every one of these -> 400 BAD_REQUEST "The payroll of 2026-11 for this branch is
+POSTED: cancel it first":
+  POST /attendance, أحمد ABSENT on 2026-11-12              field date
+  POST /attendance, سعيد on the same day (no salary: the
+    lock is for the whole branch)                          field date
+  DELETE /attendance/:id, a record of November             field date
+  POST /employee-adjustments on 2026-11                    field month
+  PATCH <bonusId> { "amount": 300 }                        field month
+  PATCH <bonusId> { "month": "2026-12" } (the OLD month)   field month
+  DELETE <bonusId>                                         field month
+December stays open: أحمد ABSENT on 2026-12-01 -> 201, deleted -> 200.
+Also refused:
+  POST /employee-advances/<ea1Id>/cancel
+    -> 400 "This advance has installments in 1 POSTED payroll(s): cancel them
+       first", BAD_REQUEST, field status
+  PATCH /payrolls/<py1Id>        -> 409 "This payroll is POSTED: only a DRAFT payroll
+                                    can be edited", INVALID_STATUS, field status
+  DELETE / recalculate / post    -> 409, "... can be deleted / recalculated / posted"
+  POST /payrolls, the same month -> 409 "This branch already has a payroll for
+                                    2026-11: PY-2026-000001 (POSTED)", field month
+  DELETE /employees/<ahmedId>, <kareemId>
+    -> 400 "Employee is used by 1 payroll(s) and cannot be deleted", BAD_REQUEST,
+       field id
+Nothing changed: GET /employee-adjustments -> 2 items (the penalty, the bonus), GET
+/payrolls/<py1Id> -> POSTED.
+
+---------------------------------------------------------------------
+STEP W11-9 - Cancel the payroll (إلغاء المسير)
+---------------------------------------------------------------------
+  POST /payrolls/<py1Id>/cancel with <saraToken> -> 403, FORBIDDEN
+  POST /payrolls/<py1Id>/cancel      (no body)
+Response 201 "Payroll cancelled successfully": "status": "CANCELLED"
+  GET /journal-entries?sourceType=PY -> 2: JE-2026-000048 POSTED (isReversal true),
+    JE-2026-000047 CANCELLED
+The reversal:
+  JE-2026-000048, 2026-12-07 (the SAME date), "عكس قيد JE-2026-000047"
+    5208 الرواتب والأجور                                  Cr 4,431.87
+    2103 التأمينات الاجتماعية المستحقة        Dr   250.00
+    1107 سلف وعهد الموظفين  (أحمد سمير)       Dr   500.00
+    110201 بنك مصر                            Dr 3,681.87
+  GET /employees/<ahmedId> -> "balance": "1500.00"; his advance deducted "0.00",
+    remaining "1500.00": the installment came back by itself
+  /cancel again -> 409 "This payroll is CANCELLED: only a POSTED payroll can be
+    cancelled", INVALID_STATUS
+  The month is open: أحمد ABSENT on 2026-11-12 -> 201, deleted -> 200
+  GET /audit-logs?entityType=Payroll -> 12 lines, newest first: CANCEL, POST, 9
+    UPDATE (the PATCHes and the recalculations), CREATE
+Balances now: بنك مصر 4,495.00 · 1107 1,500.00 · 2103 0.00 · 5208 0.00.
+
+---------------------------------------------------------------------
+STEP W11-10 - PY-2: the same month again, paid
+---------------------------------------------------------------------
+  POST /payrolls  (the base body of W11-5)
+Response 201: "code": "PY-2026-000002", the numbers of W11-6: "4431.87" / "250" /
+  "500" / "3681.87"
+  POST /payrolls/<py2Id>/post -> 201, "journalEntry": { "code": "JE-2026-000049" }
+The entry:
+  JE-2026-000049, 2026-12-07, "مسير رواتب PY-2026-000002 - فرع المعادي - 2026-11"
+    5208 الرواتب والأجور                      Dr 4,431.87
+    2103 التأمينات الاجتماعية المستحقة                    Cr   250.00
+    1107 سلف وعهد الموظفين  (أحمد سمير)                   Cr   500.00
+    110201 بنك مصر                                        Cr 3,681.87
+  GET /employees/<ahmedId> -> "balance": "1000.00"; his advance deducted "500.00",
+    remaining "1000.00"
+  GET /accounts/<bankId>/ledger -> closingBalance "813.13": 4,495.00 - 3,681.87
+    (JE-47) + 3,681.87 (JE-48) - 3,681.87 (JE-49)
+  GET /payrolls?month=2026-11 -> 2, newest first: PY-2026-000002 POSTED,
+    PY-2026-000001 CANCELLED
+
+---------------------------- F. THE BOOKS ----------------------------
+STEP W11-11 - The trial balance, the integrity check, أحمد's statement
+---------------------------------------------------------------------
+  GET /accounts/trial-balance?dateTo=2026-12-07
+Response 200, balanced true, 24,664.11 = 24,664.11 (movement 63,636.30 each side):
+  DEBIT                                       CREDIT
+  1101 الخزنة الرئيسية          2,992.56      2101 الموردين                  1,483.60
+  110201 بنك مصر                  813.13      2102 ضريبة المبيعات              533.05
+  1103 العملاء                  4,372.17      2103 التأمينات المستحقة          250.00
+  1104 المخزون                  2,737.06      3101 رأس المال                10,000.00
+  1105 ضريبة المشتريات            222.60      3102 أرصدة افتتاحية            4,930.00
+  110601 عهدة العربية               0.00      4101 المبيعات                  7,405.00
+  1107 سلف وعهد الموظفين        1,000.00      5102 فروق المخزون                 62.46
+  4102 مردودات المبيعات         1,505.00
+  5101 تكلفة البضاعة المباعة    4,023.36
+  5103 الهالك والتالف             421.36
+  5104 مصروفات الضمان             400.00
+  5201 مصروفات عامة               250.00
+  5202 وقود العربيات            1,040.00
+  5203 صيانة العربيات             450.00
+  5207 مصروفات بنكية                5.00
+  5208 الرواتب والأجور          4,431.87
+  GET /accounts/integrity -> 200, ok true: 40 documents (38 + PY-1 + PY-2); the
+    inventory as W10-11 (Maadi 2480.70 / 2480.68)
+  GET /employees/<ahmedId>/statement -> 200:
+    2026-11-05  EA-2026-000001  JE-46   debit  1500.00   balance 1500.00
+    2026-12-07  PY-2026-000001  JE-47   credit  500.00   balance 1000.00
+    2026-12-07  PY-2026-000001  JE-48   debit   500.00   balance 1500.00  (its cancel)
+    2026-12-07  PY-2026-000002  JE-49   credit  500.00   balance 1000.00
+    totalDebit "2000.00", totalCredit "1000.00", closingBalance "1000.00"
+
+THE STORY ENDS AT: EA-1 1,500.00, 1,000.00 left · PY-1 CANCELLED · PY-2 4,431.87 =
+250.00 + 500.00 + net 3,681.87 · أحمد owes 1,000.00 · 2103 250.00 · بنك مصر 813.13 ·
+cash 2,992.56 · trial balance 24,664.11 = 24,664.11 · last entry JE-2026-000049.
+
+5.1 More examples ("WEEK 11 - MORE EXAMPLES", the same data; real answers)
+---------------------------------------------------------------------
+At the very end of requests.http, after every other MORE EXAMPLES (their codes
+below are the ones of that order). One login (@ex11token). It makes its own two
+employees in Nasr City, هدى سالم (3,000, insurance 100) and ياسر فؤاد (1,500,
+hired 2026-10-16), and the payroll of OCTOBER there. Every change is undone, so
+the numbers above stay.
+ 1) A MONTH OF 31 DAYS, AN UNPAID LEAVE, A PENALTY IN AMOUNT. The day rate is
+    still the month / 30. هدى: an unpaid leave (100), 2 hours of overtime (37.50),
+    a penalty of 50: 3,000 + 37.50 - 100 - 50 = earned 2,887.50; net 2,787.50.
+    ياسر: the 15 days before his hire x 50: earned 750.00. (He was there 16 days:
+    the month counts 30, so 15 are paid.)
+ 2) TWO ADVANCES, THE OLDEST FIRST; ONE BIGGER THAN THE NET. EA-2026-000002 (5000
+    on 2026-10-20) and EA-2026-000003 (500 on 2026-10-18, typed later), each with
+    an installment = its amount. The order is the advance DATE: 000003 takes its
+    500, 000002 wants 5000 and takes the 250 that is left. Net "0", never below.
+ 3) OTHER SETTINGS: PATCH /settings { "payrollDayDivisor": 26,
+    "overtimeMultiplier": 2 }. The draft keeps its numbers; /post -> 400 "The data
+    changed since the last calculation: recalculate first"; /recalculate: هدى day
+    "115.384615", hour "14.423077", overtime "57.69", absence "115.38", earned
+    "2892.31"; ياسر earned "634.62"; the payroll "3526.93". Back to 30 and 1.5,
+    /recalculate: "3637.5" again.
+ 4) A NET BELOW 0: a penalty of 800 on ياسر: earned and net "-50", no installment.
+    /post -> 400 "Net salary of ياسر فؤاد is negative", field lines. The fix: PATCH
+    the penalty { "amount": null, "days": 2 } -> 100; /recalculate: earned "650",
+    installments 500 + 150, net "0".
+ 5) PAID: JE-2026-000135: 5208 Dr 3,537.50 / 2103 Cr 100 / 1107 Cr 650 (ياسر) / 1101
+    Cr 2,787.50. The advances: 000003 remaining "0.00", 000002 "4850.00"; ياسر owes
+    "4850.00", the same number. 000002 can't be cancelled (1 POSTED payroll).
+ 6) PAYING THE INSURANCE: acc-2103 is 350.00 (250 + 100). A payment voucher:
+    POST /payment-vouchers { "voucherDate": "2026-12-07", "branchId":
+    "<maadiBranchId>", "cashAccountId": "acc-1101", "partyType": "ACCOUNT",
+    "accountId": "acc-2103", "amount": 350, "notes": "سداد التأمينات الاجتماعية" },
+    posted: JE-2026-000136 2103 Dr 350 / 1101 Cr 350; acc-2103 is 0.00.
+ 7) A USER OF ONE BRANCH (Nasr City, the attendance and payroll keys): an absence
+    of أحمد (Maadi) -> 403 "You can only work on your own branch", FORBIDDEN, field
+    records.0.employeeId; a bonus or an advance for him -> 403 field employeeId; a
+    payroll or the summary of Maadi -> 403 field branchId; EA-2026-000001 and
+    PY-2026-000002 by id -> 404; the lists show his branch only.
+ 8) THE FINAL CHECK: everything undone (first the payroll, then the advances): trial
+    balance 24,664.11 = 24,664.11, cash 2,992.56, acc-2103 250.00, أحمد 1,000.00,
+    integrity ok.
+
+
+=====================================================================
+6. STATES
+=====================================================================
+  advance          DRAFT --post--> POSTED --cancel--> CANCELLED
+                     `--DELETE--> (gone)
+  status     read  PATCH  DELETE  post  cancel                          entry
+  DRAFT      yes   yes    yes     yes   409                             none
+  POSTED     yes   409    409     409   yes, if no POSTED payroll took  1107 / cash
+                                        an installment (else 400)
+  CANCELLED  yes   409    409     409   409                             + the reversal
+
+  payroll          DRAFT --post--> POSTED --cancel--> CANCELLED
+                    |  ^
+                    |  `-- recalculate (again and again)
+                    `--DELETE--> (gone)
+  status     read  PATCH  DELETE  recalculate  post  cancel   the month   installments
+  DRAFT      yes   yes    yes     yes          yes   409      open        not taken
+  POSTED     yes   409    409     409          409   yes      LOCKED      taken
+  CANCELLED  yes   409    409     409          409   409      open        given back
+  There is no way back from CANCELLED: make a new payroll for the same month.
+
+  attendance, adjustments   no status: add / replace / delete while the month is open.
+
+
+=====================================================================
+7. LINKS BETWEEN RECORDS AND THE BLOCKS
+=====================================================================
+7.1 What comes from where (from -> to)
+  the employee's branch       -> the branch of his advance, the payroll he is in
+  basic + allowance, settings -> dayRate, hourRate
+  attendance of the month     -> absentDays, unpaidLeaveDays, paidLeaveDays, minutes
+  the hire date               -> notEmployedDays
+  adjustments of the month    -> bonuses, penalties
+  POSTED advances             -> advanceDeductions (startMonth <= the month, oldest first)
+  the sum of the lines        -> the payroll's 4 totals -> the entry (5208, 2103, cash)
+  each line's advanceDeduction -> the entry's 1107 line of that employee
+  POSTED payrolls             -> deducted / remaining of an advance, the month lock
+
+7.2 The blocks (what the server refuses, and the error)
+  The salary data: a negative number, 3 decimals, null -> 400 VALIDATION_FAILED on
+    the field; an unknown employee -> 404 NOT_FOUND
+  Recording attendance:
+    after today / before the hire date -> 400 BAD_REQUEST field date
+    minutes on a day that isn't PRESENT -> 400 BAD_REQUEST field
+                                           records.N.lateMinutes / overtimeMinutes
+    the same employee twice            -> 400 BAD_REQUEST field records.N.employeeId
+    an unknown employee                -> 400 DOES_NOT_EXIST field records.N.employeeId
+    another branch's                   -> 403 FORBIDDEN field records.N.employeeId
+    the month is locked                -> 400 BAD_REQUEST field date
+  A bonus / penalty: both or none of amount / days -> 400 field amount; the month is
+    locked (the old one or the new one) -> 400 field month; another branch's
+    employee -> 403 field employeeId
+  An advance: installment > amount -> field installmentAmount; startMonth too early ->
+    field startMonth; not a cash account -> field cashAccountId (400 BAD_REQUEST)
+  Cancelling an advance: installments in POSTED payrolls -> 400 field status
+  A new payroll, in this order:
+    branchId unknown                   -> 400 DOES_NOT_EXIST; another branch -> 403
+    a month after this one             -> 400 BAD_REQUEST field month
+    payDate before the month           -> 400 BAD_REQUEST field payDate
+    not a cash account                 -> 400 BAD_REQUEST field cashAccountId
+    a DRAFT or POSTED one exists       -> 409 ALREADY_EXISTS field month
+    nobody to pay                      -> 400 BAD_REQUEST field branchId
+  Posting a payroll, in this order:
+    not a DRAFT                        -> 409 INVALID_STATUS field status
+    no payDate / cashAccountId         -> 400 BAD_REQUEST on that field
+    the cash account deleted / changed -> 400 DOES_NOT_EXIST / BAD_REQUEST
+    the data changed                   -> 400 BAD_REQUEST field status
+    a net below 0                      -> 400 BAD_REQUEST field lines
+  Any route: missing or another branch's record -> 404 NOT_FOUND; no key -> 403
+  Other screens:
+    delete an employee with a line in a payroll that is not CANCELLED -> 400 field id
+      "Employee is used by N payroll(s) and cannot be deleted"
+    delete an employee who still owes -> 400 "Employee balance is 1500.00: settle it
+      before deleting" (as before; now an advance counts too)
+    change an employee's branch -> 400 "property branchId should not exist"
+
+
+=====================================================================
+8. DROPDOWNS AND LOOKUPS (which GET fills each field)
+=====================================================================
+  the employee                GET /employees (filter by branchId on your side for a
+                              limited user: the list itself has every branch)
+  the branch                  GET /branch
+  the cash account            GET /accounts/cash
+  the month                   a month picker, sent "YYYY-MM"; a payroll: max this month
+  statuses, types             the enums of 3.2 (fixed labels)
+  the 3 numbers of the formula GET /settings
+
+
+=====================================================================
+9. HOW THE SERVER DECIDES
+=====================================================================
+m2 = 2 decimals, half up. Use it for an optional LIVE PREVIEW only; the saved
+numbers are the server's. PART 5 of the FRONTEND file works out أحمد's line.
+  day     = (basic + allowance) / divisor          (full precision, never rounded)
+  hour    = day / hours
+  days    = absent + unpaid leave + the days before the hire, at most `divisor`
+  absence = m2(days x day)
+  late    = m2(late minutes / 60 x hour)
+  over    = m2(overtime minutes / 60 x hour x multiplier)
+  bonus   = the sum of m2(amount) or m2(its days x day); penalty the same
+  earned  = basic + allowance + over + bonus - absence - late - penalty
+  left    = earned - insurance
+  for each open advance, by advanceDate then code:
+    installment = the smallest of installmentAmount, remaining, left; below or
+                  equal to 0 -> nothing; left = left - installment
+  net     = left
+  Multiply first and divide ONCE at the end, so no rate is ever rounded inside an
+  amount: late = 3,300 x 90 / (30 x 8 x 60) = 20.625 -> "20.63".
+
+Who is in a payroll: active, of the branch, basic > 0, hired before the end of the
+  month (or no hire date). Nothing else: somebody absent all the month is in it too.
+An open advance: POSTED, startMonth <= the payroll's month, remaining > 0.
+The number: PY-<the year of the MONTH>: December 2026 paid in January is PY-2026-...
+"Changed since": the post computes every line again and compares every number, the
+  employees and the installments with the saved ones.
+
+
+=====================================================================
+10. LISTS
+=====================================================================
+All paginated (page, pageSize, default 20, max 100; { items, meta }), all filters
+optional; branchId = the branch of the employee / of the payroll.
+  GET /attendance            employeeId, branchId, status, dateFrom, dateTo; the OLDEST
+                             day first, then by name
+  GET /employee-adjustments  employeeId, branchId, month, type; the newest month first
+  GET /employee-advances     employeeId, branchId, status, dateFrom, dateTo (the
+                             advance's date); the newest first. With deducted, remaining,
+                             journalEntry
+  GET /payrolls              branchId, month, status; the newest month first. The header
+                             only, no lines
+  GET /attendance/summary    month (required), branchId; not paginated, by name
+
+
+=====================================================================
+11. BUILD ORDER FOR THE FRONTEND, MODULE BY MODULE
+=====================================================================
+11.0 FIRST: PART 0 of doc/FRONTEND_WEEK11_READ_FIRST.txt (the old screens).
+11.1 The labels: the enums of 3.2, the 6 permissions, the sources EA and PY, the 4
+     audit entity types. The settings section «إعدادات الرواتب».
+11.2 The employee's tab «بيانات المرتب» (W11-1), only with payroll.view.
+11.3 «الحضور والانصراف»: a day with every employee of the branch, save the exceptions
+     (W11-3); the tab «ملخص الشهر» (W11-6).
+11.4 «المكافآت والجزاءات» (W11-4).
+11.5 «سلف الموظفين»: the list with اتخصم / الباقي, the form, «صرف السلفة», «إلغاء
+     السلفة» (W11-2).
+11.6 «مسير الرواتب»: the list, «مسير جديد», the table of the lines, «احسب تاني»
+     (W11-5, W11-6).
+11.7 «صرف الرواتب» and «إلغاء المسير» with a question before each; the refusals of
+     W11-7; the lock message on 11.3 and 11.4 (W11-8).
+11.8 The payslip print (مفردات المرتب): PART 4 D and PART 5 of the FRONTEND file.
+11.9 Test it end to end: requests.http "WEEK 11 - THE BIG TEST" on a database you can
+     throw away, then compare your screens with section 5.
+
+
+=====================================================================
+12. BREAKING CHANGES FROM WEEKS 1 - 10 (short)
+=====================================================================
+  Nothing is removed or renamed. What an old screen will notice:
+  - DELETE /employees/:id may answer a new 400 (a payroll line), and an advance
+    counts in his balance.
+  - GET /settings has 3 more fields.
+  - New enum values: the journal sourceTypes EA and PY; 4 audit entity types.
+  - GET /audit-logs: "***" instead of the salary numbers without payroll.view.
+  - /reports/fleet-drivers lists every employee who owes on 1107, so an employee with
+    an open advance is in it too, also one who drives nothing.
+  - 102 permissions (96 before); مدير 100, محاسب 68; 37 default accounts (35 before).
+  Everything is in PART 0 of doc/FRONTEND_WEEK11_READ_FIRST.txt (0.1 - 0.9), with the
+  exact BEFORE / AFTER.

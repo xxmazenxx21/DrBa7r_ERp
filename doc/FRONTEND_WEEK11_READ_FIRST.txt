@@ -3,15 +3,13 @@ FRONTEND - READ THIS FIRST (Week 11 backend changes: HR and payroll, الموا�
 
 >>> Check the "Last update" line below after every pull.
 
-Last update: Week 11 Prompt 2 Part B (pay and cancel): the buttons «صرف الرواتب» and
-«إلغاء المسير», the month lock, the payslip (PART 4); deleting an employee and the audit
-log change (PART 0 0.7, 0.8).
-Prompt 2 Part A (the payroll's draft): the new screen «مسير الرواتب» and the attendance
-summary (PART 3).
-Prompt 1 Part B (employee advances): the screen «سلف الموظفين» (PART 2) and the new
-journal source EA (PART 0 0.6). Prompt 1 Part A (setup, salary data, attendance, bonuses and
-penalties): the 6 new permissions, 3 new settings, 2 new accounts (PART 0), the
-salary tab of the employee and 2 new screens (PART 1).
+Last update: Week 11 Prompt 3 (the week is finished): PART 0 completed (the salary tab 0.4,
+the employee statement 0.6, the fleet report of the drivers 0.9), the new PART 5 (أحمد's line
+step by step, for the payslip and a live preview), the whole story with the real answers in
+doc/week11/week11flow.txt. Two small fixes before it: the audit log hides the money of a
+payroll and of an advance too (0.8); the text of a payroll's entry is «مسير رواتب PY-...» (0.6).
+Before: Prompt 2 (the payroll: PART 3, pay and cancel: PART 4, 0.7, 0.8), Prompt 1 (setup,
+salary data, attendance, bonuses and penalties: PART 1; advances: PART 2, 0.6).
 
 HOW TO READ WEEK 11 (in this order):
   1. PART 0 below: the changes to the screens you already built (Weeks 1 - 10).
@@ -19,7 +17,12 @@ HOW TO READ WEEK 11 (in this order):
      example (November of أحمد and كريم), the story.
   3. PART 1 and PART 2 below + doc/week11/hr.txt, then PART 3, PART 4 + doc/week11/payroll.txt:
      the new screens and their API.
-  The same steps as requests: requests.http "WEEK 11 - THE BIG TEST".
+  4. PART 5 below: the numbers of one employee, step by step.
+  5. doc/week11/week11flow.txt: the whole story W11-0 ... W11-11 with the real answers, every
+     entry and every refusal; its section 11 = the build order. You can paste it alone into a
+     Claude chat.
+  The same steps as requests: requests.http "WEEK 11 - THE BIG TEST", and more cases in
+  "WEEK 11 - MORE EXAMPLES" (the end of the file).
 
 Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks).
 Week 10 stays in doc/FRONTEND_WEEK10_READ_FIRST.txt.
@@ -36,9 +39,15 @@ THE CHECKLIST (every old screen that changes in Week 11, and its entries):
   [ ] roles screen (the permission checkboxes) ...... 0.1
   [ ] settings screen ............................... 0.2
   [ ] chart of accounts ............................. 0.3 (2 new rows)
-  [ ] employee screen ............................... 0.4 (its answers don't change), 0.7 (delete)
-  [ ] audit log screen .............................. 0.5 (new entity types), 0.8 (hidden salary)
-  [ ] journal entries list, employee statement ...... 0.6 (the sources EA, PY)
+  [ ] employee screen ............................... 0.4 (the new tab «بيانات المرتب»; its old
+                                                      answers don't change), 0.7 (delete)
+  [ ] employee statement, his balance ............... 0.6 (EA and PY rows)
+  [ ] audit log screen .............................. 0.5 (new entity types), 0.8 (hidden numbers)
+  [ ] journal entries list, account statements ...... 0.6 (the sources EA, PY)
+  [ ] fleet report «مديونية السواقين» ............... 0.9 (employees who are not drivers)
+  Not changed: the payment vouchers (an advance paid before by a voucher with partyType
+  EMPLOYEE stays as it is), the vehicle day, the dashboard, the financial statements (the 2
+  new accounts appear in them by themselves).
 
 
 0.1 Roles screen - a new group الموارد البشرية with 6 permissions (Prompt 1 Part A)
@@ -92,19 +101,25 @@ AFTER:  37:
 What you must do: nothing (the tree comes from the backend).
 
 
-0.4 Employee screen - no change in its answers (Prompt 1 Part A)
-----------------------------------------------------------------
+0.4 Employee screen - a new tab, the old answers don't change (Prompt 1 Part A)
+-------------------------------------------------------------------------------
 GET /employees, GET /employees/:id, GET /employees/branch/:branchId, POST and PATCH
 answer exactly what they answered before: the salary is NOT there, because it is
-confidential. It has its own endpoint and permission (PART 1 A). Sending
-basicSalary in PATCH /employees/:id -> 400 "property basicSalary should not exist".
+confidential. It has its own endpoint and permission. Sending basicSalary in PATCH
+/employees/:id -> 400 "property basicSalary should not exist".
+AFTER:  2 new requests: GET and PATCH /employees/:id/salary
+        { "employee": { "id", "code", "fullName" }, "basicSalary": "3000.00",
+          "allowance": "300.00", "insuranceDeduction": "250.00" }
+What you must do: a tab «بيانات المرتب» on the employee screen, shown only with payroll.view,
+its save button only with payroll.create. The full description: PART 1 A.
+Suggested Arabic when the tab is hidden by the server (403): «مش مسموح لك تشوف المرتبات».
 
 
 0.5 Audit log screen - 2 new entity types (Prompt 1 Part A)
 -----------------------------------------------------------
 Request: GET /audit-logs?entityType=... (unchanged request).
 AFTER:  entityType can also be "Attendance" «حضور» and "EmployeeAdjustment" «مكافأة / جزاء».
-        (Prompt 2: also "Payroll" «مسير رواتب».)
+        (Also "EmployeeAdvance" «سلفة موظف» and "Payroll" «مسير رواتب».)
         A salary change is an UPDATE of "Employee" with the old and the new numbers
         (only for a user with payroll.view: 0.8).
 What you must do: add the labels to your entity-type dropdown.
@@ -123,6 +138,19 @@ AFTER:  + EA «سلفة موظف» (document codes EA-2026-000001): the entry of
         as before: "Employee balance is 1500.00: settle it before deleting").
         The audit log has the entityType "EmployeeAdvance" «سلفة موظف».
         The books check (GET /accounts/integrity) counts the advances; the same shape.
+        The description of the entry: «سلفة EA-2026-000001 - أحمد سمير» · «مسير رواتب
+        PY-2026-000001 - فرع المعادي - 2026-11».
+        The employee's statement, e.g. أحمد (W11-11):
+          "lines": [
+            { "date": "2026-11-05...", "entryCode": "JE-2026-000046", "sourceType": "EA",
+              "sourceCode": "EA-2026-000001", "debit": "1500.00", "credit": "0.00",
+              "balance": "1500.00", ... },
+            { "date": "2026-12-07...", "entryCode": "JE-2026-000047", "sourceType": "PY",
+              "sourceCode": "PY-2026-000001", "debit": "0.00", "credit": "500.00",
+              "balance": "1000.00", ... },      then the cancel of PY-1 (debit 500.00) and
+                                                PY-2 (credit 500.00) -> closingBalance "1000.00"
+        Debit = he took an advance (or a payroll was cancelled); credit = an installment was
+        taken from his salary. The salary itself is NOT in his statement.
 What you must do: add the labels EA and PY to your source dropdowns, and link a row with
 sourceType EA to the advance screen, PY to the payroll screen (sourceId = the document's
 id).
@@ -150,7 +178,22 @@ AFTER:  for a user WITHOUT payroll.view the 3 values are stars, the rest is the 
         The same for the money of the 2 new documents: "Payroll" (earnedTotal,
         insuranceTotal, advanceTotal, netTotal) and "EmployeeAdvance" (amount,
         installmentAmount). "lines" and "employeesCount" stay numbers.
+        A bonus / penalty ("EmployeeAdjustment") keeps its amount: attendance.view shows it
+        anyway.
 What you must do: nothing if you print from / to as text (like a password change).
+
+
+0.9 Fleet report «مديونية السواقين» - employees who are not drivers (Prompt 1 Part B)
+------------------------------------------------------------------------------------
+Request: GET /reports/fleet-drivers (unchanged request and code).
+BEFORE: every employee whose balance on 1107 is not 0; in practice the drivers with a
+        shortage of a vehicle day.
+AFTER:  the same rule, but an advance EA is on 1107 too: an employee with an open advance is a
+        row, also one who drives nothing. After the story (W11-11):
+          "rows": [ { "employee": { "fullName": "أحمد سمير", ... }, "branch": { ... },
+                      "balance": "1000.00" } ], "total": "1000.00"
+What you must do: nothing in the code. A hint under the title helps: «الرصيد فيه سلف الموظفين
+كمان».
 
 
 =====================================================================
@@ -343,6 +386,7 @@ D. Payslip print (مفردات المرتب)
     then          التأمينات insuranceDeduction · أقساط السلف advanceDeduction (each
                   advanceDeductions[]: advance.code, amount)
     الصافي       netSalary
+  أحمد's payslip, number by number: PART 5.
   The numbers are the saved ones: print them, never compute them again. Print a DRAFT only
   with the word «مسودة», and a CANCELLED one with «ملغي».
   The reasons of the bonuses / penalties: GET /employee-adjustments?employeeId&month
@@ -356,3 +400,95 @@ E. Suggested Arabic messages
   BAD_REQUEST payDate / cashAccountId       «حدد تاريخ الصرف» / «حدد الصرف من أنهي خزنة أو بنك»
   BAD_REQUEST date / month "... POSTED: ..." «رواتب الشهر ده اتصرفت للفرع: الغي المسير الأول»
   INVALID_STATUS                            «حالة المسير اتغيرت، حدّث الصفحة»
+
+
+=====================================================================
+PART 5 - ONE LINE, STEP BY STEP (أحمد سمير, November 2026) (Prompt 3)
+=====================================================================
+For two things: to check your payslip print, and to write an optional LIVE PREVIEW (e.g. on
+the attendance screen: «مرتبه هيبقى كام لو سجلت الغياب ده؟»). The line is the one of
+PY-2026-000002 (W11-10). The rules: doc/week11/payroll.txt A.
+
+A. What the server reads
+------------------------
+  GET /employees/:id/salary     basicSalary 3,000 · allowance 300 · insuranceDeduction 250
+  GET /settings                 payrollDayDivisor 30 · workHoursPerDay 8 · overtimeMultiplier 1.5
+  GET /attendance (November)    03 late 60 · 04 late 30 · 10 and 11 absent · 20 paid leave ·
+                                25 overtime 240
+  GET /employee-adjustments     BONUS 200 «مكافأة جرد» · PENALTY 1 day «تأخير متكرر»
+  GET /employee-advances        EA-2026-000001: remaining 1,500.00, installment 500, from 2026-11
+
+B. The steps
+------------
+  step  what                              how                                     result     key
+  1     the month                         3,000 + 300                           3,300.00
+  2     one day                           3,300 / 30                              110        dayRate
+  3     one hour                          110 / 8                                  13.75     hourRate
+  4     absence: 2 days                   2 x 110                                 220.00     absenceDeduction
+          (the paid leave is free)
+  5     late: 60 + 30 = 90 minutes        90 / 60 x 13.75 = 20.625                 20.63     lateDeduction
+  6     overtime: 240 minutes             240 / 60 x 13.75 x 1.5                   82.50     overtimeAmount
+  7     bonuses                           200                                     200.00     bonuses
+  8     penalties: 1 day                  1 x 110                                 110.00     penalties
+  9     EARNED المستحق                    3,300 + 82.50 + 200
+                                          - 220 - 20.63 - 110                   3,231.87     earned
+ 10     insurance                         his fixed amount                        250.00     insuranceDeduction
+ 11     left for the advances             3,231.87 - 250                        2,981.87
+ 12     the installment of EA-1           the smallest of 500, 1,500, 2,981.87    500.00     advanceDeduction
+ 13     NET الصافي                        2,981.87 - 500                        2,481.87     netSalary
+  Check: insurance + advances + net = earned: 250 + 500 + 2,481.87 = 3,231.87. It is true on
+  EVERY line and on the totals of the payroll.
+  Rounding: steps 4 - 8 are rounded to 2 decimals, half up, each on its own (20.625 -> 20.63).
+  Steps 2 and 3 are never rounded inside an amount; dayRate / hourRate are there to be shown.
+
+C. The payslip of this line (what PART 4 D prints)
+--------------------------------------------------
+      البحر للتجارة                        مفردات مرتب شهر 2026-11
+      فرع المعادي        PY-2026-000002        تاريخ الصرف 2026-12-07
+      أحمد سمير
+      ------------------------------------------------------------
+      الأساسي                 3,000.00 |  غياب (2 يوم × 110)     220.00
+      البدل                     300.00 |  تأخير (90 دقيقة)        20.63
+      إضافي (240 دقيقة)          82.50 |  جزاءات                 110.00
+      مكافآت                    200.00 |
+      ------------------------------------------------------------
+      إجمالي                  3,582.50 |  إجمالي                 350.63
+      المستحق                                                  3,231.87
+      التأمينات                                                  250.00
+      قسط سلفة EA-2026-000001                                    500.00
+      الصافي                                                   2,481.87
+  The 2 subtotals (3,582.50 and 350.63) are not in the answer: add the printed numbers.
+
+D. A live preview in JavaScript (optional)
+------------------------------------------
+  Use a decimal library (decimal.js), not plain numbers: the half-up cents must be the server's.
+
+  const m2 = (x) => new Decimal(x).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+  function previewLine({ salary, settings, days, lateMinutes, overtimeMinutes, adjustments, advances }) {
+    const monthly = new Decimal(salary.basicSalary).plus(salary.allowance);
+    const divisor = settings.payrollDayDivisor;
+    const hours = new Decimal(divisor).times(settings.workHoursPerDay);
+    const ofDays = (n) => m2(monthly.times(n).div(divisor));
+    const ofMinutes = (n, times) => m2(monthly.times(n).times(times).div(hours.times(60)));
+    const sum = (type) => adjustments.filter((a) => a.type === type)
+      .reduce((s, a) => s.plus(a.days !== null ? ofDays(a.days) : m2(a.amount)), new Decimal(0));
+    const earned = monthly
+      .plus(ofMinutes(overtimeMinutes, settings.overtimeMultiplier))
+      .plus(sum('BONUS'))
+      .minus(ofDays(Math.min(days, divisor)))
+      .minus(ofMinutes(lateMinutes, 1))
+      .minus(sum('PENALTY'));
+    let net = earned.minus(salary.insuranceDeduction);
+    for (const a of advances) {                  // the oldest advanceDate first
+      const take = Decimal.min(a.installmentAmount, a.remaining, net);
+      if (take.gt(0)) net = net.minus(take);
+    }
+    return { earned: earned.toFixed(2), net: net.toFixed(2) };
+  }
+
+  days        = absent + unpaid leave + the days of the month before his hire date
+  advances    = his POSTED ones with startMonth <= the month and remaining > 0 (GET
+                /employee-advances answers the newest first: turn the order round)
+  أحمد: previewLine with days 2, 90, 240 -> { earned: "3231.87", net: "2481.87" }.
+  كريم (2,400, hired on the 16th): days 15 -> { earned: "1200.00", net: "1200.00" }.
+  Show it as an estimate («تقديري»). The payroll's numbers are ALWAYS the server's.

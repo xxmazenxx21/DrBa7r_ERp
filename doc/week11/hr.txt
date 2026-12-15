@@ -13,7 +13,7 @@ What is here
   D. Advances              POST / GET /employee-advances, GET / PATCH / DELETE /:id,
                            POST /:id/post, POST /:id/cancel
 The payroll (doc/week11/payroll.txt, with GET /attendance/summary) reads all of them. The rules and the formula:
-doc/week11/00-overview.txt.
+doc/week11/00-overview.txt. The story with the real answers: doc/week11/week11flow.txt.
 
 Authentication & access
 -----------------------
@@ -191,7 +191,8 @@ C4) Delete (soft)
     200 { "message": "Employee adjustment deleted successfully", "data": null }
 
 Audit of C: CREATE / UPDATE / DELETE, entityType "EmployeeAdjustment", entityCode
-"<employee code> <month>".
+"<employee code> <month>". The amount is not hidden in the audit log (attendance.view shows
+it anyway).
 
 The month lock (decision 10): while the payroll of the employee's branch for that month is
 POSTED, B1, B3, C1, C3 and C4 answer 400
