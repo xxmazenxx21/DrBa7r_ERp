@@ -19,7 +19,7 @@ Last column = which DEFAULT role passes (a role edited later on the roles screen
 may differ): A = role-admin (مدير), C = role-accountant (محاسب),
 S = role-sales (بياع), K = role-storekeeper (أمين مخزن), V = role-viewer (عرض فقط).
 
-Endpoints: 250 (@Permissions 224, @PermissionsAny 8, @AnyUser 15, @Public 3)
+Endpoints: 259 (@Permissions 233, @PermissionsAny 8, @AnyUser 15, @Public 3)
 
 AppController   (src/app.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
@@ -132,6 +132,8 @@ EmployeesController   (src/employees/employees.controller.ts)
   GET     /employees/branch/:branchId                  any of: employees.view | users.manage                                      A C . . .
   GET     /employees                                   any of: employees.view | users.manage                                      A C . . .
   GET     /employees/:id/statement                     any of: reports.accounts | reports.fleet                                   A C . . .
+  GET     /employees/:id/salary                        payroll.view                                                               A C . . .
+  PATCH   /employees/:id/salary                        payroll.create                                                             A C . . .
   GET     /employees/:id                               any of: employees.view | users.manage                                      A C . . .
   PATCH   /employees/:id                               employees.manage                                                           A . . . .
   DELETE  /employees/:id                               employees.manage                                                           A . . . .
@@ -402,3 +404,16 @@ PurchaseCostsController   (src/purchase-costs/purchase-costs.controller.ts)
   DELETE  /purchase-costs/:id                          purchase-costs.create                                                      A C . . .
   POST    /purchase-costs/:id/post                     purchase-costs.post                                                        A C . . .
   POST    /purchase-costs/:id/cancel                   purchase-costs.cancel                                                      A C . . .
+
+AttendanceController   (src/attendance/attendance.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /attendance                                  attendance.manage                                                          A . . . .
+  GET     /attendance                                  attendance.view                                                            A C . . .
+  DELETE  /attendance/:id                              attendance.manage                                                          A . . . .
+
+EmployeeAdjustmentsController   (src/employee-adjustments/employee-adjustments.controller.ts)
+  Method  Path                                         Access                                                                     A C S K V
+  POST    /employee-adjustments                        attendance.manage                                                          A . . . .
+  GET     /employee-adjustments                        attendance.view                                                            A C . . .
+  PATCH   /employee-adjustments/:id                    attendance.manage                                                          A . . . .
+  DELETE  /employee-adjustments/:id                    attendance.manage                                                          A . . . .

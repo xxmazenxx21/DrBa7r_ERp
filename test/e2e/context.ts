@@ -111,6 +111,10 @@ export interface Context {
   w10lc1: string; // the shipping LC-2026-000001 on PI-2026-000002 (W10-2)
   w10si10: string; // the sale SI-2026-000010 to الأمل (W10-4)
   w10lc2: string; // the customs + clearance LC-2026-000002 on PI-2026-000002 (W10-5)
+  // WEEK 11 - THE BIG TEST
+  w11token: string;
+  w11ahmed: string; // أحمد سمير, Maadi, 3000 + 300, insurance 250 (W11-1)
+  w11kareem: string; // كريم عادل, Maadi, hired 2026-11-16, 2400 (W11-1)
 }
 
 export const ctx = {} as Context;

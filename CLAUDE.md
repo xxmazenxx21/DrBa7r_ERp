@@ -2,7 +2,7 @@
 
 ERP backend (drba7r) for a trading / distribution company: purchasing, sales, stock, accounting, reports, the fleet.
 Stack: NestJS 11 + Prisma 7 (multi-file schema, `prisma/models/*.prisma`, client in `generated/prisma`) + PostgreSQL 17.
-A REST API with JWT auth (roles + 92 fixed permissions), branch scope, an audit log, a journal behind every document.
+A REST API with JWT auth (roles + 102 fixed permissions), branch scope, an audit log, a journal behind every document.
 Runs with Docker for development / the frontend developer, as a Windows service at the client (no hosted server).
 Docs for the frontend live in `doc/weekN/*.txt`; `requests.http` + `npm run test:e2e` hold the big tests.
 
@@ -47,7 +47,7 @@ npm run start:dev
 ```
 Other: `npm run build`, `npm run lint`, `npm test` (unit tests, no DB), `npm run backfill:journal`, `node scripts/list-permissions.js` (after a build: regenerates `doc/week5/permissions.txt`), `npm run release` (Windows only), `scripts/restore.sh <file.dump>` (restore = by hand, never an endpoint).
 
-**e2e (the big tests W2-0 … W10-11, in memory, ~10 s):**
+**e2e (the big tests W2-0 … W11-4, in memory, ~10 s):**
 ```bash
 docker compose up -d db        # only Postgres (host port 5433)
 # .env: DATABASE_URL_TEST=postgresql://erp:erp_password@localhost:5433/drba7r_test?schema=public
@@ -74,6 +74,8 @@ It DROPS and re-creates the `_test` database every run; the clock is fixed at 20
 - `JournalService.documentCashAccountId(tx, branchId, warehouseId)`: the ONE function for the cash account of a sales invoice / return (a van's warehouse → its custody).
 - `src/utils/clock.ts` (`now()`, `cairoDate()`, `todayDate()`): the ONLY source of "today" for a business date.
 - `ProductImage.data` (the image bytes) is read ONLY in `ProductImageService.find()` (`src/products`); product answers use `imageSelect` + `withImage()`: never the bytes in an answer, the audit log or the logs.
+- `assertMonthOpen(tx, employeeId, date)` (`src/payroll/month-lock.ts`): the ONE month-lock check; every write of attendance / adjustments calls it, after `lockEmployees()` (`src/employees/employee-scope.ts`, also `employeeInScope()`).
+- A salary (`SALARY_OMIT` in `employees.service.ts`) is in NO employee answer except `/employees/:id/salary`.
 - An import uses the services' `createWith` / `openWith`, never its own copy of a rule.
 - **Tax per line (Week 9):** reports split a document's tax / base by its line rate groups (`spreadTax` in `trade-grouping.ts`, `vat-report.ts`), one rate = the old numbers; only `calcDocumentTotals` (`src/utils/document/document-tax.ts`) computes a document's totals; every line keeps its own `taxPercent` (a snapshot), the header's = the common rate or null; ONE rate = exactly the old numbers (all 6 documents since Task 3; `calcTotals` is only the property test's reference); `withTaxes` gives the `taxes` of an answer (never stored); a PATCH with lines falls back on the STORED header rate (`patchHeaderRate`).
 
@@ -149,7 +151,7 @@ It DROPS and re-creates the `_test` database every run; the clock is fixed at 20
 
 ## Modules (one line each; details: `doc/ARCHITECTURE.md` §3.5.N)
 
-Permission groups (`src/utils/permissions/permissions.ts`): البيانات الأساسية · المخزن · المشتريات · المبيعات · حركة المخزن · الحسابات · التقارير · الأسطول · الصيانة · الإدارة · خاصة (96 keys, 11 groups). Dropdown GETs (branch, inventory, categories, item-unit, currency, settings) are `@AnyUser()`. Who may call what: `doc/week5/permissions.txt` (250 endpoints).
+Permission groups (`src/utils/permissions/permissions.ts`): البيانات الأساسية · المخزن · المشتريات · المبيعات · حركة المخزن · الحسابات · التقارير · الأسطول · الصيانة · الموارد البشرية · الإدارة · خاصة (102 keys, 12 groups). Dropdown GETs (branch, inventory, categories, item-unit, currency, settings) are `@AnyUser()`. Who may call what: `doc/week5/permissions.txt` (259 endpoints).
 
 | § | Module | Route prefix | Permissions (group) |
 |---|---|---|---|
@@ -161,7 +163,7 @@ Permission groups (`src/utils/permissions/permissions.ts`): البيانات ا�
 | 3.5.6 | `product-inventory` | `/product-inventory` | `stock.view / stock.adjust` (المخزن) |
 | 3.5.7 | `customer` | `/customer` | `customers.view / manage` (البيانات الأساسية) |
 | 3.5.8 | `supplier` | `/supplier` | `suppliers.view / manage` (البيانات الأساسية) |
-| 3.5.9 | `employees` | `/employees` | `employees.view / manage` (البيانات الأساسية); `/:id/statement` = `reports.accounts` or `reports.fleet` |
+| 3.5.9 | `employees` | `/employees` | `employees.view / manage` (البيانات الأساسية); `/:id/statement` = `reports.accounts` or `reports.fleet`; `/:id/salary` (Week 11) = `payroll.view / create` |
 | 3.5.10 | `users` | `/users` | `users.manage` (الإدارة) |
 | 3.5.11 | `auth` | `/auth` | public login, `@AnyUser` me / password |
 | 3.5.12 | `roles` | `/roles`, `/permissions` | `roles.manage` (الإدارة) |
@@ -193,14 +195,16 @@ Permission groups (`src/utils/permissions/permissions.ts`): البيانات ا�
 | 3.5.39 | `scrap-notes` | `/scrap-notes` | `scrap-notes.*` (المخزن) |
 | 3.5.40 | `maintenance-orders` | `/maintenance-orders` | `maintenance.*` (الصيانة) |
 | 3.5.41 | `purchase-costs` | `/purchase-costs` (+ `/summary`) | `purchase-costs.*` (المشتريات) |
+| 3.5.42 | `attendance` | `/attendance` | `attendance.view / manage` (الموارد البشرية) |
+| 3.5.43 | `employee-adjustments` | `/employee-adjustments` | `attendance.view / manage` (الموارد البشرية) |
 
 Special keys (خاصة): `cost.view` (sees the cost keys), `branches.all` (no branch scope). The system administrator (`role-superadmin`, `isSuperAdmin`) passes everything.
 
 ## Frontend change files + Changes to previous weeks (full text: `doc/ARCHITECTURE.md` §5.14, §7, §8)
 
-- Every task that changes something the frontend sees updates the current FRONTEND file in the same commit: now `doc/FRONTEND_WEEK10_READ_FIRST.txt` (bump its "Last update" line; the Week 3 - 9 files stay as they are, don't add to them; the Week 1 / 2 ones were deleted on purpose, don't recreate them).
+- Every task that changes something the frontend sees updates the current FRONTEND file in the same commit: now `doc/FRONTEND_WEEK11_READ_FIRST.txt` (bump its "Last update" line; the Week 3 - 10 files stay as they are, don't add to them; the Week 1 / 2 ones were deleted on purpose, don't recreate them).
 - Every change of OLD behavior (an endpoint / rule / response of an earlier week) = ONE entry `0.N` in PART 0 of that file (screen, request, BEFORE / AFTER with the exact body, what the frontend must do, a suggested Arabic message).
-- Every change to something of an EARLIER week (docs of older weeks, README, CLAUDE.md, an old module, model, enum, test) = an entry in `doc/week10/CHANGES_TO_PREVIOUS_WEEKS.txt` (section "Task N", or "Task N: none"; bump its "Last update"); it does not replace PART 0.
+- Every change to something of an EARLIER week (docs of older weeks, README, CLAUDE.md, an old module, model, enum, test) = an entry in `doc/week11/CHANGES_TO_PREVIOUS_WEEKS.txt` (section "Task N", or "Task N: none"; bump its "Last update"); it does not replace PART 0.
 - A new week starts a new FRONTEND file + a new `doc/weekN/CHANGES_TO_PREVIOUS_WEEKS.txt`, linked from `README.md` and `doc/weekN/00-overview.txt`.
 
 ## Current status
@@ -208,6 +212,14 @@ Special keys (خاصة): `cost.view` (sees the cost keys), `branches.all` (no br
 **Weeks 1 - 5:** finished and merged into `main` (logs: `doc/PROJECT_HISTORY.md`). The four big tests end at: brush 218 @ 10.6818 (W2-16), Maadi 145 / Nasr City 24 (W3), trial balance 12,730.52 (W4-22), 15,050.40 = 15,050.40 and Maadi 73 (W5-23), integrity ok (W5-24).
 
 **Week 6 (reports, dashboard, delivery; `doc/week6/Week_6_Tasks.pdf`):** Tasks 1 - 9 done on `dev` (setup, e2e, daily, sales / purchases, stock, financial statements + VAT, aging + Dashboard, backup + `/health`, Windows install). **Task 9 fix** (first real install, after Week 7 Task 5): `install.ps1` wrote `.env` inside its comment line (in PowerShell the comma binds tighter than `+`: every array element built with an operator goes in `( )`); now `install.ps1` checks `.env` with `scripts/check-env.js` (bundled node.exe + the app's dotenv, key names only) before creating the service; a failure after `.env` → finish by hand, `doc/INSTALL_AR.md` §9 (ARCHITECTURE §2, week6 CHANGES "Task 9 fix"). **Tasks 10 (update with one command) and 11 (docs + the big test) were postponed for the fleet: they start when the owner asks, after Week 7 is merged; until then don't touch the installer.** The 20 decisions and 7 rules of Week 6: `doc/week6/00-overview.txt` (and `doc/PROJECT_HISTORY.md`).
+## Week 11 progress
+
+- The task list is `doc/week11/Week_11_Tasks.pdf` (3 prompts: الموارد البشرية والرواتب, HR and payroll; Prompts 1 and 2 = two parts, one commit each). **Done on `dev`: Prompt 1 Part A** (setup, salary data, attendance, adjustments). **Week 6 Tasks 10 and 11 stay postponed; don't touch the installer.**
+- The idea: attendance = the EXCEPTIONS only (no row = present); bonuses / penalties per month; advances EA (1107) taken back in installments; the payroll PY of a branch + month (Prompt 2), posting = paying: 5208 Dr / 2103 + 1107 + cash Cr. The whole schema is in ONE migration `week11_hr`; the next prompts have none.
+- Counts: 102 permissions (roles 100 / 68 / 14 / 15 / 11), 37 default accounts (acc-2103 SOCIAL_INSURANCE_PAYABLE, acc-5208 SALARIES; 25 system keys), 259 endpoints. A month is its 1st in the DB and "2026-11" in the API (`src/utils/document/month.ts`).
+- Docs: the 14 decisions, the formula + the story `doc/week11/00-overview.txt`; the API `hr.txt`; `doc/FRONTEND_WEEK11_READ_FIRST.txt`.
+- Tests: e2e 230 + 1 skipped, `npm test` 312. The MORE EXAMPLES comments of `requests.http` are the numbers right after W10-11 (without Week 11) until Prompt 3.
+
 ## Week 10 progress
 
 - The task list is `doc/week10/Week_10_Tasks.pdf` (5 tasks: مصاريف الشراء, landed cost). **All 5 tasks done** on `dev`. **Next: the owner's review, then merge `dev` into `main`.** **Week 6 Tasks 10 and 11 stay postponed; don't touch the installer.**
@@ -235,14 +247,14 @@ Special keys (خاصة): `cost.view` (sees the cost keys), `branches.all` (no br
 
 ## Week 7 progress
 
-(Finished; the current week is Week 10, above.)
+(Finished; the current week is Week 11, above.)
 
 - The task list is `doc/week7/Week_7_Tasks.pdf` (5 tasks: the fleet, الأسطول = العربيات). Do **ONE task per request**: read section 0, section 1 and that task only (in Arabic; each task ends with the exact prompt). If something is unclear or conflicts with the code, ask before guessing. Tasks 2 (the new entry links + `JournalService.assertLines` + the sales-invoice cash box: touches every entry) and 3 (the vehicle day + the settlement with the driver) are the most important: the owner reviews them line by line. **Week 6 Tasks 10 (update) and 11 (docs + big test) come after Week 7 is reviewed and merged: until then don't do them, don't touch the installer.**
 - **The most important idea:** the fleet is NOT a separate system. A vehicle = an `Inventory` (its warehouse) + an `Account` (its custody, a cash leaf under 1106). Loading = a stock transfer, selling = a sales invoice from the van's warehouse, collecting = a receipt voucher on the custody, the count = a stock count. New: the vehicles register (Task 1), the vehicle expense VX (Task 2), the vehicle day VD (Task 3), the reports (Task 4). Stock and entries only through `StockService` / `JournalService`.
 - Tasks: 1 setup (ALL the week's schema in ONE migration `week7_fleet` + the 7 accounts + the 11 permissions) + `vehicles` (W7-0 … W7-4), 2 the new entry links (employeeId on 1107, vehicleId on expense lines, the van's custody as the cash box of its sales invoices / returns: `documentCashAccountId`) + `vehicle-expenses` (W7-5 … W7-9), 3 `vehicle-days` (W7-10 … W7-21), 4 fleet reports + the employee statement (W7-22 … W7-30), 5 docs + `week7flow.txt` + the whole big test. Tasks 2 - 4 have NO migration. 28 new endpoints (185 + 28 = 213). Story end: custody 0.00 · سعيد 0.00 · workshop 450.00 · النور 309.40 · الشفاء 559.52 · cash 9,071.56 · trial balance 16,309.80 = 16,309.80 · Maadi brush 48 · van cost 1,490.00 · 12.50 L/100 km.
 - **Small edits after the Week 7 frontend test** (custody of a day hides same-day cancelled pairs, `balance` on `GET /employees`, use the account ids): `doc/week7/SMALL_EDITS_AFTER_WEEK7.txt`.
 - **Done**: all 5 tasks, merged into `main`.
-- **How to run the e2e:** `docker compose up -d db`, `DATABASE_URL_TEST` in `.env` (see "Run"), `npm run test:e2e` → 226 steps green + 1 skipped since Week 10 Task 4 (223 after Task 3, 217 after Task 2, 215 after Task 1, 214 at the end of Week 9, 202 at the end of Week 8, 169 at the end of Week 7; W6-20, the real backup: only with `E2E_BACKUP=1`). By hand: `requests.http`, "WEEK 2 - THE BIG TEST" … "WEEK 10 - THE BIG TEST" in order on an EMPTY database, then every MORE EXAMPLES (Weeks 2 - 10) to the end of the file (they run after W10-11 and undo themselves; their comments are the numbers of that run).
+- **How to run the e2e:** `docker compose up -d db`, `DATABASE_URL_TEST` in `.env` (see "Run"), `npm run test:e2e` → 230 steps green + 1 skipped since Week 11 Prompt 1 Part A (226 after Week 10 Task 4, 223 after Task 3, 217 after Task 2, 215 after Task 1, 214 at the end of Week 9, 202 at the end of Week 8, 169 at the end of Week 7; W6-20, the real backup: only with `E2E_BACKUP=1`). By hand: `requests.http`, "WEEK 2 - THE BIG TEST" … "WEEK 11 - THE BIG TEST" in order on an EMPTY database, then every MORE EXAMPLES (Weeks 2 - 10) to the end of the file (they run after W10-11 and undo themselves; their comments are the numbers of that run).
   - Task 1 setup + vehicles (migration `week7_fleet`: the whole schema of the week, the 7 accounts → 32 default accounts / 20 system keys, the 11 permissions → 79 in 10 groups, roles 77 / 48 / 11 / 12 / 8; module `vehicles` (9 endpoints, 194 in all); the old-module protections of the van's warehouse / custody / driver; e2e W7-0 … W7-4). Full log: `doc/PROJECT_HISTORY.md` "Week 7 progress".
   - Task 2 the journal's new links (employeeId on 1107, vehicleId on expense lines, `documentCashAccountId`), vouchers' party EMPLOYEE, `employeeBalance`, module `vehicle-expenses` (VX, 7 endpoints, 201 in all); e2e W7-5a … W7-9: custody 500.00, workshop 450.00, cash 8,150.88, trial balance 15,500.40, last entry JE-2026-000021.
   - Task 3 module `vehicle-days` (VD, 8 endpoints, 209 in all): open / summary / deliveries / close = the settlement entry (`buildVehicleDayEntry`) / cancel; `custodyBalance()` in `balances.ts`; e2e W7-10 … W7-21: JE-2026-000028 = 920.68, custody 0.00, سعيد 20.68 on 1107, cash 9,050.88, trial balance 16,309.80. No cost key in a day's summary, ever.
@@ -267,6 +279,7 @@ This is the only list of known gaps / planned work. Don't add these notes anywhe
 - Not in Week 8 (decided, don't open them): the broken unit into stock on a replacement; SMS; serial numbers in stock; technician commission; supplier warranty claims; a workshop for anyone; cheques; bank reconciliation; more than one image per product; thumbnails.
 - Not in Week 9 (decided, don't open them): a price that includes the tax; more than one tax on a line (table tax); a fully exempt customer (use 0% lines); the ETA tax type / code per line.
 - Not in Week 10 (decided, don't open them): a tax on the cost lines; costs in a foreign currency; one cost document on several invoices; allocation by weight / volume; the share of goods moved to another warehouse before the costs (→ 5101); estimated costs before the real bill.
+- Not in Week 11 (decided, don't open them): the company's insurance share / insurance as a percentage; income tax; a fingerprint device or clock-in / out times; leave balances, end of service; accruing salaries and paying later; taking a shortage from the salary automatically.
 - Week 6 Tasks 10 (update with one command) and 11 (docs + the whole big test): postponed; the owner decides when.
 
 **Design decisions (not bugs, keep them)**
@@ -277,9 +290,9 @@ This is the only list of known gaps / planned work. Don't add these notes anywhe
 ## Where to read more
 
 - `doc/ARCHITECTURE.md`: every module's routes, rules, messages, helpers, formulas; the long Architecture / Conventions / Database text; Run details, the Windows install, the e2e harness (table of contents at the top).
-- `doc/PROJECT_HISTORY.md`: the task-by-task logs of Weeks 2 - 10 (what each task changed, the test numbers, commit notes) and the original decisions / rules of Weeks 2 - 6.
-- `doc/weekN/00-overview.txt`: the decisions, rules, modules and story of each week (`doc/week7/00-overview.txt` = the fleet, `doc/week8/00-overview.txt` = after-sales service, `doc/week9/00-overview.txt` = the tax per line, `doc/week10/00-overview.txt` = the landed cost).
+- `doc/PROJECT_HISTORY.md`: the task-by-task logs of Weeks 2 - 11 (what each task changed, the test numbers, commit notes) and the original decisions / rules of Weeks 2 - 6.
+- `doc/weekN/00-overview.txt`: the decisions, rules, modules and story of each week (`doc/week7/00-overview.txt` = the fleet, `doc/week8/00-overview.txt` = after-sales service, `doc/week9/00-overview.txt` = the tax per line, `doc/week10/00-overview.txt` = the landed cost, `doc/week11/00-overview.txt` = HR and payroll).
 - `doc/weekN/*.txt`: the module docs for the frontend (exact requests, answers, errors); `doc/weekN/weekNflow.txt`: each finished week's big test step by step (`doc/week10/week10flow.txt` = the landed cost, the newest).
-- `doc/FRONTEND_WEEK10_READ_FIRST.txt`: what changed for the frontend this week (PART 0 first); `doc/week10/CHANGES_TO_PREVIOUS_WEEKS.txt`: every change to an earlier week.
+- `doc/FRONTEND_WEEK11_READ_FIRST.txt`: what changed for the frontend this week (PART 0 first); `doc/week11/CHANGES_TO_PREVIOUS_WEEKS.txt`: every change to an earlier week.
 - `doc/week5/permissions.txt`: the permission of every endpoint (generated); `doc/INSTALL_AR.md`: the client install guide; `README.md`: how to run.
-- Task lists (Arabic; one task per request): `doc/week2/Week 2 Tasks.pdf`, `doc/week3/Week 3 Tasks.pdf`, `doc/week6/Week_6_Tasks.pdf`, `doc/week7/Week_7_Tasks.pdf`, `doc/week8/Week_8_Tasks.pdf`, `doc/week9/Week_9_Tasks.pdf`, `doc/week10/Week_10_Tasks.pdf` in the repo; the Week 4 / Week 5 PDFs (`doc/week4/Week 4 Tasks.pdf`, `doc/week5/Week 5 Tasks.pdf`) are not committed.
+- Task lists (Arabic; one task per request): `doc/week2/Week 2 Tasks.pdf`, `doc/week3/Week 3 Tasks.pdf`, `doc/week6/Week_6_Tasks.pdf`, `doc/week7/Week_7_Tasks.pdf`, `doc/week8/Week_8_Tasks.pdf`, `doc/week9/Week_9_Tasks.pdf`, `doc/week10/Week_10_Tasks.pdf`, `doc/week11/Week_11_Tasks.pdf` in the repo; the Week 4 / Week 5 PDFs (`doc/week4/Week 4 Tasks.pdf`, `doc/week5/Week 5 Tasks.pdf`) are not committed.

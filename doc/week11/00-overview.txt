@@ -1,0 +1,178 @@
+ERP API - Week 11 Overview (HR and payroll: الموارد البشرية والرواتب)
+=====================================================================
+
+>>> Frontend: read doc/FRONTEND_WEEK11_READ_FIRST.txt first (everything new or
+>>> changed in Week 11), then this file.
+>>> Every change to an earlier week's module / doc is logged in
+>>> doc/week11/CHANGES_TO_PREVIOUS_WEEKS.txt.
+
+The Week 11 files:
+  doc/FRONTEND_WEEK11_READ_FIRST.txt        what changed (PART 0) and the new screens
+  doc/week11/00-overview.txt                this file: why, the 14 decisions, the formula,
+                                            the worked example, the story, the prompts
+  doc/week11/hr.txt                         the API: salary data, attendance, bonuses /
+                                            penalties, advances
+  doc/week11/CHANGES_TO_PREVIOUS_WEEKS.txt  every change to Weeks 1 - 10
+  doc/week5/permissions.txt                 who may call EVERY endpoint (generated)
+  doc/week11/payroll.txt                    the payroll (Prompt 2, not written yet)
+  doc/week11/week11flow.txt                 the story with the real answers (Prompt 3)
+
+The task list is doc/week11/Week_11_Tasks.pdf: 3 prompts (1 and 2 have two parts,
+one commit each). Week 6 Tasks 10 and 11 stay postponed.
+
+Base URL: http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+
+Why this week
+-------------
+The client wants to compute the salaries in the system: attendance, absence,
+lateness and overtime, bonuses and penalties, advances taken back in
+installments, the insurance. Before Week 11 an employee was only a name and a
+branch, and an advance was a payment voucher on 1107 that nothing took back
+from the salary.
+
+
+The module in 5 things
+----------------------
+  Salary data      per employee: basic salary, fixed allowance, his     on Employee
+                   monthly insurance share (a fixed amount)
+  Attendance       the EXCEPTIONS only: absence, paid leave, unpaid     Attendance
+                   leave, or present with lateness / overtime. A day
+                   without a record = a normal present day
+  Adjustments      a bonus / penalty on a month: an amount or a number  EmployeeAdjustment
+                   of days
+  Advance (EA)     paid from a cash account, with a monthly             EA-2026-000001
+                   installment from a given month until it is over
+  Payroll (PY)     a branch + a month: one line per employee; posting   PY-2026-000001
+                   = paying the salaries with ONE entry (Prompt 2)
+
+
+The 14 decisions (taken by the owner; don't change them without asking)
+-----------------------------------------------------------------------
+  1. Salary data: on Employee: basicSalary, allowance, insuranceDeduction, all
+     Decimal(18,2) >= 0, default 0, base currency. They DON'T appear in the old
+     /employees answers: they have their own endpoint with the payroll
+     permission, because a salary is confidential.
+  2. Settings: on CompanySetting: payrollDayDivisor = 30, workHoursPerDay = 8,
+     overtimeMultiplier = 1.5. Edited from the existing settings screen.
+  3. Attendance: the exceptions only, one record per employee per day: PRESENT
+     (with late or overtime minutes), ABSENT, PAID_LEAVE, UNPAID_LEAVE. A day
+     without a record = present. Late and overtime on PRESENT only. The date is
+     not after today and not before the hire date. Sending the same employee and
+     day again replaces the old record.
+  4. The formula: the table below. Every item is rounded to 2 decimals on its
+     own, the rates keep full precision. Who was hired in the middle of the
+     month: the days before his hire are deducted like absence. At most 30
+     deducted days (so the earned amount never goes below zero because of them).
+  5. Bonuses and penalties: on a month (month = the 1st): BONUS or PENALTY, with
+     exactly one of amount / days. The reason is required.
+  6. The advance EA: DRAFT -> POSTED -> CANCELLED. An employee, a date, an
+     amount, an installment (<= the amount), a start month (not before the
+     advance's month) and the cash account it was paid from. Entry: 1107 (the
+     employee) debit / the cash account credit. Remaining = the amount - its
+     installments in the POSTED payrolls. The cancel is refused if any
+     installment was taken.
+  7. The payroll PY: a branch + a month, only one active payroll (not cancelled,
+     not deleted) per branch per month (409). The month is not after the current
+     one. It has every active employee of the branch whose basic salary is above
+     zero and who was hired before the end of the month (or has no hire date).
+     One line per employee: a SNAPSHOT of his salary data and of every item.
+  8. Recalculation: the draft is computed when it is created and by
+     POST /payrolls/:id/recalculate. Posting computes again: if the numbers
+     differ from the saved ones (attendance, a penalty, a salary or an advance
+     changed) -> 400 "recalculate first". So nobody pays numbers he didn't see.
+  9. Posting = paying: ONE entry dated payDate (not before the 1st of the
+     month): 5208 debit (earned) / 2103 credit (insurance) / 1107 credit (each
+     employee's installments, with employeeId) / the cash box or bank credit
+     (net). Any negative net -> 400.
+ 10. The lock: after the payroll of a branch and month is posted, adding,
+     changing or deleting attendance, a bonus or a penalty of an employee of that
+     branch in that month -> 400. Cancelling it opens the month again.
+ 11. The cancel: POSTED -> CANCELLED with the reversing entry. The installments
+     come back to the advances by themselves (the remaining counts POSTED
+     payrolls only). Then a new payroll can be made for the same branch and month.
+ 12. The accounts: 2 new system accounts with fixed ids: 2103 التأمينات
+     الاجتماعية المستحقة (SOCIAL_INSURANCE_PAYABLE) and 5208 الرواتب والأجور
+     (SALARIES). 35 -> 37. Paying the insurance to the authority = a payment
+     voucher partyType ACCOUNT on 2103.
+ 13. The permissions: a new group الموارد البشرية: attendance.view,
+     attendance.manage, payroll.view, payroll.create, payroll.post,
+     payroll.cancel. مدير has all of them, محاسب has attendance.view + the 4
+     payroll keys. 96 -> 102; the roles 100 / 68 / 14 / 15 / 11. The advances are
+     under the payroll keys.
+ 14. Branch scope: a user limited to a branch sees and records for the employees
+     of his branch only, and the payrolls of his branch only.
+
+
+The formula (decision 4; computed by the payroll, Prompt 2)
+-----------------------------------------------------------
+  Day rate            (basic + allowance) / 30, full precision (30 = payrollDayDivisor)
+  Hour rate           day rate / 8 (workHoursPerDay)
+  Absence deduction   m2(deducted days x day rate). Deducted days = absence + unpaid
+                      leave + the days before the hire date, at most 30
+  Late deduction      m2(late minutes / 60 x hour rate)
+  Overtime            m2(overtime minutes / 60 x hour rate x 1.5)
+  Bonuses / penalties the amount, or m2(days x day rate)
+  EARNED              basic + allowance + overtime + bonuses - absence - late - penalties
+  Insurance           the employee's fixed amount (his share only)
+  Advance installment per open advance (the oldest first): the smallest of the
+                      installment, what is left of the advance, what is left of the
+                      salary: an advance never makes the net negative
+  NET                 earned - insurance - installments. Negative (big penalties) ->
+                      the post is refused
+
+
+The worked example (the payroll of Maadi, November 2026)
+--------------------------------------------------------
+                      أحمد سمير (3,000 + 300, insurance 250)          أحمد       كريم
+  Day / hour rate     3,300 / 30 = 110 · / 8 = 13.75 (كريم 2,400 / 30 = 80)  110 / 13.75   80 / 10
+  Basic + allowance                                                   3,300.00   2,400.00
+  + overtime          240 minutes = 4 x 13.75 x 1.5                      82.50       0.00
+  + bonus             مكافأة جرد                                        200.00       0.00
+  - absence           أحمد 2 days x 110 · كريم hired 11-16: 15 x 80     220.00   1,200.00
+  - late              90 minutes = 1.5 x 13.75 = 20.625                  20.63       0.00
+  - penalty           one day x 110                                     110.00       0.00
+  = EARNED                                                            3,231.87   1,200.00
+  - insurance                                                           250.00       0.00
+  - advance           1,500, 500 a month from November                  500.00       0.00
+  = NET                                                               2,481.87   1,200.00
+The paid leave (11-20) is not deducted. The payroll: earned 4,431.87, insurance
+250.00, advances 500.00, net 3,681.87 from بنك مصر.
+
+
+The story (continues after W10-11, the fixed clock 2026-12-07)
+--------------------------------------------------------------
+  W11-0    the setup: 102 permissions, 37 accounts, the 3 settings      (Prompt 1 Part A)
+  W11-1    أحمد سمير (since 2024) and كريم عادل (hired 2026-11-16),     (Prompt 1 Part A)
+           Maadi, and their salary data
+  W11-2    أحمد takes 1,500 on 2026-11-05 from the main cash box, 500   (Prompt 1 Part B)
+           a month from November: EA-2026-000001, JE-2026-000046
+  W11-3    أحمد's November: late 60 and 30, absent 2 days, a paid       (Prompt 1 Part A)
+           leave, 4 hours of overtime
+  W11-4    the bonus «مكافأة جرد» 200                                   (Prompt 1 Part A)
+  W11-5 .. the payroll PY-2026-000001: draft, recalculated, posted,     (Prompt 2)
+  W11-11   the month lock, cancelled, PY-2026-000002, the books
+End of the week (Prompt 2): EA-1 1,500 · PY-2 earned 4,431.87 = insurance 250 +
+advances 500 + net 3,681.87 · أحمد owes 1,000 · trial balance 24,664.11.
+
+
+Endpoints: 250 -> 266 (Prompt 1: salary 2, attendance 3, adjustments 4, advances 7)
+-> 275 (Prompt 2: payroll 8, attendance summary 1).
+
+
+What doesn't change
+-------------------
+The employee screen and its answers (no salary in them), the old payment
+vouchers to employees (the old advances on 1107 stay as they are and are NOT
+taken from the salary by themselves), the vehicle day, every old document and
+number.
+
+
+Not in Week 11 (decided, don't open them)
+-----------------------------------------
+  - the company's share of the insurance, the insurance as a percentage
+  - the income tax (ضريبة كسب العمل) by brackets
+  - a fingerprint device, clock-in / clock-out times (today: minutes are typed)
+  - yearly leave balances, leaving the job, end-of-service pay
+  - accruing the salaries at the end of the month and paying later (posting = paying)
+  - taking a shortage (e.g. a vehicle day's) from the salary automatically

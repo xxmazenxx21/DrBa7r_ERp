@@ -1,0 +1,83 @@
+// Week 11: مسير الرواتب (PY), one per branch and month. The tables are made in
+// Prompt 1 (migration week11_hr); the API comes in Prompt 2, which has NO
+// migration. DRAFT -> POSTED -> CANCELLED; posting = paying the salaries.
+
+// الرأس. The totals = the sums of the lines (server)
+model Payroll {
+  id              String         @id @default(cuid())
+  code            String         @unique // رقم المسير: PY-2026-000001
+  month           DateTime       @db.Date // الشهر (the 1st)
+  status          DocumentStatus @default(DRAFT) // الحالة
+  branchId        String // الفرع
+  branch          Branch         @relation(fields: [branchId], references: [id])
+  payDate         DateTime?      @db.Date // تاريخ الصرف (required to post)
+  cashAccountId   String? // الصرف من (isCash leaf, required to post)
+  cashAccount     Account?       @relation("PayrollCash", fields: [cashAccountId], references: [id])
+  employeesCount  Int            @default(0) // عدد الموظفين
+  earnedTotal     Decimal        @default(0) @db.Decimal(18, 2) // إجمالي المستحق (5208)
+  insuranceTotal  Decimal        @default(0) @db.Decimal(18, 2) // إجمالي التأمينات (2103)
+  advanceTotal    Decimal        @default(0) @db.Decimal(18, 2) // إجمالي أقساط السلف (1107)
+  netTotal        Decimal        @default(0) @db.Decimal(18, 2) // إجمالي الصافي
+  notes           String?        @db.VarChar(500) // ملاحظات
+  postedDate      DateTime? // تاريخ الترحيل
+  postedBy        String? // رحّله
+  postedByUser    User?          @relation("PostedPayrolls", fields: [postedBy], references: [id])
+  cancelledDate   DateTime? // تاريخ الإلغاء
+  cancelledBy     String? // ألغاه
+  cancelledByUser User?          @relation("CancelledPayrolls", fields: [cancelledBy], references: [id])
+  createdBy       String // أنشأه (from the token)
+  createdByUser   User           @relation("CreatedPayrolls", fields: [createdBy], references: [id])
+  createdDate     DateTime       @default(now()) // تاريخ الإنشاء
+  modifiedBy      String? // عدّله
+  modifiedByUser  User?          @relation("ModifiedPayrolls", fields: [modifiedBy], references: [id])
+  modifiedDate    DateTime?      @updatedAt // تاريخ التعديل
+  deletedAt       DateTime? // تاريخ المسح (DRAFT only)
+  lines           PayrollLine[]
+
+  @@index([branchId, month])
+}
+
+// سطر لكل موظف: a SNAPSHOT of his salary data and every computed item
+model PayrollLine {
+  id                 String                    @id @default(cuid())
+  payrollId          String
+  payroll            Payroll                   @relation(fields: [payrollId], references: [id], onDelete: Cascade)
+  employeeId         String // الموظف
+  employee           Employee                  @relation(fields: [employeeId], references: [id])
+  basicSalary        Decimal                   @db.Decimal(18, 2) // الأساسي
+  allowance          Decimal                   @db.Decimal(18, 2) // البدل الثابت
+  insuranceDeduction Decimal                   @db.Decimal(18, 2) // التأمينات (حصته)
+  dayRate            Decimal                   @db.Decimal(18, 6) // أجر اليوم
+  hourRate           Decimal                   @db.Decimal(18, 6) // أجر الساعة
+  absentDays         Decimal                   @db.Decimal(5, 2) // أيام الغياب
+  unpaidLeaveDays    Decimal                   @db.Decimal(5, 2) // إجازة من غير مرتب
+  notEmployedDays    Decimal                   @db.Decimal(5, 2) // أيام قبل التعيين
+  paidLeaveDays      Decimal                   @db.Decimal(5, 2) // إجازة مدفوعة (no deduction)
+  lateMinutes        Int // دقايق التأخير
+  overtimeMinutes    Int // دقايق الإضافي
+  bonuses            Decimal                   @db.Decimal(18, 2) // المكافآت
+  penalties          Decimal                   @db.Decimal(18, 2) // الجزاءات
+  absenceDeduction   Decimal                   @db.Decimal(18, 2) // خصم الغياب
+  lateDeduction      Decimal                   @db.Decimal(18, 2) // خصم التأخير
+  overtimeAmount     Decimal                   @db.Decimal(18, 2) // الإضافي
+  earned             Decimal                   @db.Decimal(18, 2) // المستحق
+  advanceDeduction   Decimal                   @db.Decimal(18, 2) // أقساط السلف
+  netSalary          Decimal                   @db.Decimal(18, 2) // الصافي
+  advanceDeductions  PayrollAdvanceDeduction[]
+
+  @@unique([payrollId, employeeId])
+  @@index([employeeId])
+}
+
+// القسط اللي اتخصم من كل سلفة (only a POSTED payroll's count in the advance)
+model PayrollAdvanceDeduction {
+  id            String          @id @default(cuid())
+  payrollLineId String
+  payrollLine   PayrollLine     @relation(fields: [payrollLineId], references: [id], onDelete: Cascade)
+  advanceId     String // السلفة
+  advance       EmployeeAdvance @relation(fields: [advanceId], references: [id])
+  amount        Decimal         @db.Decimal(18, 2) // المبلغ المخصوم
+
+  @@unique([payrollLineId, advanceId])
+  @@index([advanceId])
+}

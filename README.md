@@ -206,6 +206,11 @@ The service runs `scripts/start.js`: it loads the env file and does what the Doc
 ## API documentation (for the frontend)
 
 > **Frontend, read in this order:**
+> 000000. Week 11 (الموارد البشرية والرواتب: salary data, attendance, bonuses / penalties, advances, the payroll; in progress, prompt by prompt):
+>    [`doc/FRONTEND_WEEK11_READ_FIRST.txt`](doc/FRONTEND_WEEK11_READ_FIRST.txt): what is new / changed in Week 11 (PART 0 = changes to screens you already built; its top says the reading order)
+>    [`doc/week11/00-overview.txt`](doc/week11/00-overview.txt): the Week 11 plan: why, the 14 decisions, the formula, the worked example, the story
+>    ([`doc/week11/CHANGES_TO_PREVIOUS_WEEKS.txt`](doc/week11/CHANGES_TO_PREVIOUS_WEEKS.txt): every change Week 11 makes to Week 1–10 modules and docs)
+>    [`doc/week11/hr.txt`](doc/week11/hr.txt): the salary data, the attendance, the bonuses / penalties: every request, answer and error
 > 00000. Week 10 (مصاريف الشراء, landed cost: shipping, customs, clearance … spread over a purchase invoice's stock lines; all 5 tasks done, waiting for the review):
 >    [`doc/FRONTEND_WEEK10_READ_FIRST.txt`](doc/FRONTEND_WEEK10_READ_FIRST.txt): what is new / changed in Week 10 (PART 0 = changes to screens you already built; its top says the reading order)
 >    [`doc/week10/00-overview.txt`](doc/week10/00-overview.txt): the Week 10 plan: why, the 12 decisions, the worked example, the story, the tasks
@@ -260,8 +265,9 @@ The docs are in [`doc/`](doc/), organized by week, with one `.txt` file per modu
 [`doc/week6/00-overview.txt`](doc/week6/00-overview.txt) (Week 6, reports / dashboard / delivery),
 [`doc/week7/00-overview.txt`](doc/week7/00-overview.txt) (Week 7, the fleet),
 [`doc/week8/00-overview.txt`](doc/week8/00-overview.txt) (Week 8, after-sales service),
-[`doc/week9/00-overview.txt`](doc/week9/00-overview.txt) (Week 9, the tax per product and per line), and
-[`doc/week10/00-overview.txt`](doc/week10/00-overview.txt) (Week 10, the landed cost).
+[`doc/week9/00-overview.txt`](doc/week9/00-overview.txt) (Week 9, the tax per product and per line),
+[`doc/week10/00-overview.txt`](doc/week10/00-overview.txt) (Week 10, the landed cost), and
+[`doc/week11/00-overview.txt`](doc/week11/00-overview.txt) (Week 11, HR and payroll).
 
 Every error response has a stable `code` (e.g. `ALREADY_EXISTS`, `NOT_FOUND`) and a `field`. The frontend translates errors with these, not with the English `message`.
 

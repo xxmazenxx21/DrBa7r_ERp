@@ -1,0 +1,191 @@
+HR API Documentation (الموارد البشرية) - Week 11 Prompt 1
+==========================================================
+
+Base URL
+--------
+http://localhost:3000   (the backend runs on your machine with Docker, see README.md)
+
+What is here
+------------
+  A. Salary data           GET / PATCH /employees/:id/salary
+  B. Attendance            POST / GET /attendance, DELETE /attendance/:id
+  C. Bonuses / penalties   POST / GET /employee-adjustments, PATCH / DELETE /:id
+The payroll itself (Prompt 2) reads all of them. The rules and the formula:
+doc/week11/00-overview.txt.
+
+Authentication & access
+-----------------------
+All endpoints require:  Authorization: Bearer <access_token>
+  GET   /employees/:id/salary ......................... payroll.view
+  PATCH /employees/:id/salary ......................... payroll.create
+  GET   /attendance, GET /employee-adjustments ........ attendance.view
+  POST  /attendance, DELETE /attendance/:id,
+  POST / PATCH / DELETE /employee-adjustments ......... attendance.manage
+Default roles: مدير has all 6 HR keys; محاسب has all but attendance.manage (he sees
+the attendance, he doesn't record it); the others none.
+  - no / invalid / expired token -> 401 { "statusCode": 401, "message": "Unauthorized", "error": "Unauthorized", "code": "UNAUTHORIZED", "field": null }
+  - the role lacks the permission -> 403 { "statusCode": 403, "message": "You do not have permission to do this", "error": "Forbidden", "code": "FORBIDDEN", "field": null }
+
+Branch scope (decision 14)
+--------------------------
+A user without branches.all works on the employees of HIS branch only:
+  - a list shows only them (?branchId of another branch -> an empty list);
+  - an id in the URL of another branch's record / employee -> the same 404 as a missing one;
+  - an employeeId of another branch in a body -> 403
+    { "statusCode": 403, "message": "You can only work on your own branch", "error": "Forbidden",
+      "code": "FORBIDDEN", "field": "employeeId" }   (attendance: field "records.N.employeeId")
+(GET /employees itself still lists every branch, as before.)
+
+Response shape: every success is { "message": "...", "data": ... }
+Every error has { statusCode, message, error, code, field }. Unknown fields -> 400.
+
+
+=========================================================
+A. SALARY DATA (بيانات المرتب)
+=========================================================
+Confidential: these 3 numbers are in NO other answer (not in GET /employees,
+GET /employees/:id, POST or PATCH /employees). Base currency, per month.
+  basicSalary         المرتب الأساسي   (0 = he is not in the payroll)
+  allowance           البدل الثابت
+  insuranceDeduction  حصة الموظف في التأمينات (a fixed amount, his share only)
+
+A1) Read
+    GET /employees/:id/salary
+    200:
+    { "message": "Employee salary returned successfully",
+      "data": { "employee": { "id": "cmx...", "code": "EMP-571881", "fullName": "أحمد سمير" },
+                "basicSalary": "3000.00", "allowance": "300.00", "insuranceDeduction": "250.00" } }
+    A new employee -> "0.00" three times.
+
+A2) Change
+    PATCH /employees/:id/salary
+    Body (send only what changes; each a number >= 0, max 2 decimals; null -> 400):
+    { "basicSalary": 3000, "allowance": 300, "insuranceDeduction": 250 }
+    200: "Employee salary updated successfully" + the same data as A1.
+    Audit: ONE line UPDATE, entityType "Employee", with the changes:
+      { "basicSalary": { "from": "0", "to": "3000" }, ... }
+      (so a user with audit.view can read the old and the new salary there).
+    A payroll that is already saved keeps its own copy of the salary.
+
+    Errors (both):
+    - 404 { "message": "Employee with id <id> not found", "code": "NOT_FOUND", "field": null }
+      (missing, deleted, or of another branch for a limited user)
+    - 400 VALIDATION_FAILED field basicSalary: ["basicSalary must not be less than 0"] /
+      ["basicSalary must have at most 2 decimal places"]
+
+
+=========================================================
+B. ATTENDANCE (الحضور)
+=========================================================
+Only the EXCEPTIONS are recorded. A day without a record = the employee was
+present, normally. ONE record per employee and day:
+  PRESENT       حاضر               + lateMinutes and / or overtimeMinutes
+  ABSENT        غياب               deducted
+  PAID_LEAVE    إجازة مدفوعة       not deducted
+  UNPAID_LEAVE  إجازة من غير مرتب  deducted
+
+B1) Record a day (one employee or many)
+    POST /attendance
+    { "date": "2026-11-03",
+      "records": [
+        { "employeeId": "cmx...", "status": "PRESENT", "lateMinutes": 60, "notes": "مواصلات" },
+        { "employeeId": "cmy...", "status": "ABSENT" } ] }
+    - date: required, not after today (Cairo), not before the hire date of any employee sent
+    - records: 1 to 200, each employee once
+      - employeeId: required, an active employee of the user's branch scope
+      - status: required
+      - lateMinutes, overtimeMinutes: whole numbers 0 - 600, default 0; above 0 on PRESENT only
+      - notes: optional, max 250
+    The same employee and day again: the old record is REPLACED (never a second
+    row). A field you don't send goes back to its default, not to the old value.
+    All or nothing: one bad record -> nothing is saved.
+    201:
+    { "message": "Attendance saved successfully",
+      "data": { "created": 1, "updated": 0,
+        "records": [ {                       (in the order you sent them)
+          "id": "cmx...", "employeeId": "cmx...",
+          "date": "2026-11-12T00:00:00.000Z", "status": "PRESENT",
+          "lateMinutes": 15, "overtimeMinutes": 0, "notes": "مواصلات",
+          "createdBy": "<user id>", "createdDate": "...", "modifiedBy": null, "modifiedDate": "...",
+          "employee": { "id": "cmx...", "code": "EMP-571881", "fullName": "أحمد سمير", "branchId": "cmx..." } } ] } }
+    Audit: one line per record, CREATE or UPDATE, entityType "Attendance",
+    entityCode "<employee code> <day>" (e.g. "EMP-571881 2026-11-04").
+
+    Errors (nothing saved):
+    - 400 BAD_REQUEST field date  "date can't be after today"
+    - 400 BAD_REQUEST field date  "date is before the hire date of كريم عادل (2026-11-16)"
+    - 400 BAD_REQUEST field records.0.lateMinutes (or .overtimeMinutes)
+        "lateMinutes is only allowed when status is PRESENT"
+    - 400 BAD_REQUEST field records.1.employeeId "employeeId is repeated: one record per employee"
+    - 400 DOES_NOT_EXIST field records.1.employeeId "records.1.employeeId does not exist"
+    - 403 FORBIDDEN field records.0.employeeId "You can only work on your own branch"
+    - 400 VALIDATION_FAILED, e.g. field records.0.lateMinutes
+        ["records.0.lateMinutes must not be greater than 600"]; field records.0.status
+        ["records.0.status must be one of the following values: PRESENT, ABSENT, PAID_LEAVE, UNPAID_LEAVE"];
+        field records ["records must contain no more than 200 elements"]
+
+B2) List
+    GET /attendance?employeeId&branchId&status&dateFrom&dateTo&page&pageSize
+    - all optional; branchId = the employee's branch; dateFrom / dateTo inclusive
+    - pageSize default 20, max 100
+    200 "Attendance returned successfully", data { items, meta { page, pageSize, total, totalPages } },
+    by date (the oldest first), then the employee's name. An item = a record of B1.
+    e.g. أحمد's November (W11-3), 6 rows:
+      2026-11-03 PRESENT late 60 · 11-04 PRESENT late 30 · 11-10 ABSENT · 11-11 ABSENT ·
+      11-20 PAID_LEAVE · 11-25 PRESENT overtime 240
+
+B3) Delete a record (the day becomes a normal present day)
+    DELETE /attendance/:id
+    200 { "message": "Attendance deleted successfully", "data": null }
+    A REAL delete (not a soft one); the audit line DELETE keeps what it was.
+    404 "Attendance with id <id> not found".
+
+
+=========================================================
+C. BONUSES AND PENALTIES (المكافآت والجزاءات)
+=========================================================
+On one employee and one MONTH ("2026-11" in every request and answer).
+
+C1) Add
+    POST /employee-adjustments
+    { "employeeId": "cmx...", "month": "2026-11", "type": "BONUS", "amount": 200, "reason": "مكافأة جرد" }
+    { "employeeId": "cmx...", "month": "2026-11", "type": "PENALTY", "days": 1, "reason": "تأخير متكرر" }
+    - employeeId: required, active, in the user's branch scope
+    - month: required, "YYYY-MM"
+    - type: BONUS مكافأة | PENALTY جزاء
+    - EXACTLY ONE of: amount (> 0, max 2 decimals) | days (> 0, max 2 decimals, at most
+      999.99; x the employee's day rate when the payroll is computed)
+    - reason: required, max 250
+    201:
+    { "message": "Employee adjustment created successfully",
+      "data": { "id": "cmx...", "employeeId": "cmx...", "month": "2026-11", "type": "BONUS",
+                "amount": "200", "days": null, "reason": "مكافأة جرد",
+                "createdBy": "<user id>", "createdDate": "...", "modifiedBy": null,
+                "modifiedDate": "...", "deletedAt": null,
+                "employee": { "id": "cmx...", "code": "EMP-571881", "fullName": "أحمد سمير", "branchId": "cmx..." } } }
+    Errors:
+    - 400 BAD_REQUEST field amount "Send amount OR days"   (both, or neither)
+    - 400 DOES_NOT_EXIST field employeeId "employeeId does not exist"
+    - 403 FORBIDDEN field employeeId "You can only work on your own branch"
+    - 400 VALIDATION_FAILED: field month ["month must be a month like \"2026-11\" (YYYY-MM)"];
+      field reason ["reason should not be empty"]; field amount ["amount must be a positive number"]
+
+C2) List
+    GET /employee-adjustments?employeeId&branchId&month=2026-11&type&page&pageSize
+    200 "Employee adjustments returned successfully", data { items, meta }, the newest month first.
+
+C3) Change
+    PATCH /employee-adjustments/:id      any of the fields of C1
+    Sending amount clears days and the other way round (both -> "Send amount OR days").
+    200 "Employee adjustment updated successfully". 404 "Employee adjustment with id <id> not found".
+
+C4) Delete (soft)
+    DELETE /employee-adjustments/:id
+    200 { "message": "Employee adjustment deleted successfully", "data": null }
+
+Audit of C: CREATE / UPDATE / DELETE, entityType "EmployeeAdjustment", entityCode
+"<employee code> <month>".
+
+The month lock (decision 10): comes with the payroll (Prompt 2): after the payroll
+of a branch and month is posted, B1, B3, C1, C3 and C4 will answer 400 for that
+month. Today nothing is locked.

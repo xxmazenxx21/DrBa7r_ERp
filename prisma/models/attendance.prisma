@@ -1,0 +1,33 @@
+// Week 11: الموارد البشرية (HR). The attendance EXCEPTIONS of an employee: one
+// row per employee and day. A day WITHOUT a row = a normal present day.
+// POST /attendance replaces the row of the same employee and day (decision 3).
+// doc/week11/hr.txt
+
+// حالة اليوم
+enum AttendanceStatus {
+  PRESENT // حاضر (+ late / overtime minutes)
+  ABSENT // غياب
+  PAID_LEAVE // إجازة مدفوعة (no deduction)
+  UNPAID_LEAVE // إجازة من غير مرتب
+}
+
+// الحضور. No deletedAt: DELETE /attendance/:id is a real delete (+ audit line)
+model Attendance {
+  id              String           @id @default(cuid())
+  employeeId      String // الموظف
+  employee        Employee         @relation(fields: [employeeId], references: [id])
+  date            DateTime         @db.Date // اليوم (<= today, >= the hire date)
+  status          AttendanceStatus // الحالة
+  lateMinutes     Int              @default(0) // دقايق التأخير (PRESENT only, 0 - 600)
+  overtimeMinutes Int              @default(0) // دقايق الإضافي (PRESENT only, 0 - 600)
+  notes           String?          @db.VarChar(250) // ملاحظات
+  createdBy       String // أنشأه (from the token)
+  createdByUser   User             @relation("CreatedAttendances", fields: [createdBy], references: [id])
+  createdDate     DateTime         @default(now()) // تاريخ الإنشاء
+  modifiedBy      String? // عدّله
+  modifiedByUser  User?            @relation("ModifiedAttendances", fields: [modifiedBy], references: [id])
+  modifiedDate    DateTime?        @updatedAt // تاريخ التعديل
+
+  @@unique([employeeId, date])
+  @@index([date])
+}

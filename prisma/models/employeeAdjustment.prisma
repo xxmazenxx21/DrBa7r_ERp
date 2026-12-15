@@ -1,0 +1,29 @@
+// Week 11: المكافآت والجزاءات. A bonus or a penalty of one employee on one
+// MONTH: a fixed amount OR a number of days (x his day rate), never both
+// (decision 5). The payroll of that month reads it. doc/week11/hr.txt
+
+enum AdjustmentType {
+  BONUS // مكافأة
+  PENALTY // جزاء
+}
+
+model EmployeeAdjustment {
+  id             String         @id @default(cuid())
+  employeeId     String // الموظف
+  employee       Employee       @relation(fields: [employeeId], references: [id])
+  month          DateTime       @db.Date // الشهر (always the 1st; "YYYY-MM" in the API)
+  type           AdjustmentType // النوع
+  amount         Decimal?       @db.Decimal(18, 2) // المبلغ (> 0)     -- exactly one of
+  days           Decimal?       @db.Decimal(5, 2) // عدد الأيام (> 0)  -- these two
+  reason         String         @db.VarChar(250) // السبب (required)
+  createdBy      String // أنشأه (from the token)
+  createdByUser  User           @relation("CreatedEmployeeAdjustments", fields: [createdBy], references: [id])
+  createdDate    DateTime       @default(now()) // تاريخ الإنشاء
+  modifiedBy     String? // عدّله
+  modifiedByUser User?          @relation("ModifiedEmployeeAdjustments", fields: [modifiedBy], references: [id])
+  modifiedDate   DateTime?      @updatedAt // تاريخ التعديل
+  deletedAt      DateTime? // تاريخ المسح
+
+  @@index([employeeId, month])
+  @@index([month])
+}

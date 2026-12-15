@@ -2,7 +2,7 @@
 
 ### 0. Login (admin / admin123 is created on an empty database; there is no signup since Week 5 Task 2)
 # -> 201 { "message": "Logged in successfully", "data": { "access_token", "user": { id, username, branchId,
-#    role: { id, name, isSuperAdmin }, permissions: [...sorted; the system administrator gets all 96 (62 in Week 5, 68 in Week 6, 79 in Week 7, 92 in Week 8)] } } }
+#    role: { id, name, isSuperAdmin }, permissions: [...sorted; the system administrator gets all 102 (62 in Week 5, 68 in Week 6, 79 in Week 7, 92 in Week 8, 96 in Week 10)] } } }
 # The token holds { sub, username } only and lasts JWT_EXPIRES_IN (default 12h).
 # @name login
 POST {{baseUrl}}/auth/login
@@ -298,10 +298,12 @@ Authorization: Bearer {{token}}
 # (W4-0 ... W4-24), "WEEK 5 - THE BIG TEST" (W5-0 ... W5-24), "WEEK 6 -
 # THE BIG TEST" (W6-0 ...), "WEEK 7 - THE BIG TEST" (W7-0 ... W7-30) and
 # "WEEK 8 - THE BIG TEST" (W8-0 ... W8-23), "WEEK 9 - THE BIG TEST"
-# (W9-0 ... W9-11) and "WEEK 10 - THE BIG TEST" (W10-0 ... W10-11) come right
-# after it and continue on the same data; the MORE EXAMPLES sections (Weeks 2 - 10)
-# run after the last big-test step, in order,
-# to the end of the file (see their first note).
+# (W9-0 ... W9-11), "WEEK 10 - THE BIG TEST" (W10-0 ... W10-11) and "WEEK 11 -
+# THE BIG TEST" (W11-0 ..., added prompt by prompt) come right after it and
+# continue on the same data; the MORE EXAMPLES sections (Weeks 2 - 10) run after
+# the last big-test step, in order, to the end of the file (see their first
+# note). Until Week 11 Prompt 3 their comments are the numbers right after
+# W10-11 (the Week 11 steps not run).
 # (Self-contained: it does not use the Week 1 requests above.)
 
 ### W2-0 Login (admin / admin123 is created on an empty database)
@@ -884,7 +886,7 @@ Content-Type: application/json
 ###
 @w4token = {{w4login.response.body.$.data.access_token}}
 
-### W4-1 The chart of accounts -> 5 roots (1 الأصول, 2 الخصوم, 3 حقوق الملكية, 4 الإيرادات, 5 المصروفات), 35 accounts (25 before Week 7 Task 1: + the 7 fleet accounts; 32 before Week 8 Task 1: + 5103, 5104, 5207); acc-1101 الخزنة الرئيسية isCash true, systemKey CASH
+### W4-1 The chart of accounts -> 5 roots (1 الأصول, 2 الخصوم, 3 حقوق الملكية, 4 الإيرادات, 5 المصروفات), 37 accounts (25 before Week 7 Task 1: + the 7 fleet accounts; 32 before Week 8 Task 1: + 5103, 5104, 5207; 35 before Week 11 Prompt 1: + 2103, 5208); acc-1101 الخزنة الرئيسية isCash true, systemKey CASH
 # @name w4accounts
 GET {{baseUrl}}/accounts
 Authorization: Bearer {{w4token}}
@@ -1146,7 +1148,7 @@ Authorization: Bearer {{w4token}}
 #              15,050.40 = 15,050.40 · Maadi brush 73 (11 movements) ·
 #              integrity ok true (11 documents with entries) · net profit 146.14.
 
-### W5-0 Login as admin -> 201, data.access_token (@w5token), user.role.isSuperAdmin true, 96 permissions (62 before Week 6 Task 1, 68 before Week 7 Task 1, 79 before Week 8 Task 1, 92 before Week 10 Task 1)
+### W5-0 Login as admin -> 201, data.access_token (@w5token), user.role.isSuperAdmin true, 102 permissions (62 before Week 6 Task 1, 68 before Week 7 Task 1, 79 before Week 8 Task 1, 92 before Week 10 Task 1, 96 before Week 11 Prompt 1)
 # @name w5login
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -1177,7 +1179,7 @@ Authorization: Bearer {{w5token}}
 GET {{baseUrl}}/roles
 Authorization: Bearer {{w5token}}
 
-### W5-3 User mona on role-accountant (محاسب: 63 keys since Week 10 Task 1, 59 since Week 8 Task 1, 48 since Week 7 Task 1, 38 since Week 6 Task 1, 33 before, with branches.all and cost.view, so no branch needed) -> 201, roleId "role-accountant", role.name "محاسب", branchId null
+### W5-3 User mona on role-accountant (محاسب: 68 keys since Week 11 Prompt 1, 63 since Week 10 Task 1, 59 since Week 8 Task 1, 48 since Week 7 Task 1, 38 since Week 6 Task 1, 33 before, with branches.all and cost.view, so no branch needed) -> 201, roleId "role-accountant", role.name "محاسب", branchId null
 # @name w5mona
 POST {{baseUrl}}/users
 Content-Type: application/json
@@ -1287,7 +1289,7 @@ Authorization: Bearer {{w5karim}}
   ]
 }
 
-### W5-12a mona logs in -> 201, token (@w5mona), user.role.name "محاسب", 63 permissions (33 before Week 6 Task 1, 38 before Week 7 Task 1, 48 before Week 8 Task 1, 59 before Week 10 Task 1)
+### W5-12a mona logs in -> 201, token (@w5mona), user.role.name "محاسب", 68 permissions (33 before Week 6 Task 1, 38 before Week 7 Task 1, 48 before Week 8 Task 1, 59 before Week 10 Task 1, 63 before Week 11 Prompt 1)
 # @name w5monaLogin
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -1472,7 +1474,7 @@ Authorization: Bearer {{w5token}}
 # (test/e2e/steps/week6.ts; W6-20 only with E2E_BACKUP=1, because it needs
 # pg_dump 17: on Docker the api image has it).
 
-### W6-0 Login as admin -> 201, data.access_token (@w6token), user.role.isSuperAdmin true, 96 permissions (68 before Week 7 Task 1, 79 before Week 8 Task 1, 92 before Week 10 Task 1)
+### W6-0 Login as admin -> 201, data.access_token (@w6token), user.role.isSuperAdmin true, 102 permissions (68 before Week 7 Task 1, 79 before Week 8 Task 1, 92 before Week 10 Task 1, 96 before Week 11 Prompt 1)
 # @name w6login
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -1670,7 +1672,7 @@ Authorization: Bearer {{w6token}}
 # in doc/week7/week7flow.txt. More cases (negative custody, a surplus, cancel,
 # delete): "WEEK 7 - MORE EXAMPLES", the end of this file.
 
-### W7-0 Login as admin -> 201, data.access_token (@w7token), user.role.isSuperAdmin true, 96 permissions (79 before Week 8 Task 1, 92 before Week 10 Task 1)
+### W7-0 Login as admin -> 201, data.access_token (@w7token), user.role.isSuperAdmin true, 102 permissions (79 before Week 8 Task 1, 92 before Week 10 Task 1, 96 before Week 11 Prompt 1)
 # @name w7login
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -2159,7 +2161,7 @@ Authorization: Bearer {{w7token}}
 # warranty 400.00 · trial balance 19,871.80 = 19,871.80; the last entry
 # JE-2026-000038.
 
-### W8-0 Login as admin -> 201, data.access_token (@w8token), user.role.isSuperAdmin true, 96 permissions (92 before Week 10 Task 1)
+### W8-0 Login as admin -> 201, data.access_token (@w8token), user.role.isSuperAdmin true, 102 permissions (92 before Week 10 Task 1, 96 before Week 11 Prompt 1)
 # @name w8login
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -3522,13 +3524,13 @@ Authorization: Bearer {{w9token}}
 # already gone goes to 5101 (doc/week10/00-overview.txt,
 # doc/week10/landed-cost.txt). The story uses PI-2026-000002 of W9-7 (paste
 # 12 x 20, electric brush 2 x 380, Maadi), all on 2026-12-07.
-# W10-0 the setup (96 permissions); W10-1, W10-2 the draft; W10-3 ... W10-8
+# W10-0 the setup (102 permissions, 96 before Week 11 Prompt 1); W10-1, W10-2 the draft; W10-3 ... W10-8
 # post / cancel; W10-9 ... W10-11 the invoice, the report, the books. The story
 # with its real answers: doc/week10/week10flow.txt. More cases (a DRAFT invoice,
 # another currency, a service line, free goods ...): "WEEK 10 - MORE EXAMPLES" at
 # the end of the file.
 
-### W10-0 Login as admin -> 201, data.access_token (@w10token), user.role.isSuperAdmin true, 96 permissions (92 before Week 10 Task 1)
+### W10-0 Login as admin -> 201, data.access_token (@w10token), user.role.isSuperAdmin true, 102 permissions (92 before Week 10 Task 1, 96 before Week 11 Prompt 1)
 # @name w10login
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -3541,15 +3543,15 @@ Content-Type: application/json
 ###
 @w10token = {{w10login.response.body.$.data.access_token}}
 
-### W10-0 The roles -> 200: مدير 94 keys (90 before), محاسب 63 (59 before; its last 4 = purchase-costs.view / .create / .post / .cancel), بياع 14, أمين مخزن 15, عرض فقط 11 (unchanged, none of the 4 keys)
+### W10-0 The roles -> 200: مدير 100 keys (90 before Week 10, 94 before Week 11 Prompt 1), محاسب 68 (59 / 63; purchase-costs.view / .create / .post / .cancel, right before the 5 HR keys of Week 11), بياع 14, أمين مخزن 15, عرض فقط 11 (unchanged, none of the 4 keys)
 GET {{baseUrl}}/roles
 Authorization: Bearer {{w10token}}
 
-### W10-0 The permissions grouped -> 200, 96 keys; المشتريات 14 (10 before), its last 4: purchase-costs.view «عرض مصاريف الشراء», .create «إنشاء مصاريف الشراء», .post «ترحيل مصاريف الشراء», .cancel «إلغاء مصاريف الشراء»
+### W10-0 The permissions grouped -> 200, 102 keys (96 before Week 11 Prompt 1); المشتريات 14 (10 before), its last 4: purchase-costs.view «عرض مصاريف الشراء», .create «إنشاء مصاريف الشراء», .post «ترحيل مصاريف الشراء», .cancel «إلغاء مصاريف الشراء»
 GET {{baseUrl}}/permissions
 Authorization: Bearer {{w10token}}
 
-### W10-0 The chart of accounts -> 200: the default chart is still 35 accounts (the ids acc-...; decision 12: no new account in Week 10)
+### W10-0 The chart of accounts -> 200: 37 default accounts (the ids acc-...; 35 before Week 11 Prompt 1; decision 12: none of them is of Week 10)
 GET {{baseUrl}}/accounts
 Authorization: Bearer {{w10token}}
 
@@ -3975,6 +3977,343 @@ Authorization: Bearer {{w10token}}
 ### W10-11 The sales report of الأمل by product -> 200: paste totalCost "294.00" (10 x 24.4 + 2 x 25), grossProfit "122.50"; electric "1255.50" (3 x 418.5), "694.50"; totals netSales "2680.00", totalCost "1677.68", grossProfit "1002.32" (the cost follows the averages)
 GET {{baseUrl}}/reports/sales?groupBy=product&dateFrom=2026-12-07&dateTo=2026-12-07&customerId={{w9customer.response.body.$.data.id}}
 Authorization: Bearer {{w10token}}
+
+### =====================================================================
+### WEEK 11 - THE BIG TEST (الموارد البشرية والرواتب: HR and payroll)
+### =====================================================================
+# Runs RIGHT AFTER "WEEK 10 - THE BIG TEST" above (W10-11), on the same database
+# (empty before W2-0: docker compose down -v; docker compose up -d --build).
+# The same steps, in the same order and with the same names, are checked by
+# npm run test:e2e (test/e2e/steps/week11.ts, one it() per "W11-N" step).
+# The idea: two new employees of Maadi, their salary data, the attendance
+# EXCEPTIONS of November (a day without a record = a normal present day), a
+# bonus, an advance taken back in installments, then the payroll of 2026-11
+# (Prompt 2). The decisions: doc/week11/00-overview.txt; the API:
+# doc/week11/hr.txt. The dates are fixed (November 2026), "today" is the real
+# day here and 2026-12-07 in the e2e.
+
+### W11-0 Login as admin -> 201, data.access_token (@w11token), 102 permissions
+# @name w11login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin123"
+}
+
+###
+@w11token = {{w11login.response.body.$.data.access_token}}
+
+### W11-0 The permissions grouped -> 200, 102 keys in 12 groups; الموارد البشرية 6: attendance.view «عرض الحضور», attendance.manage «تسجيل الحضور والجزاءات», payroll.view «عرض الرواتب», payroll.create «إعداد الرواتب», payroll.post «صرف الرواتب», payroll.cancel «إلغاء الرواتب»
+GET {{baseUrl}}/permissions
+Authorization: Bearer {{w11token}}
+
+### W11-0 The roles -> 200: مدير 100 (all 6 HR keys), محاسب 68 (all but attendance.manage), بياع 14, أمين مخزن 15, عرض فقط 11 (none)
+GET {{baseUrl}}/roles
+Authorization: Bearer {{w11token}}
+
+### W11-0 The chart of accounts -> 200, 37 default accounts (the ids acc-...): + acc-2103 «التأمينات الاجتماعية المستحقة» (LIABILITY, under 21) and acc-5208 «الرواتب والأجور» (EXPENSE, under 52)
+GET {{baseUrl}}/accounts
+Authorization: Bearer {{w11token}}
+
+### W11-0 The settings -> 200: payrollDayDivisor 30, workHoursPerDay "8", overtimeMultiplier "1.5"
+GET {{baseUrl}}/settings
+Authorization: Bearer {{w11token}}
+
+### W11-0 Refused: a divisor of 32 -> 400 VALIDATION_FAILED field payrollDayDivisor (1 - 31, a whole number; hours 1 - 24, multiplier 1 - 5, max 2 decimals)
+PATCH {{baseUrl}}/settings
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "payrollDayDivisor": 32
+}
+
+### W11-1 «أحمد سمير», Maadi, hired 2024-03-01 -> 201 (@w11ahmed); the answer has no salary field
+# @name w11ahmed
+POST {{baseUrl}}/employees/branch/{{w2branch.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "fullName": "أحمد سمير",
+  "hireDate": "2024-03-01"
+}
+
+### W11-1 «كريم عادل», Maadi, hired 2026-11-16 -> 201 (@w11kareem)
+# @name w11kareem
+POST {{baseUrl}}/employees/branch/{{w2branch.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "fullName": "كريم عادل",
+  "hireDate": "2026-11-16"
+}
+
+### W11-1 Refused: basicSalary -1 -> 400 VALIDATION_FAILED field basicSalary
+PATCH {{baseUrl}}/employees/{{w11ahmed.response.body.$.data.id}}/salary
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "basicSalary": -1
+}
+
+### W11-1 Refused: the salary is not a field of PATCH /employees/:id -> 400 VALIDATION_FAILED field basicSalary "property basicSalary should not exist"
+PATCH {{baseUrl}}/employees/{{w11ahmed.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "basicSalary": 3000
+}
+
+### W11-1 أحمد's salary data -> 200 "Employee salary updated successfully": 3000.00 / 300.00 / 250.00
+PATCH {{baseUrl}}/employees/{{w11ahmed.response.body.$.data.id}}/salary
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "basicSalary": 3000,
+  "allowance": 300,
+  "insuranceDeduction": 250
+}
+
+### W11-1 كريم's -> 200: 2400.00 / 0.00 / 0.00
+PATCH {{baseUrl}}/employees/{{w11kareem.response.body.$.data.id}}/salary
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "basicSalary": 2400
+}
+
+### W11-1 Read it -> 200: { employee, basicSalary "3000.00", allowance "300.00", insuranceDeduction "250.00" }
+GET {{baseUrl}}/employees/{{w11ahmed.response.body.$.data.id}}/salary
+Authorization: Bearer {{w11token}}
+
+### W11-1 One employee -> 200: NO basicSalary / allowance / insuranceDeduction (nor in any list)
+GET {{baseUrl}}/employees/{{w11ahmed.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-1 sara (بياع: no payroll.view) -> 403 FORBIDDEN
+GET {{baseUrl}}/employees/{{w11ahmed.response.body.$.data.id}}/salary
+Authorization: Bearer {{w6sara}}
+
+### W11-3 أحمد, 2026-11-03: PRESENT, 60 minutes late -> 201 "Attendance saved successfully", created 1, updated 0
+POST {{baseUrl}}/attendance
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "date": "2026-11-03",
+  "records": [
+    { "employeeId": "{{w11ahmed.response.body.$.data.id}}", "status": "PRESENT", "lateMinutes": 60 }
+  ]
+}
+
+### W11-3 2026-11-04: 45 minutes late -> 201, created 1
+POST {{baseUrl}}/attendance
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "date": "2026-11-04",
+  "records": [
+    { "employeeId": "{{w11ahmed.response.body.$.data.id}}", "status": "PRESENT", "lateMinutes": 45 }
+  ]
+}
+
+### W11-3 2026-11-04 again: 30 minutes -> 201, created 0, updated 1 (the row is REPLACED, no second row)
+POST {{baseUrl}}/attendance
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "date": "2026-11-04",
+  "records": [
+    { "employeeId": "{{w11ahmed.response.body.$.data.id}}", "status": "PRESENT", "lateMinutes": 30 }
+  ]
+}
+
+### W11-3 2026-11-10: ABSENT -> 201
+POST {{baseUrl}}/attendance
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "date": "2026-11-10",
+  "records": [
+    { "employeeId": "{{w11ahmed.response.body.$.data.id}}", "status": "ABSENT" }
+  ]
+}
+
+### W11-3 2026-11-11: ABSENT -> 201
+POST {{baseUrl}}/attendance
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "date": "2026-11-11",
+  "records": [
+    { "employeeId": "{{w11ahmed.response.body.$.data.id}}", "status": "ABSENT" }
+  ]
+}
+
+### W11-3 2026-11-20: PAID_LEAVE -> 201 (no deduction)
+POST {{baseUrl}}/attendance
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "date": "2026-11-20",
+  "records": [
+    { "employeeId": "{{w11ahmed.response.body.$.data.id}}", "status": "PAID_LEAVE" }
+  ]
+}
+
+### W11-3 2026-11-25: PRESENT, 240 minutes of overtime -> 201
+POST {{baseUrl}}/attendance
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "date": "2026-11-25",
+  "records": [
+    { "employeeId": "{{w11ahmed.response.body.$.data.id}}", "status": "PRESENT", "overtimeMinutes": 240 }
+  ]
+}
+
+### W11-3 Refused: ABSENT with lateMinutes -> 400 BAD_REQUEST field records.0.lateMinutes "lateMinutes is only allowed when status is PRESENT"
+POST {{baseUrl}}/attendance
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "date": "2026-11-12",
+  "records": [
+    { "employeeId": "{{w11ahmed.response.body.$.data.id}}", "status": "ABSENT", "lateMinutes": 10 }
+  ]
+}
+
+### W11-3 Refused: كريم on 2026-11-10, before his hire -> 400 BAD_REQUEST field date "date is before the hire date of كريم عادل (2026-11-16)"; أحمد's good record is not saved either
+POST {{baseUrl}}/attendance
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "date": "2026-11-10",
+  "records": [
+    { "employeeId": "{{w11ahmed.response.body.$.data.id}}", "status": "ABSENT" },
+    { "employeeId": "{{w11kareem.response.body.$.data.id}}", "status": "ABSENT" }
+  ]
+}
+
+### W11-3 Refused: a day after today -> 400 BAD_REQUEST field date "date can't be after today" (the e2e sends 2026-12-20; here a far day, so it is refused on any day you run it)
+POST {{baseUrl}}/attendance
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "date": "2099-12-20",
+  "records": [
+    { "employeeId": "{{w11ahmed.response.body.$.data.id}}", "status": "ABSENT" }
+  ]
+}
+
+### W11-3 أحمد's November -> 200, 6 rows by date: 03 PRESENT late 60 · 04 PRESENT late 30 · 10 ABSENT · 11 ABSENT · 20 PAID_LEAVE · 25 PRESENT overtime 240
+GET {{baseUrl}}/attendance?employeeId={{w11ahmed.response.body.$.data.id}}&dateFrom=2026-11-01&dateTo=2026-11-30
+Authorization: Bearer {{w11token}}
+
+### W11-3 A record saved by mistake: 2026-11-30 ABSENT -> 201 (@w11extra) ...
+# @name w11extra
+POST {{baseUrl}}/attendance
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "date": "2026-11-30",
+  "records": [
+    { "employeeId": "{{w11ahmed.response.body.$.data.id}}", "status": "ABSENT" }
+  ]
+}
+
+### W11-3 ... and deleted -> 200 "Attendance deleted successfully", data null (a real delete: the day is a normal present day again)
+DELETE {{baseUrl}}/attendance/{{w11extra.response.body.$.data.records[0].id}}
+Authorization: Bearer {{w11token}}
+
+### W11-4 A bonus for أحمد on 2026-11: 200, «مكافأة جرد» -> 201 "Employee adjustment created successfully", month "2026-11", amount "200", days null
+# @name w11bonus
+POST {{baseUrl}}/employee-adjustments
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "employeeId": "{{w11ahmed.response.body.$.data.id}}",
+  "month": "2026-11",
+  "type": "BONUS",
+  "amount": 200,
+  "reason": "مكافأة جرد"
+}
+
+### W11-4 Refused: amount AND days -> 400 BAD_REQUEST field amount "Send amount OR days" (neither -> the same)
+POST {{baseUrl}}/employee-adjustments
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "employeeId": "{{w11ahmed.response.body.$.data.id}}",
+  "month": "2026-11",
+  "type": "BONUS",
+  "amount": 200,
+  "days": 1,
+  "reason": "مكافأة جرد"
+}
+
+### W11-4 Refused: no reason -> 400 VALIDATION_FAILED field reason
+POST {{baseUrl}}/employee-adjustments
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "employeeId": "{{w11ahmed.response.body.$.data.id}}",
+  "month": "2026-11",
+  "type": "BONUS",
+  "amount": 200
+}
+
+### W11-4 A penalty of one day on 2026-10 -> 201 (@w11penalty), amount null, days "1" ...
+# @name w11penalty
+POST {{baseUrl}}/employee-adjustments
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "employeeId": "{{w11ahmed.response.body.$.data.id}}",
+  "month": "2026-10",
+  "type": "PENALTY",
+  "days": 1,
+  "reason": "تأخير متكرر"
+}
+
+### W11-4 ... changed to 50 -> 200 "Employee adjustment updated successfully", amount "50", days null (sending one clears the other)
+PATCH {{baseUrl}}/employee-adjustments/{{w11penalty.response.body.$.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{w11token}}
+
+{
+  "amount": 50
+}
+
+### W11-4 ... and deleted -> 200 "Employee adjustment deleted successfully", data null
+DELETE {{baseUrl}}/employee-adjustments/{{w11penalty.response.body.$.data.id}}
+Authorization: Bearer {{w11token}}
+
+### W11-4 The adjustments -> 200, 1 row: 2026-11 BONUS "200"
+GET {{baseUrl}}/employee-adjustments
+Authorization: Bearer {{w11token}}
 
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after all the big tests; same data)
@@ -6045,8 +6384,8 @@ Content-Type: application/json
 ### 1) The roles screen
 ### ---------------------------------------------------------------------
 
-### The 96 permissions grouped (the checkboxes) -> 200, 11 groups in display order (62 / 8 groups before Week 6 Task 1, 68 / 9 before Week 7 Task 1, 79 / 10 before Week 8 Task 1, 92 / 11 before Week 10 Task 1):
-### البيانات الأساسية (11), المخزن (6), المشتريات (14), المبيعات (10), حركة المخزن (7), الحسابات (19), التقارير (6), الأسطول (11), الصيانة (4), الإدارة (6), خاصة (2)
+### The 102 permissions grouped (the checkboxes) -> 200, 12 groups in display order (62 / 8 groups before Week 6 Task 1, 68 / 9 before Week 7 Task 1, 79 / 10 before Week 8 Task 1, 92 / 11 before Week 10 Task 1, 96 / 11 before Week 11 Prompt 1):
+### البيانات الأساسية (11), المخزن (6), المشتريات (14), المبيعات (10), حركة المخزن (7), الحسابات (19), التقارير (6), الأسطول (11), الصيانة (4), الموارد البشرية (6), الإدارة (6), خاصة (2)
 GET {{baseUrl}}/permissions
 Authorization: Bearer {{ex5token}}
 

@@ -37,7 +37,9 @@ export function isValidLogo(logo: string): boolean {
  * Company settings (إعدادات الشركة, Week 5 Task 7): ONE row, read by every
  * logged-in user (the print header), changed with settings.manage. No create,
  * no delete. defaultTaxPercent is only stored: the frontend puts it in the
- * tax box of a new invoice; no document reads it on the server.
+ * tax box of a new invoice; no document reads it on the server. Week 11: the
+ * 3 payroll numbers (payrollDayDivisor, workHoursPerDay, overtimeMultiplier)
+ * ARE read by the server, when a payroll is computed (Prompt 2).
  */
 @Injectable()
 export class SettingsService {
@@ -84,6 +86,10 @@ export class SettingsService {
           etaActivityCode: dto.etaActivityCode,
           email: dto.email,
           defaultTaxPercent: dto.defaultTaxPercent,
+          // Week 11 (decision 2)
+          payrollDayDivisor: dto.payrollDayDivisor,
+          workHoursPerDay: dto.workHoursPerDay,
+          overtimeMultiplier: dto.overtimeMultiplier,
           logo: dto.logo,
           updatedBy: user.sub,
         },

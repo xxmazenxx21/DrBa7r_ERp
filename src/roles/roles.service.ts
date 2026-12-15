@@ -237,7 +237,7 @@ export class RolesService {
     return ok('Role deleted successfully', null);
   }
 
-  /** The permissions (96 since Week 10 Task 1) grouped, in the order of PERMISSIONS (the roles screen's checkboxes). */
+  /** The permissions (102 since Week 11 Prompt 1) grouped, in the order of PERMISSIONS (the roles screen's checkboxes). */
   permissions() {
     const groups: { group: string; items: { key: string; label: string }[] }[] =
       [];

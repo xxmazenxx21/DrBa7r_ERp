@@ -1,0 +1,40 @@
+// Week 11: سلفة موظف (EA). Money paid to an employee from a cash account, taken
+// back from his salary in monthly installments (decision 6). DRAFT -> POSTED ->
+// CANCELLED. Posting writes the entry (JournalService.recordDocument 'EA':
+// 1107 + employeeId debit / the cash account credit). What was already taken
+// back is NOT stored: it is the sum of its PayrollAdvanceDeduction in POSTED
+// payrolls. doc/week11/hr.txt
+
+model EmployeeAdvance {
+  id                String                    @id @default(cuid())
+  code              String                    @unique // رقم السلفة: EA-2026-000001 (NumberingService, advanceDate)
+  advanceDate       DateTime                  @db.Date // تاريخ السلفة
+  status            DocumentStatus            @default(DRAFT) // الحالة
+  employeeId        String // الموظف
+  employee          Employee                  @relation(fields: [employeeId], references: [id])
+  branchId          String // الفرع (= the employee's, server)
+  branch            Branch                    @relation(fields: [branchId], references: [id])
+  amount            Decimal                   @db.Decimal(18, 2) // المبلغ (> 0)
+  installmentAmount Decimal                   @db.Decimal(18, 2) // القسط الشهري (> 0, <= amount)
+  startMonth        DateTime                  @db.Date // أول شهر خصم (the 1st, >= the advance's month)
+  cashAccountId     String // اتصرفت من (isCash leaf)
+  cashAccount       Account                   @relation("EmployeeAdvanceCash", fields: [cashAccountId], references: [id])
+  notes             String?                   @db.VarChar(500) // ملاحظات
+  postedDate        DateTime? // تاريخ الترحيل
+  postedBy          String? // رحّله
+  postedByUser      User?                     @relation("PostedEmployeeAdvances", fields: [postedBy], references: [id])
+  cancelledDate     DateTime? // تاريخ الإلغاء
+  cancelledBy       String? // ألغاه
+  cancelledByUser   User?                     @relation("CancelledEmployeeAdvances", fields: [cancelledBy], references: [id])
+  createdBy         String // أنشأه (from the token)
+  createdByUser     User                      @relation("CreatedEmployeeAdvances", fields: [createdBy], references: [id])
+  createdDate       DateTime                  @default(now()) // تاريخ الإنشاء
+  modifiedBy        String? // عدّله
+  modifiedByUser    User?                     @relation("ModifiedEmployeeAdvances", fields: [modifiedBy], references: [id])
+  modifiedDate      DateTime?                 @updatedAt // تاريخ التعديل
+  deletedAt         DateTime? // تاريخ المسح (DRAFT only)
+  deductions        PayrollAdvanceDeduction[] // الأقساط اللي اتخصمت (a POSTED payroll's only count)
+
+  @@index([employeeId])
+  @@index([advanceDate])
+}

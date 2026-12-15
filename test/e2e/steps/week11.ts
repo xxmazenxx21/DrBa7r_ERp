@@ -1,0 +1,464 @@
+/**
+ * requests.http "WEEK 11 - THE BIG TEST" (W11-0 ...), step by step, right
+ * after Week 10 (W10-11) on the same data: الموارد البشرية والرواتب (HR and
+ * payroll). Two new employees of Maadi: أحمد سمير (3000 + 300, insurance 250)
+ * and كريم عادل (2400, hired 2026-11-16); their attendance exceptions, a
+ * bonus, an advance in installments, then the payroll of 2026-11
+ * (doc/week11/00-overview.txt, doc/week11/hr.txt).
+ * "Today" is the fixed clock 2026-12-07 (test/e2e/env.ts).
+ * Tokens: w11token (admin, مدير النظام), ctx.w6sara (sara, بياع, Nasr City:
+ * no HR key).
+ * Prompt 1 Part A: W11-0, W11-1, W11-3, W11-4; Part B: W11-2 (the advance).
+ */
+import { expectError, expectStatus, id, list, text, type Json } from '../app';
+import { api, ctx } from '../context';
+
+const post = (path: string, body?: object) =>
+  api().post(path, body, ctx.w11token);
+const patch = (path: string, body: object) =>
+  api().patch(path, body, ctx.w11token);
+const get = async (path: string) => {
+  const res = await api().get(path, ctx.w11token);
+  expectStatus(res, 200);
+  return res.body.data;
+};
+
+/** Every account of the chart (the tree of GET /accounts, flattened). */
+const flatten = (nodes: Json[]): Json[] =>
+  nodes.flatMap((n) => [n, ...flatten(list(n.children ?? []))]);
+
+const SALARY_KEYS = ['basicSalary', 'allowance', 'insuranceDeduction'];
+
+/** The 3 salary numbers of an answer of /employees/:id/salary. */
+const salary = (d: Json) => [d.basicSalary, d.allowance, d.insuranceDeduction];
+
+/** The attendance of an employee: [day, status, late, overtime], oldest first. */
+const attendanceOf = async (employeeId: string) =>
+  list(
+    (await get(`/attendance?employeeId=${employeeId}&pageSize=100`)).items,
+  ).map((a) => [
+    text(a.date).slice(0, 10),
+    a.status,
+    a.lateMinutes,
+    a.overtimeMinutes,
+  ]);
+
+/** The audit lines of an entity type: [action, entityCode], oldest first. */
+const auditOf = async (entityType: string) =>
+  list((await get(`/audit-logs?entityType=${entityType}&pageSize=100`)).items)
+    .map((l) => [l.action, l.entityCode])
+    .reverse();
+
+export function week11(): void {
+  it('W11-0 Login as admin -> 201 (@w11token), 102 permissions; GET /permissions -> 102 keys, the group الموارد البشرية with 6; GET /roles -> مدير 100, محاسب 68, بياع 14, أمين مخزن 15, عرض فقط 11 (مدير has the 6 HR keys, محاسب all but attendance.manage, the others none); GET /accounts -> 37 default accounts: 2103 التأمينات الاجتماعية المستحقة (LIABILITY, under 21) and 5208 الرواتب والأجور (EXPENSE, under 52); GET /settings -> payrollDayDivisor 30, workHoursPerDay 8, overtimeMultiplier 1.5. Refused PATCH /settings: divisor 0 / 32 / 30.5, hours 25, multiplier 0.5 / 1.555, null -> 400 VALIDATION_FAILED on the field', async () => {
+    const res = await api().post('/auth/login', {
+      username: 'admin',
+      password: 'admin123',
+    });
+    expectStatus(res, 201);
+    expect(list(res.body.data.user.permissions)).toHaveLength(102);
+    ctx.w11token = id(res.body.data.access_token);
+
+    const groups = list(await get('/permissions'));
+    expect(groups.flatMap((g) => list(g.items))).toHaveLength(102);
+    const hr = groups.find(
+      (g) => g.group === ('الموارد البشرية' as unknown as Json),
+    )!;
+    const keys = [
+      'attendance.view',
+      'attendance.manage',
+      'payroll.view',
+      'payroll.create',
+      'payroll.post',
+      'payroll.cancel',
+    ];
+    expect(list(hr.items).map((p) => p.key)).toEqual(keys);
+    expect(
+      list(await get('/roles')).map((r) => {
+        const permissions = list(r.permissions).map(text);
+        return [
+          r.id,
+          permissions.length,
+          keys.filter((k) => permissions.includes(k)),
+        ];
+      }),
+    ).toEqual([
+      ['role-superadmin', 0, []], // passes everything
+      ['role-storekeeper', 15, []], // أمين مخزن
+      ['role-sales', 14, []], // بياع
+      ['role-viewer', 11, []], // عرض فقط
+      ['role-accountant', 68, keys.filter((k) => k !== 'attendance.manage')], // محاسب
+      ['role-admin', 100, keys], // مدير
+    ]);
+
+    const defaults = flatten(list(await get('/accounts'))).filter((a) =>
+      text(a.id).startsWith('acc-'),
+    );
+    expect(defaults).toHaveLength(37);
+    expect(
+      defaults
+        .filter((a) => ['acc-2103', 'acc-5208'].includes(text(a.id)))
+        .map((a) => [a.code, a.name, a.type, a.systemKey, a.parentId]),
+    ).toEqual([
+      [
+        '2103',
+        'التأمينات الاجتماعية المستحقة',
+        'LIABILITY',
+        'SOCIAL_INSURANCE_PAYABLE',
+        'acc-21',
+      ],
+      ['5208', 'الرواتب والأجور', 'EXPENSE', 'SALARIES', 'acc-52'],
+    ]);
+
+    const settings = await get('/settings');
+    expect([
+      settings.payrollDayDivisor,
+      settings.workHoursPerDay,
+      settings.overtimeMultiplier,
+    ]).toEqual([30, '8', '1.5']);
+    for (const [field, value] of [
+      ['payrollDayDivisor', 0],
+      ['payrollDayDivisor', 32],
+      ['payrollDayDivisor', 30.5],
+      ['payrollDayDivisor', null],
+      ['workHoursPerDay', 25],
+      ['overtimeMultiplier', 0.5],
+      ['overtimeMultiplier', 1.555],
+    ] as const) {
+      expectError(
+        await patch('/settings', { [field]: value }),
+        400,
+        'VALIDATION_FAILED',
+        field,
+      );
+    }
+    expect(await get('/settings')).toEqual(settings);
+  });
+
+  it('W11-1 POST /employees/branch/:maadi «أحمد سمير» (hired 2024-03-01, @w11ahmed) and «كريم عادل» (hired 2026-11-16, @w11kareem) -> 201; PATCH /employees/:id/salary -> 200: أحمد 3000.00 / 300.00 / 250.00, كريم 2400.00 / 0.00 / 0.00, audit UPDATE Employee with the changes; no /employees answer (POST, PATCH, GET one, the list, the branch list) has basicSalary / allowance / insuranceDeduction. Refused: basicSalary -1 / 10.555 / null, an unknown field -> 400 VALIDATION_FAILED; an unknown employee -> 404; basicSalary in PATCH /employees/:id -> 400; sara (بياع) GET / PATCH .../salary -> 403', async () => {
+    const employee = async (fullName: string, hireDate: string) => {
+      const res = await post(`/employees/branch/${ctx.w2branch}`, {
+        fullName,
+        hireDate,
+      });
+      expectStatus(res, 201);
+      for (const key of SALARY_KEYS)
+        expect(res.body.data).not.toHaveProperty(key);
+      return id(res.body.data.id);
+    };
+    ctx.w11ahmed = await employee('أحمد سمير', '2024-03-01');
+    ctx.w11kareem = await employee('كريم عادل', '2026-11-16');
+    expect(salary(await get(`/employees/${ctx.w11ahmed}/salary`))).toEqual([
+      '0.00',
+      '0.00',
+      '0.00',
+    ]);
+
+    const path = `/employees/${ctx.w11ahmed}/salary`;
+    for (const basicSalary of [-1, 10.555, null]) {
+      expectError(
+        await patch(path, { basicSalary }),
+        400,
+        'VALIDATION_FAILED',
+        'basicSalary',
+      );
+    }
+    expectError(
+      await patch(path, { bonus: 5 }),
+      400,
+      'VALIDATION_FAILED',
+      'bonus',
+    );
+    expectError(
+      await patch('/employees/no-such/salary', { basicSalary: 1 }),
+      404,
+      'NOT_FOUND',
+    );
+    expectError(
+      await patch(`/employees/${ctx.w11ahmed}`, { basicSalary: 3000 }),
+      400,
+      'VALIDATION_FAILED',
+      'basicSalary',
+    );
+    expectError(await api().get(path, ctx.w6sara), 403, 'FORBIDDEN');
+    expectError(
+      await api().patch(path, { basicSalary: 1 }, ctx.w6sara),
+      403,
+      'FORBIDDEN',
+    );
+    expect(salary(await get(path))).toEqual(['0.00', '0.00', '0.00']);
+
+    const ahmed = await patch(path, {
+      basicSalary: 3000,
+      allowance: 300,
+      insuranceDeduction: 250,
+    });
+    expectStatus(ahmed, 200);
+    expect(ahmed.body.message).toBe('Employee salary updated successfully');
+    expect(salary(ahmed.body.data)).toEqual(['3000.00', '300.00', '250.00']);
+    const kareem = await patch(`/employees/${ctx.w11kareem}/salary`, {
+      basicSalary: 2400,
+    });
+    expectStatus(kareem, 200);
+    expect(salary(kareem.body.data)).toEqual(['2400.00', '0.00', '0.00']);
+    const read = await get(path);
+    expect(salary(read)).toEqual(['3000.00', '300.00', '250.00']);
+    expect([read.employee.id, read.employee.fullName]).toEqual([
+      ctx.w11ahmed,
+      'أحمد سمير',
+    ]);
+    const line = list(
+      (await get(`/audit-logs?entityType=Employee&entityId=${ctx.w11ahmed}`))
+        .items,
+    )[0];
+    expect([line.action, line.changes]).toEqual([
+      'UPDATE',
+      {
+        basicSalary: { from: '0', to: '3000' },
+        allowance: { from: '0', to: '300' },
+        insuranceDeduction: { from: '0', to: '250' },
+      },
+    ]);
+
+    // the old answers never show the salary
+    const renamed = await patch(`/employees/${ctx.w11ahmed}`, {
+      jobTitle: 'محاسب مخزن',
+    });
+    expectStatus(renamed, 200);
+    const all = list(await get('/employees'));
+    const branch = list(await get(`/employees/branch/${ctx.w2branch}`));
+    expect([all.length, branch.length]).toEqual([3, 3]); // + سعيد of W7-1
+    for (const e of [
+      renamed.body.data,
+      await get(`/employees/${ctx.w11ahmed}`),
+      ...all,
+      ...branch,
+    ]) {
+      for (const key of SALARY_KEYS) expect(e).not.toHaveProperty(key);
+    }
+  });
+
+  it('W11-3 POST /attendance for أحمد: 11-03 PRESENT late 60 · 11-04 late 45 then again 30 (the row is REPLACED) · 11-10 and 11-11 ABSENT · 11-20 PAID_LEAVE · 11-25 PRESENT overtime 240 -> 201 each, 6 rows, audit 6 CREATE + 1 UPDATE. Refused, nothing saved: ABSENT with lateMinutes -> 400 field records.0.lateMinutes; late 601 -> 400 VALIDATION_FAILED on it; كريم on 2026-11-10 (before his hire) -> 400 field date, even with a good record before him; 2026-12-20 (after today) -> 400 field date; the same employee twice -> 400 field records.1.employeeId; an unknown one -> 400 DOES_NOT_EXIST; records [] -> 400; sara -> 403', async () => {
+    const A = ctx.w11ahmed;
+    const day = (date: string, ...records: object[]) =>
+      post('/attendance', { date, records });
+    const rows: [string, object][] = [
+      ['2026-11-03', { status: 'PRESENT', lateMinutes: 60 }],
+      ['2026-11-04', { status: 'PRESENT', lateMinutes: 45 }],
+      ['2026-11-04', { status: 'PRESENT', lateMinutes: 30 }],
+      ['2026-11-10', { status: 'ABSENT' }],
+      ['2026-11-11', { status: 'ABSENT' }],
+      ['2026-11-20', { status: 'PAID_LEAVE' }],
+      ['2026-11-25', { status: 'PRESENT', overtimeMinutes: 240 }],
+    ];
+    const saved: [Json, Json][] = [];
+    for (const [date, record] of rows) {
+      const res = await day(date, { employeeId: A, ...record });
+      expectStatus(res, 201);
+      expect(res.body.message).toBe('Attendance saved successfully');
+      expect(list(res.body.data.records)).toHaveLength(1);
+      saved.push([res.body.data.created, res.body.data.updated]);
+    }
+    expect(saved).toEqual([
+      [1, 0],
+      [1, 0],
+      [0, 1],
+      [1, 0],
+      [1, 0],
+      [1, 0],
+      [1, 0],
+    ]);
+    const expected = [
+      ['2026-11-03', 'PRESENT', 60, 0],
+      ['2026-11-04', 'PRESENT', 30, 0],
+      ['2026-11-10', 'ABSENT', 0, 0],
+      ['2026-11-11', 'ABSENT', 0, 0],
+      ['2026-11-20', 'PAID_LEAVE', 0, 0],
+      ['2026-11-25', 'PRESENT', 0, 240],
+    ];
+    expect(await attendanceOf(A)).toEqual(expected);
+    expect((await auditOf('Attendance')).map((l) => l[0])).toEqual([
+      'CREATE',
+      'CREATE',
+      'UPDATE',
+      'CREATE',
+      'CREATE',
+      'CREATE',
+      'CREATE',
+    ]);
+
+    const absent = { employeeId: A, status: 'ABSENT' };
+    expectError(
+      await day('2026-11-12', { ...absent, lateMinutes: 10 }),
+      400,
+      'BAD_REQUEST',
+      'records.0.lateMinutes',
+      'lateMinutes is only allowed when status is PRESENT',
+    );
+    expectError(
+      await day('2026-11-12', {
+        employeeId: A,
+        status: 'PRESENT',
+        lateMinutes: 601,
+      }),
+      400,
+      'VALIDATION_FAILED',
+      'records.0.lateMinutes',
+    );
+    expectError(
+      await day('2026-11-10', absent, {
+        employeeId: ctx.w11kareem,
+        status: 'ABSENT',
+      }),
+      400,
+      'BAD_REQUEST',
+      'date',
+      'date is before the hire date of كريم عادل (2026-11-16)',
+    );
+    expectError(
+      await day('2026-12-20', absent),
+      400,
+      'BAD_REQUEST',
+      'date',
+      "date can't be after today",
+    );
+    expectError(
+      await day('2026-11-12', absent, absent),
+      400,
+      'BAD_REQUEST',
+      'records.1.employeeId',
+    );
+    expectError(
+      await day('2026-11-12', absent, {
+        employeeId: 'no-such',
+        status: 'ABSENT',
+      }),
+      400,
+      'DOES_NOT_EXIST',
+      'records.1.employeeId',
+    );
+    expectError(await day('2026-11-12'), 400, 'VALIDATION_FAILED', 'records');
+    expectError(
+      await api().post(
+        '/attendance',
+        { date: '2026-11-12', records: [absent] },
+        ctx.w6sara,
+      ),
+      403,
+      'FORBIDDEN',
+    );
+    expect(await attendanceOf(A)).toEqual(expected);
+    expect((await get('/attendance')).meta.total).toBe(6);
+
+    // the filters, and a delete (the day goes back to a normal present day)
+    const total = async (query: string) =>
+      (await get(`/attendance?${query}`)).meta.total;
+    expect([
+      await total('status=ABSENT'),
+      await total('dateFrom=2026-11-04&dateTo=2026-11-11'),
+      await total(`branchId=${ctx.w2branch}`),
+      await total(`branchId=${ctx.w3nasrBranch}`),
+    ]).toEqual([2, 3, 6, 0]);
+    const extra = await day('2026-11-30', absent);
+    expectStatus(extra, 201);
+    const extraId = id(list(extra.body.data.records)[0].id);
+    const gone = await api().delete(`/attendance/${extraId}`, ctx.w11token);
+    expectStatus(gone, 200);
+    expect(gone.body).toEqual({
+      message: 'Attendance deleted successfully',
+      data: null,
+    });
+    expectError(
+      await api().delete(`/attendance/${extraId}`, ctx.w11token),
+      404,
+      'NOT_FOUND',
+    );
+    expect(await attendanceOf(A)).toEqual(expected);
+  });
+
+  it('W11-4 POST /employee-adjustments for أحمد, month 2026-11, BONUS, amount 200, «مكافأة جرد» -> 201, month "2026-11", days null; audit CREATE. Refused, nothing saved: amount AND days -> 400 field amount "Send amount OR days"; neither -> the same; no reason / a blank one -> 400 VALIDATION_FAILED field reason; month 2026-11-01 -> 400 field month; amount 0 -> 400 field amount; an unknown employee -> 400 DOES_NOT_EXIST field employeeId; sara -> 403. A penalty in days: PATCH days -> amount clears days; DELETE -> soft, 404 after', async () => {
+    const body = (rest: object = {}) => ({
+      employeeId: ctx.w11ahmed,
+      month: '2026-11',
+      type: 'BONUS',
+      amount: 200,
+      reason: 'مكافأة جرد',
+      ...rest,
+    });
+    const bonus = await post('/employee-adjustments', body());
+    expectStatus(bonus, 201);
+    const d = bonus.body.data;
+    expect([d.month, d.type, d.amount, d.days, d.reason]).toEqual([
+      '2026-11',
+      'BONUS',
+      '200',
+      null,
+      'مكافأة جرد',
+    ]);
+    expect(d.employee.fullName).toBe('أحمد سمير');
+
+    for (const [rest, code, field] of [
+      [{ days: 1 }, 'BAD_REQUEST', 'amount'],
+      [{ amount: undefined }, 'BAD_REQUEST', 'amount'],
+      [{ amount: 0 }, 'VALIDATION_FAILED', 'amount'],
+      [{ reason: undefined }, 'VALIDATION_FAILED', 'reason'],
+      [{ reason: '  ' }, 'VALIDATION_FAILED', 'reason'],
+      [{ month: '2026-11-01' }, 'VALIDATION_FAILED', 'month'],
+      [{ employeeId: 'no-such' }, 'DOES_NOT_EXIST', 'employeeId'],
+    ] as [object, string, string][]) {
+      expectError(
+        await post('/employee-adjustments', body(rest)),
+        400,
+        code,
+        field,
+      );
+    }
+    expectError(
+      await api().post('/employee-adjustments', body(), ctx.w6sara),
+      403,
+      'FORBIDDEN',
+    );
+
+    // a penalty of one day on 2026-10, changed to an amount, then deleted
+    const penalty = await post(
+      '/employee-adjustments',
+      body({ type: 'PENALTY', month: '2026-10', amount: undefined, days: 1 }),
+    );
+    expectStatus(penalty, 201);
+    const path = `/employee-adjustments/${id(penalty.body.data.id)}`;
+    expect([penalty.body.data.amount, penalty.body.data.days]).toEqual([
+      null,
+      '1',
+    ]);
+    const changed = await patch(path, { amount: 50 });
+    expectStatus(changed, 200);
+    expect([changed.body.data.amount, changed.body.data.days]).toEqual([
+      '50',
+      null,
+    ]);
+    expectError(
+      await patch(path, { amount: null }),
+      400,
+      'BAD_REQUEST',
+      'amount',
+      'Send amount OR days',
+    );
+    expectStatus(await api().delete(path, ctx.w11token), 200);
+    expectError(await api().delete(path, ctx.w11token), 404, 'NOT_FOUND');
+    expectError(await patch(path, { amount: 1 }), 404, 'NOT_FOUND');
+
+    const left = await get('/employee-adjustments');
+    expect(list(left.items).map((a) => [a.month, a.type, a.amount])).toEqual([
+      ['2026-11', 'BONUS', '200'],
+    ]);
+    expect((await get('/employee-adjustments?month=2026-10')).meta.total).toBe(
+      0,
+    );
+    expect((await auditOf('EmployeeAdjustment')).map((l) => l[0])).toEqual([
+      'CREATE',
+      'CREATE',
+      'UPDATE',
+      'DELETE',
+    ]);
+  });
+}

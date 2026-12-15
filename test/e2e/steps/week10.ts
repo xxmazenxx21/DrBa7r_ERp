@@ -119,7 +119,7 @@ const flatten = (nodes: Json[]): Json[] =>
   nodes.flatMap((n) => [n, ...flatten(list(n.children ?? []))]);
 
 export function week10(): void {
-  it('W10-0 Login as admin -> 201 (@w10token), 96 permissions; GET /roles -> مدير 94, محاسب 63, بياع 14, أمين مخزن 15, عرض فقط 11 (مدير and محاسب have the 4 purchase-costs keys, the others none); GET /permissions -> 96 keys, المشتريات 14; the default chart still 35 accounts (decision 12: no new account)', async () => {
+  it('W10-0 Login as admin -> 201 (@w10token), 102 permissions (96 before Week 11 Prompt 1); GET /roles -> مدير 100, محاسب 68 (94 / 63 before Week 11 Prompt 1), بياع 14, أمين مخزن 15, عرض فقط 11 (مدير and محاسب have the 4 purchase-costs keys, the others none); GET /permissions -> 102 keys, المشتريات 14; the default chart 37 accounts (35 before Week 11 Prompt 1; none of them is of Week 10, decision 12)', async () => {
     const res = await api().post('/auth/login', {
       username: 'admin',
       password: 'admin123',
@@ -127,7 +127,7 @@ export function week10(): void {
     expectStatus(res, 201);
     const user = res.body.data.user;
     expect(user.role.isSuperAdmin).toBe(true);
-    expect(list(user.permissions)).toHaveLength(96); // 92 before Week 10 Task 1
+    expect(list(user.permissions)).toHaveLength(102); // 92 before Week 10 Task 1, 96 before Week 11 Prompt 1
     ctx.w10token = id(res.body.data.access_token);
 
     const roles = await api().get('/roles', ctx.w10token);
@@ -152,20 +152,21 @@ export function week10(): void {
       ['role-storekeeper', 15, 0], // أمين مخزن
       ['role-sales', 14, 0], // بياع
       ['role-viewer', 11, 0], // عرض فقط
-      ['role-accountant', 63, 4], // محاسب (59 before Week 10 Task 1)
-      ['role-admin', 94, 4], // مدير (90 before Week 10 Task 1)
+      ['role-accountant', 68, 4], // محاسب (59 before Week 10 Task 1, 63 before Week 11 Prompt 1)
+      ['role-admin', 100, 4], // مدير (90 before Week 10 Task 1, 94 before Week 11 Prompt 1)
     ]);
-    // the new keys are at the END of the stored lists (appended by the migration)
+    // the new keys were appended by the migration: right before the 5 of Week 11
+    // (the last 4 of the list before Week 11 Prompt 1)
     const accountant = list(roles.body.data).find(
       (r) => r.id === ('role-accountant' as unknown as Json),
     )!;
-    expect(list(accountant.permissions).slice(-4).map(text)).toEqual(keys);
+    expect(list(accountant.permissions).slice(-9, -5).map(text)).toEqual(keys);
 
     const permissions = await api().get('/permissions', ctx.w10token);
     expectStatus(permissions, 200);
     const groups = list(permissions.body.data);
     const all = groups.flatMap((g) => list(g.items));
-    expect(all).toHaveLength(96); // 92 before Week 10 Task 1
+    expect(all).toHaveLength(102); // 92 before Week 10 Task 1, 96 before Week 11 Prompt 1
     const purchases = groups.find(
       (g) => g.group === ('المشتريات' as unknown as Json),
     )!;
@@ -186,7 +187,7 @@ export function week10(): void {
     const defaults = flatten(list(chart.body.data)).filter((a) =>
       text(a.id).startsWith('acc-'),
     );
-    expect(defaults).toHaveLength(35); // no new account in Week 10
+    expect(defaults).toHaveLength(37); // no new account in Week 10; 35 before Week 11 Prompt 1
   });
 
   it('W10-1 POST /supplier «شركة السريع للشحن» -> 201 (@w10shipper). Refused POST /purchase-costs (nothing saved, no LC number used): an unknown purchaseInvoiceId -> 400 DOES_NOT_EXIST; costDate 2026-12-06 (before the invoice) -> 400 BAD_REQUEST field costDate; cashAccountId AND supplierId -> 400 field cashAccountId; neither -> 400 field cashAccountId; cashAccountId acc-1104 (not a cash account) -> 400 field cashAccountId; lines [] -> 400 VALIDATION_FAILED field lines; amount 0 -> 400 VALIDATION_FAILED field lines.0.amount', async () => {

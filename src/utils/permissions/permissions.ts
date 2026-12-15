@@ -2,13 +2,13 @@
  * Week 5: THE list of permissions (الصلاحيات) and the 6 default roles.
  *
  * - A permission is a fixed string key in code (62 in Week 5, 68 since Week 6 Task 1, 79 since
- *   Week 7 Task 1, 92 since Week 8 Task 1, 96 since Week 10 Task 1). A role
+ *   Week 7 Task 1, 92 since Week 8 Task 1, 96 since Week 10 Task 1, 102 since Week 11 Prompt 1). A role
  *   (AppRole table) is a set of keys, edited from the roles screen; there are no per-user
  *   exceptions (decision 3).
  * - Never write a permission string by hand outside this file: always `P.X`.
  * - The migration `week5_setup` INSERTs the Week 5 roles, then `week6_permissions` appends the
- *   6 Week 6 keys, `week7_fleet` the 11 Week 7 keys, `week8_service` the 13 Week 8 keys and
- *   `week10_landed_cost` the 4 Week 10 keys (only where missing): together they give exactly
+ *   6 Week 6 keys, `week7_fleet` the 11 Week 7 keys, `week8_service` the 13 Week 8 keys,
+ *   `week10_landed_cost` the 4 Week 10 keys and `week11_hr` the 6 Week 11 keys (only where missing): together they give exactly
  *   `DEFAULT_ROLES`;
  *   `permissions.spec.ts` checks that the SQL and this file agree.
  * - `role-superadmin` has `isSuperAdmin: true` and passes every check, so its `permissions` stay [].
@@ -120,6 +120,14 @@ export const P = {
   MAINTENANCE_DELIVER: 'maintenance.deliver',
   MAINTENANCE_CANCEL: 'maintenance.cancel',
 
+  // الموارد البشرية (6, Week 11 Prompt 1). The advances are under the payroll keys.
+  ATTENDANCE_VIEW: 'attendance.view',
+  ATTENDANCE_MANAGE: 'attendance.manage',
+  PAYROLL_VIEW: 'payroll.view',
+  PAYROLL_CREATE: 'payroll.create',
+  PAYROLL_POST: 'payroll.post',
+  PAYROLL_CANCEL: 'payroll.cancel',
+
   // الإدارة (6)
   USERS_MANAGE: 'users.manage',
   ROLES_MANAGE: 'roles.manage',
@@ -151,11 +159,12 @@ const G = {
   REPORTS: 'التقارير', // Week 6 Task 1
   FLEET: 'الأسطول', // Week 7 Task 1
   MAINTENANCE: 'الصيانة', // Week 8 Task 1
+  HR: 'الموارد البشرية', // Week 11 Prompt 1
   ADMIN: 'الإدارة',
   SPECIAL: 'خاصة',
 } as const;
 
-/** The 96 permissions, in display order (GET /permissions groups them in this order). */
+/** The 102 permissions, in display order (GET /permissions groups them in this order). */
 export const PERMISSIONS: PermissionInfo[] = [
   { key: P.BRANCHES_MANAGE, group: G.MASTER, label: 'إدارة الفروع' },
   { key: P.WAREHOUSES_MANAGE, group: G.MASTER, label: 'إدارة المخازن' },
@@ -450,6 +459,17 @@ export const PERMISSIONS: PermissionInfo[] = [
     group: G.MAINTENANCE,
     label: 'إلغاء أوامر الصيانة',
   },
+  // Week 11 Prompt 1: HR (attendance, adjustments, salary data, advances, payroll), right after الصيانة
+  { key: P.ATTENDANCE_VIEW, group: G.HR, label: 'عرض الحضور' },
+  {
+    key: P.ATTENDANCE_MANAGE,
+    group: G.HR,
+    label: 'تسجيل الحضور والجزاءات',
+  },
+  { key: P.PAYROLL_VIEW, group: G.HR, label: 'عرض الرواتب' },
+  { key: P.PAYROLL_CREATE, group: G.HR, label: 'إعداد الرواتب' },
+  { key: P.PAYROLL_POST, group: G.HR, label: 'صرف الرواتب' },
+  { key: P.PAYROLL_CANCEL, group: G.HR, label: 'إلغاء الرواتب' },
 
   { key: P.USERS_MANAGE, group: G.ADMIN, label: 'إدارة المستخدمين' },
   { key: P.ROLES_MANAGE, group: G.ADMIN, label: 'إدارة الأدوار والصلاحيات' },
@@ -476,8 +496,8 @@ export interface DefaultRole {
 /**
  * The 6 default roles (fixed ids). The migration `week5_setup` INSERTs them with their Week 5
  * keys; `week6_permissions` appends the Week 6 keys, `week7_fleet` the Week 7 keys,
- * `week8_service` the Week 8 keys and `week10_landed_cost` the Week 10 keys (each at the END of
- * its list below, in the order of those migrations, so a new database stores exactly these
+ * `week8_service` the Week 8 keys, `week10_landed_cost` the Week 10 keys and `week11_hr` the
+ * Week 11 keys (each at the END of its list below, in the order of those migrations, so a new database stores exactly these
  * arrays).
  */
 export const DEFAULT_ROLES: DefaultRole[] = [
@@ -490,7 +510,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
   },
 
   // مدير: every key except users.manage and roles.manage (Week 5: 60 of 62, Week 6: 66 of 68, Week 7: 77 of 79, Week 8: 90 of 92,
-  // Week 10: 94 of 96)
+  // Week 10: 94 of 96, Week 11: 100 of 102)
   {
     id: 'role-admin',
     name: 'مدير',
@@ -502,6 +522,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
 
   // محاسب: 7 + 8 + 2 + 12 + 4 = 33 (Week 5) + 5 report keys (Week 6) + 10 fleet keys (Week 7) = 48
   // + 11 (Week 8) = 59 + the 4 purchase-costs keys (Week 10) = 63
+  // + attendance.view + the 4 payroll keys (Week 11) = 68
   {
     id: 'role-accountant',
     name: 'محاسب',
@@ -575,6 +596,12 @@ export const DEFAULT_ROLES: DefaultRole[] = [
       P.PURCHASE_COSTS_CREATE,
       P.PURCHASE_COSTS_POST,
       P.PURCHASE_COSTS_CANCEL,
+      // Week 11 Prompt 1 (every HR key but attendance.manage)
+      P.ATTENDANCE_VIEW,
+      P.PAYROLL_VIEW,
+      P.PAYROLL_CREATE,
+      P.PAYROLL_POST,
+      P.PAYROLL_CANCEL,
     ],
   },
 

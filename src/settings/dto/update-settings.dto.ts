@@ -1,5 +1,6 @@
 import {
   IsEmail,
+  IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -14,8 +15,8 @@ import { MaxDecimalPlaces } from '../../utils/validation/max-decimal-places';
 
 /**
  * PATCH /settings (Week 5 Task 7). Every field optional; send only what
- * changes. null clears an optional text; companyName and defaultTaxPercent
- * can't be null (their columns are NOT NULL).
+ * changes. null clears an optional text; companyName, defaultTaxPercent
+ * and the 3 payroll numbers can't be null (their columns are NOT NULL).
  */
 export class UpdateSettingsDto {
   @IsOptionalNotNull()
@@ -73,6 +74,33 @@ export class UpdateSettingsDto {
   @Min(0)
   @Max(100)
   defaultTaxPercent?: number; // الضريبة الافتراضية
+
+  // Week 11 (decision 2): the numbers of the payroll.
+  // أجر اليوم = (الأساسي + البدل) / الرقم ده (1 - 31, default 30)
+  @IsOptionalNotNull()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(31)
+  payrollDayDivisor?: number;
+
+  // ساعات العمل في اليوم (1 - 24, max 2 decimals, default 8)
+  @IsOptionalNotNull()
+  @Type(() => Number)
+  @IsNumber()
+  @MaxDecimalPlaces(2)
+  @Min(1)
+  @Max(24)
+  workHoursPerDay?: number;
+
+  // ساعة الإضافي بكام ساعة (1 - 5, max 2 decimals, default 1.5)
+  @IsOptionalNotNull()
+  @Type(() => Number)
+  @IsNumber()
+  @MaxDecimalPlaces(2)
+  @Min(1)
+  @Max(5)
+  overtimeMultiplier?: number;
 
   // "data:image/png;base64,..." or "data:image/jpeg;base64,...", up to 500KB
   // after decoding (checked by SettingsService: 400 BAD_REQUEST field logo).

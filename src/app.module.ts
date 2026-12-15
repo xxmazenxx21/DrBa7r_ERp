@@ -43,6 +43,8 @@ import { CashTransfersModule } from './cash-transfers/cash-transfers.module';
 import { ScrapNotesModule } from './scrap-notes/scrap-notes.module';
 import { MaintenanceOrdersModule } from './maintenance-orders/maintenance-orders.module';
 import { PurchaseCostsModule } from './purchase-costs/purchase-costs.module';
+import { AttendanceModule } from './attendance/attendance.module';
+import { EmployeeAdjustmentsModule } from './employee-adjustments/employee-adjustments.module';
 import { JwtModule, type JwtSignOptions } from '@nestjs/jwt';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthGuard } from './guards/auth.guard';
@@ -126,6 +128,8 @@ function jwtExpiresIn(configService: ConfigService) {
     ScrapNotesModule,
     MaintenanceOrdersModule,
     PurchaseCostsModule, // Week 10: مصاريف الشراء (landed cost)
+    AttendanceModule, // Week 11: الحضور
+    EmployeeAdjustmentsModule, // Week 11: المكافآت والجزاءات
   ],
   controllers: [AppController],
   providers: [

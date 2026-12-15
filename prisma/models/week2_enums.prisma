@@ -45,6 +45,9 @@ enum DocumentType {
   MO // أمر صيانة      (Maintenance Order)
   // Week 10
   LC // مصاريف شراء    (Landed Cost)
+  // Week 11
+  EA // سلفة موظف      (Employee Advance)
+  PY // مسير رواتب     (Payroll)
 }
 
 // One stock movement line = one entry in the item card (كارت الصنف)

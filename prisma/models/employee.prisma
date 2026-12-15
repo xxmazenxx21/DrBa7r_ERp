@@ -13,12 +13,24 @@ model Employee {
   drivingLicenseNumber String?   @db.VarChar(30) // رقم رخصة القيادة
   drivingLicenseExpiry DateTime? @db.Date // تاريخ انتهاء الرخصة
 
+  // Week 11: بيانات المرتب (decision 1). NEVER in a /employees answer (SALARY_OMIT
+  // in employees.service.ts): only GET / PATCH /employees/:id/salary show them.
+  basicSalary        Decimal @default(0) @db.Decimal(18, 2) // المرتب الأساسي
+  allowance          Decimal @default(0) @db.Decimal(18, 2) // البدل الثابت
+  insuranceDeduction Decimal @default(0) @db.Decimal(18, 2) // حصته الشهرية في التأمينات
+
   vehicles          Vehicle[]          @relation("VehicleDriver") // العربيات اللي هو سواقها
   vehicleExpenses   VehicleExpense[]   @relation("VehicleExpenseDriver") // مصروفات العربيات (السواق)
   vehicleDays       VehicleDay[]       @relation("VehicleDayDriver") // يوميات العربيات (السواق)
   journalLines      JournalLine[] // سطور القيود على 1107 (employeeId)
   vouchers          Voucher[] // سندات طرفها الموظف (partyType EMPLOYEE)
   maintenanceOrders MaintenanceOrder[] @relation("MaintenanceTechnician") // أوامر صيانة هو فنيها (Week 8)
+
+  // Week 11
+  attendances  Attendance[] // استثناءات الحضور
+  adjustments  EmployeeAdjustment[] // المكافآت والجزاءات
+  advances     EmployeeAdvance[] // السلف
+  payrollLines PayrollLine[] // سطوره في مسيرات الرواتب
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt

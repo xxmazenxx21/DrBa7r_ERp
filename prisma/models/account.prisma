@@ -38,5 +38,9 @@ model Account {
   // Week 10
   purchaseCostsCash   PurchaseCost[]   @relation("PurchaseCostCash") // مصاريف الشراء اللي اتدفعت منه
 
+  // Week 11
+  employeeAdvancesCash EmployeeAdvance[] @relation("EmployeeAdvanceCash") // السلف اللي اتصرفت منه
+  payrollsCash         Payroll[]         @relation("PayrollCash") // المسيرات اللي اتصرفت منه
+
   @@index([parentId])
 }

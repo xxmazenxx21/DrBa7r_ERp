@@ -1,0 +1,154 @@
+FRONTEND - READ THIS FIRST (Week 11 backend changes: HR and payroll, الموارد البشرية والرواتب)
+==============================================================================================
+
+>>> Check the "Last update" line below after every pull.
+
+Last update: Week 11 Prompt 1 Part A (setup, salary data, attendance, bonuses and
+penalties): the 6 new permissions, 3 new settings, 2 new accounts (PART 0), the
+salary tab of the employee and 2 new screens (PART 1).
+
+HOW TO READ WEEK 11 (in this order):
+  1. PART 0 below: the changes to the screens you already built (Weeks 1 - 10).
+  2. doc/week11/00-overview.txt: why, the 14 decisions, the formula, the worked
+     example (November of أحمد and كريم), the story.
+  3. PART 1 below + doc/week11/hr.txt: the new screens and their API.
+  The same steps as requests: requests.http "WEEK 11 - THE BIG TEST".
+
+Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks).
+Week 10 stays in doc/FRONTEND_WEEK10_READ_FIRST.txt.
+
+
+=====================================================================
+PART 0 - CHANGES TO SCREENS YOU ALREADY BUILT (Week 1 - 10)
+=====================================================================
+Every Week 11 task that changes an OLD behavior adds ONE entry here, numbered
+0.N, newest last: the screen, the request, BEFORE / AFTER with the exact
+body, what you must do and a suggested Arabic message.
+
+THE CHECKLIST (every old screen that changes in Week 11, and its entries):
+  [ ] roles screen (the permission checkboxes) ...... 0.1
+  [ ] settings screen ............................... 0.2
+  [ ] chart of accounts ............................. 0.3 (2 new rows)
+  [ ] employee screen ............................... 0.4 (nothing changes in it)
+  [ ] audit log screen .............................. 0.5 (2 new entity types)
+
+
+0.1 Roles screen - a new group الموارد البشرية with 6 permissions (Prompt 1 Part A)
+------------------------------------------------------------------------------------
+Request: GET /permissions, GET /roles, GET /auth/me (unchanged requests).
+BEFORE: 96 keys in 11 groups; the default roles had مدير 94, محاسب 63, بياع 14,
+        أمين مخزن 15, عرض فقط 11.
+AFTER:  102 keys in 12 groups; the new group الموارد البشرية (between الصيانة and
+        الإدارة):
+          { "key": "attendance.view",   "label": "عرض الحضور" }
+          { "key": "attendance.manage", "label": "تسجيل الحضور والجزاءات" }
+          { "key": "payroll.view",      "label": "عرض الرواتب" }
+          { "key": "payroll.create",    "label": "إعداد الرواتب" }
+          { "key": "payroll.post",      "label": "صرف الرواتب" }
+          { "key": "payroll.cancel",    "label": "إلغاء الرواتب" }
+        The default roles: مدير 100 (all 6), محاسب 68 (all but attendance.manage),
+        the others unchanged. A role edited on the roles screen keeps its edit:
+        the update only ADDS the missing keys to مدير and محاسب.
+What you must do: nothing if the checkboxes are built from GET /permissions. Show
+the new screens only to a user who has their .view key.
+
+
+0.2 Settings screen - 3 new fields (Prompt 1 Part A)
+----------------------------------------------------
+Request: GET /settings, PATCH /settings (the same permissions).
+BEFORE: no payroll field.
+AFTER:  the settings object also has
+          "payrollDayDivisor": 30,        عدد أيام الشهر في حساب المرتب (a whole number 1 - 31)
+          "workHoursPerDay": "8",         ساعات العمل في اليوم (1 - 24, max 2 decimals)
+          "overtimeMultiplier": "1.5"     معامل الساعة الإضافية (1 - 5, max 2 decimals)
+        PATCH accepts them one by one, null -> 400. Out of range:
+        { "statusCode": 400, "message": ["payrollDayDivisor must not be greater than 31"],
+          "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "payrollDayDivisor" }
+What you must do: a section «إعدادات الرواتب» with the 3 inputs.
+Suggested Arabic: «عدد أيام الشهر من 1 إلى 31» · «ساعات العمل من 1 إلى 24» ·
+«معامل الساعة الإضافية من 1 إلى 5».
+
+
+0.3 Chart of accounts - 2 new system accounts (Prompt 1 Part A)
+---------------------------------------------------------------
+Request: GET /accounts (unchanged request).
+BEFORE: 35 default accounts.
+AFTER:  37:
+          acc-2103  2103  التأمينات الاجتماعية المستحقة  LIABILITY  under 21  SOCIAL_INSURANCE_PAYABLE
+          acc-5208  5208  الرواتب والأجور                EXPENSE    under 52  SALARIES
+        The code is the next free one under the parent (another number if the
+        client already used 2103 / 5208): use the ids, never the codes. Like every
+        system account they can't be deleted.
+        Paying the insurance to the authority later = a normal payment voucher with
+        partyType ACCOUNT on acc-2103 (no new screen).
+What you must do: nothing (the tree comes from the backend).
+
+
+0.4 Employee screen - no change in its answers (Prompt 1 Part A)
+----------------------------------------------------------------
+GET /employees, GET /employees/:id, GET /employees/branch/:branchId, POST and PATCH
+answer exactly what they answered before: the salary is NOT there, because it is
+confidential. It has its own endpoint and permission (PART 1 A). Sending
+basicSalary in PATCH /employees/:id -> 400 "property basicSalary should not exist".
+
+
+0.5 Audit log screen - 2 new entity types (Prompt 1 Part A)
+-----------------------------------------------------------
+Request: GET /audit-logs?entityType=... (unchanged request).
+AFTER:  entityType can also be "Attendance" «حضور» and "EmployeeAdjustment" «مكافأة / جزاء».
+        A salary change is an UPDATE of "Employee" with the old and the new numbers:
+        whoever has audit.view sees them there (give that permission with care).
+What you must do: add the labels to your entity-type dropdown.
+
+
+=====================================================================
+PART 1 - SETUP AND ATTENDANCE (Prompt 1 Part A)
+=====================================================================
+The API with every body, answer and error: doc/week11/hr.txt.
+
+A. Employee screen: a new tab «بيانات المرتب»
+---------------------------------------------
+  Show it only with payroll.view; its save button only with payroll.create.
+  GET /employees/:id/salary -> fill 3 number inputs:
+    المرتب الأساسي (basicSalary) · البدل الثابت (allowance) · التأمينات (insuranceDeduction)
+  PATCH /employees/:id/salary with what changed.
+  Hint under the first input: «لو المرتب الأساسي صفر الموظف مش هيظهر في مسير الرواتب».
+
+B. New screen «الحضور والانصراف» (attendance.view; the buttons attendance.manage)
+---------------------------------------------------------------------------------
+  Tell the user clearly: «سجّل الاستثناءات بس: اللي مش متسجل يعتبر حاضر».
+  Recording a day:
+    1. the user picks a date (max = today);
+    2. the table lists the employees (GET /employees, filter by branch on your side),
+       every row starts as «حاضر» with empty minutes;
+    3. load what is already recorded that day: GET /attendance?dateFrom=D&dateTo=D&pageSize=100
+       and fill the rows (keep the record id);
+    4. the status dropdown: حاضر PRESENT · غياب ABSENT · إجازة مدفوعة PAID_LEAVE ·
+       إجازة من غير مرتب UNPAID_LEAVE. The 2 inputs «دقايق التأخير» and «دقايق الإضافي»
+       (0 - 600) are enabled on حاضر only;
+    5. save: ONE POST /attendance with the changed rows only (max 200 per request).
+       A row that went back to a plain «حاضر» and has a record id: DELETE /attendance/:id.
+  Sending an employee again for the same day REPLACES his old record, so always send
+  the whole row (status, both minutes, notes), not only what changed.
+  All or nothing: on an error nothing was saved. field "records.2.lateMinutes" = the
+  third row you sent.
+  The history: GET /attendance with the filters employee, branch, status, from / to.
+
+C. New screen «المكافآت والجزاءات» (attendance.view; the buttons attendance.manage)
+-----------------------------------------------------------------------------------
+  List: GET /employee-adjustments (filters employee, branch, month, type).
+  Form: the employee · the month (a month picker, sent "2026-11") · مكافأة BONUS /
+  جزاء PENALTY · a switch «مبلغ» / «أيام» that shows ONE input · السبب (required).
+  Send only the one the user chose: both, or neither -> 400 field amount.
+  "days" is turned into money when the payroll is computed (days x his day rate).
+
+D. Suggested Arabic messages
+----------------------------
+  code / field                              message
+  BAD_REQUEST date "... after today"        «ماينفعش تسجل حضور ليوم لسه ماجاش»
+  BAD_REQUEST date "... hire date ..."      «التاريخ قبل تاريخ تعيين الموظف»
+  BAD_REQUEST records.N.lateMinutes         «التأخير والإضافي للحاضر بس»
+  BAD_REQUEST records.N.employeeId          «الموظف متكرر في نفس اليوم»
+  BAD_REQUEST amount "Send amount OR days"  «اكتب مبلغ أو عدد أيام، واحد منهم بس»
+  VALIDATION_FAILED reason                  «اكتب السبب»
+  FORBIDDEN ...employeeId                   «الموظف ده مش في فرعك»

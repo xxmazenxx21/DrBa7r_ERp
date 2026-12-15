@@ -18,6 +18,10 @@
  * Week 8 Task 1 (migration `week8_service`): 3 more (the scrap, the warranty,
  * the bank charges), 23 in all; the same rule for their codes (5103 / 5104 /
  * 5207 on the default chart).
+ *
+ * Week 11 Prompt 1 (migration `week11_hr`): 2 more (the social insurance we
+ * owe, the salaries), 25 in all; the same rule for their codes (2103 / 5208
+ * on the default chart).
  */
 export const SystemAccount = {
   CASH: 'CASH', // 1101 الخزنة الرئيسية (also the cash box of a branch without cashAccountId)
@@ -45,6 +49,9 @@ export const SystemAccount = {
   SCRAP_EXPENSE: 'SCRAP_EXPENSE', // 5103 الهالك والتالف
   WARRANTY_EXPENSE: 'WARRANTY_EXPENSE', // 5104 مصروفات الضمان
   BANK_CHARGES: 'BANK_CHARGES', // 5207 مصروفات بنكية (the fee of a cash transfer)
+  // Week 11 Prompt 1: the payroll
+  SOCIAL_INSURANCE_PAYABLE: 'SOCIAL_INSURANCE_PAYABLE', // 2103 التأمينات الاجتماعية المستحقة
+  SALARIES: 'SALARIES', // 5208 الرواتب والأجور
 } as const;
 export type SystemAccount = (typeof SystemAccount)[keyof typeof SystemAccount];
 
@@ -73,6 +80,8 @@ export const SYSTEM_ACCOUNT_IDS: Readonly<Record<SystemAccount, string>> = {
   SCRAP_EXPENSE: 'acc-5103',
   WARRANTY_EXPENSE: 'acc-5104',
   BANK_CHARGES: 'acc-5207',
+  SOCIAL_INSURANCE_PAYABLE: 'acc-2103',
+  SALARIES: 'acc-5208',
 };
 
 /**

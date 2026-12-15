@@ -13,6 +13,7 @@ import { CurrentUser } from '../decorators/current-user.decorator';
 import { EmployeesService } from './employees.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
+import { UpdateSalaryDto } from './dto/update-salary.dto';
 import {
   Permissions,
   PermissionsAny,
@@ -53,6 +54,23 @@ export class EmployeesController {
   @PermissionsAny(P.REPORTS_ACCOUNTS, P.REPORTS_FLEET)
   statement(@Param('id') id: string, @Query() query: StatementQueryDto) {
     return this.employeesService.statement(id, query);
+  }
+
+  // بيانات المرتب (Week 11, decision 1): confidential, so its own endpoints
+  @Get(':id/salary')
+  @Permissions(P.PAYROLL_VIEW)
+  findSalary(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.employeesService.findSalary(id, user);
+  }
+
+  @Patch(':id/salary')
+  @Permissions(P.PAYROLL_CREATE)
+  updateSalary(
+    @Param('id') id: string,
+    @Body() dto: UpdateSalaryDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.employeesService.updateSalary(id, dto, user);
   }
 
   @Get(':id')

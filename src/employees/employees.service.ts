@@ -25,6 +25,41 @@ import { StatementQueryDto } from '../utils/dto/statement-query.dto';
 import { AuditAction } from '../../generated/prisma/enums.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { AuthUser } from '../guards/auth.guard';
+import { branchWhere } from '../utils/permissions/branch-scope';
+import { UpdateSalaryDto } from './dto/update-salary.dto';
+
+/**
+ * Week 11 decision 1: the salary is confidential. Every read / write that
+ * answers an Employee row uses this `omit`, so the 3 fields NEVER appear in an
+ * old /employees answer; only /employees/:id/salary (payroll.view /
+ * payroll.create) shows them.
+ */
+export const SALARY_OMIT = {
+  basicSalary: true,
+  allowance: true,
+  insuranceDeduction: true,
+} satisfies Prisma.EmployeeOmit;
+
+/** What /employees/:id/salary reads. */
+const salarySelect = {
+  id: true,
+  code: true,
+  fullName: true,
+  branchId: true,
+  basicSalary: true,
+  allowance: true,
+  insuranceDeduction: true,
+} satisfies Prisma.EmployeeSelect;
+
+type SalaryRow = Prisma.EmployeeGetPayload<{ select: typeof salarySelect }>;
+
+/** { employee, basicSalary "3000.00", allowance "300.00", insuranceDeduction "250.00" } */
+const salaryView = (e: SalaryRow) => ({
+  employee: { id: e.id, code: e.code, fullName: e.fullName },
+  basicSalary: money(e.basicSalary),
+  allowance: money(e.allowance),
+  insuranceDeduction: money(e.insuranceDeduction),
+});
 
 @Injectable()
 export class EmployeesService {
@@ -64,6 +99,7 @@ export class EmployeesService {
             : undefined,
           branchId,
         },
+        omit: SALARY_OMIT,
       });
       await this.audit.log(tx, {
         user,
@@ -82,6 +118,7 @@ export class EmployeesService {
     await this.assertBranch(branchId);
     const employees = await this.prisma.employee.findMany({
       where: { branchId, deletedAt: null },
+      omit: SALARY_OMIT,
       orderBy: { createdAt: 'desc' },
     });
     return ok('Employees returned successfully', employees);
@@ -96,6 +133,7 @@ export class EmployeesService {
     if (branchId) await this.assertBranch(branchId);
     const employees = await this.prisma.employee.findMany({
       where: { deletedAt: null, ...(branchId && { branchId }) },
+      omit: SALARY_OMIT,
       orderBy: { createdAt: 'desc' },
     });
     const balances =
@@ -117,6 +155,7 @@ export class EmployeesService {
   private async getActive(id: string) {
     const employee = await this.prisma.employee.findFirst({
       where: { id, deletedAt: null },
+      omit: SALARY_OMIT,
     });
     if (!employee) {
       throw new NotFoundException(`Employee with id ${id} not found`);
@@ -181,6 +220,7 @@ export class EmployeesService {
             ? toDate(dto.drivingLicenseExpiry)
             : dto.drivingLicenseExpiry,
         },
+        omit: SALARY_OMIT,
       });
       await this.audit.log(tx, {
         user,
@@ -194,6 +234,64 @@ export class EmployeesService {
       return after;
     });
     return ok('Employee updated successfully', employee);
+  }
+
+  // ------------------------------------------------------------ salary data (Week 11)
+
+  /** The active employee in the user's branch scope (decision 14), or 404. */
+  private async getSalary(
+    db: Prisma.TransactionClient,
+    id: string,
+    user: AuthUser,
+  ): Promise<SalaryRow> {
+    const employee = await db.employee.findFirst({
+      where: { id, deletedAt: null, ...branchWhere(user) },
+      select: salarySelect,
+    });
+    if (!employee) {
+      throw new NotFoundException(`Employee with id ${id} not found`);
+    }
+    return employee;
+  }
+
+  /** GET /employees/:id/salary (payroll.view): his 3 salary numbers, base currency. */
+  async findSalary(id: string, user: AuthUser) {
+    return ok(
+      'Employee salary returned successfully',
+      salaryView(await this.getSalary(this.prisma, id, user)),
+    );
+  }
+
+  /**
+   * PATCH /employees/:id/salary (payroll.create): only the fields sent; ONE
+   * audit line UPDATE Employee with the changes. A saved payroll keeps its
+   * own snapshot: the new salary counts from the next calculation.
+   */
+  async updateSalary(id: string, dto: UpdateSalaryDto, user: AuthUser) {
+    const after = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT 1 FROM "Employee" WHERE "id" = ${id} FOR NO KEY UPDATE`;
+      const before = await this.getSalary(tx, id, user);
+      const updated = await tx.employee.update({
+        where: { id },
+        data: {
+          basicSalary: dto.basicSalary,
+          allowance: dto.allowance,
+          insuranceDeduction: dto.insuranceDeduction,
+        },
+        select: salarySelect,
+      });
+      await this.audit.log(tx, {
+        user,
+        action: AuditAction.UPDATE,
+        entityType: 'Employee',
+        entityId: id,
+        entityCode: updated.code,
+        branchId: updated.branchId,
+        changes: auditChanges(before, updated),
+      });
+      return updated;
+    });
+    return ok('Employee salary updated successfully', salaryView(after));
   }
 
   async remove(id: string, user: AuthUser) {
