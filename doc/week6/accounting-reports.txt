@@ -296,6 +296,9 @@ Where it comes from (ONE accountTotals() groupBy + one query per document type):
   matchesLedger          Σ taxValue of SI + SR = outputTax AND Σ of PI + PR = inputTax.
                          false = a VAT line that no document explains (e.g. a manual
                          entry on 2102 / 1105): show "الضريبة في المستندات مش مطابقة للقيود".
+  The purchase costs     (مصاريف الشراء LC, Week 10) carry no tax (decision 12): they are not in
+                         documents[] and change no number here. The day of the Week 10 story,
+                         2026-12-07 (W10-11): outputTax 293.65 · inputTax 33.60 · matchesLedger true.
 MORE EXAMPLES:
   ?dateFrom=2026-12-01&dateTo=2026-12-31 -> one document SI-2026-000004 2026-12-01
     342.00 / 47.88; outputTax 47.88 · inputTax 0.00 · netVat 47.88 · taxableSales
@@ -416,6 +419,16 @@ Errors (besides 401 / 403):
 
 
 ---------------------------------------------------------
+THE BOOKS CHECK (GET /accounts/integrity, doc/week4/statements.txt) AND WEEK 10
+-------------------------------------------------------------------------------
+Since Week 10 Task 4 DOCUMENTS_HAVE_ENTRIES also counts the purchase costs (مصاريف الشراء,
+type "LC"): a POSTED one must have its entry, a CANCELLED one its entry + the reversal.
+After the Week 10 story (W10-11): ok true, 37 documents (34 at the end of Week 9 +
+SI-2026-000010, LC-2026-000001 cancelled, LC-2026-000002), inventory total 2737.06 /
+2737.04, difference 0.02.
+In the income statement the costs of the goods ALREADY SOLD are in 5101 (costOfSales),
+and the difference of a cancelled purchase cost in 5102.
+
 THE WEEK 6 STORY (requests.http "WEEK 6 - THE BIG TEST", token @w6mona)
 ---------------------------------------------------------
   W6-11a mona (محاسب) logs in: her 38 keys include reports.accounts

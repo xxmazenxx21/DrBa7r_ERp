@@ -12,6 +12,7 @@ import { PurchaseCostsService } from './purchase-costs.service';
 import { CreatePurchaseCostDto } from './dto/create-purchase-cost.dto';
 import { UpdatePurchaseCostDto } from './dto/update-purchase-cost.dto';
 import { PurchaseCostQueryDto } from './dto/purchase-cost-query.dto';
+import { PurchaseCostSummaryQueryDto } from './dto/purchase-cost-summary-query.dto';
 import { Permissions } from '../decorators/permissions.decorator';
 import { P } from '../utils/permissions/permissions';
 import { CurrentUser } from '../decorators/current-user.decorator';
@@ -19,7 +20,8 @@ import type { AuthUser } from '../guards/auth.guard';
 
 /**
  * /purchase-costs (مصاريف الشراء, numbers LC-2026-000001, Week 10): the
- * DRAFT side (Task 2) + post / cancel (Task 3: the stock and the entry).
+ * DRAFT side (Task 2) + post / cancel (Task 3: the stock and the entry) +
+ * the summary report (Task 4; static, so before :id).
  */
 @Controller('purchase-costs')
 export class PurchaseCostsController {
@@ -35,6 +37,15 @@ export class PurchaseCostsController {
   @Permissions(P.PURCHASE_COSTS_VIEW)
   findAll(@Query() query: PurchaseCostQueryDto, @CurrentUser() user: AuthUser) {
     return this.costs.findAll(query, user);
+  }
+
+  @Get('summary')
+  @Permissions(P.PURCHASE_COSTS_VIEW)
+  summary(
+    @Query() query: PurchaseCostSummaryQueryDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.costs.summary(query, user);
   }
 
   @Get(':id')

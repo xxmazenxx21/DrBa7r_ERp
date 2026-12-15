@@ -1,8 +1,9 @@
-PURCHASE COSTS (مصاريف الشراء, LC) - Week 10 Tasks 2 (the draft) and 3 (post / cancel)
+PURCHASE COSTS (مصاريف الشراء, LC) - Week 10 Tasks 2 (the draft), 3 (post / cancel) and 4 (the summary)
 =========================================================================================
 
 Access (Week 5 permissions, see doc/week5/permissions.txt):
   GET /purchase-costs, GET /purchase-costs/:id            : purchase-costs.view
+  GET /purchase-costs/summary                              : purchase-costs.view
   POST /purchase-costs, PATCH / DELETE /purchase-costs/:id : purchase-costs.create
   POST /purchase-costs/:id/post                            : purchase-costs.post
   POST /purchase-costs/:id/cancel                          : purchase-costs.cancel
@@ -165,7 +166,8 @@ GET /purchase-costs   (purchase-costs.view)
 Query (all optional) + page, pageSize:
   status             DRAFT | POSTED | CANCELLED
   purchaseInvoiceId  the documents of one invoice (the invoice screen's «مصاريف الشراء» tab)
-  supplierId         the supplier paid on credit (the payee)
+  supplierId         the supplier paid on credit (the payee). In GET /purchase-costs/summary the
+                     same name means the supplier of the GOODS (see there)
   branchId           (a scoped user: only his own; another -> an empty list)
   dateFrom, dateTo   costDate, inclusive ("2026-12-01")
   search             part of the code or the reference (any case)
@@ -173,6 +175,49 @@ Query (all optional) + page, pageSize:
 first (costDate, then createdDate). An item = the header + purchaseInvoice
 { id, code } + branch / warehouse + cashAccount / supplier (no lines, no
 allocations).
+
+
+GET /purchase-costs/summary   (purchase-costs.view)   تقرير مصاريف الشراء (Task 4)
+----------------------------------------------------------------------------------
+Query (all optional):
+  dateFrom, dateTo   costDate, inclusive, YYYY-MM-DD (no dates = everything)
+  branchId           a scoped user: none or his own -> his branch only
+  supplierId         the supplier of the GOODS (the purchase INVOICE's supplier); a
+                     deleted supplier is accepted (a report looks back)
+
+  !! supplierId means two different things on the two endpoints (on purpose):
+     GET /purchase-costs?supplierId          the PAYEE: who was paid on credit (السريع, the
+                                             shipping company). Paid in cash -> no supplier.
+     GET /purchase-costs/summary?supplierId  the supplier of the GOODS (النيل): "how much do
+                                             the goods of this supplier cost us on top",
+                                             paid in cash or on credit, to anyone.
+     What a shipping / clearing company charged on credit is in its own statement
+     (GET /supplier/:id/statement), so the summary has no payee filter.
+
+Only the POSTED documents count (a DRAFT, CANCELLED or deleted one doesn't).
+200 "Purchase costs summary returned successfully" (W10-10, 2026-12-07):
+  "data": {
+    "count": 1,                           عدد المستندات
+    "totalAmount": "250.00",              إجمالي المصاريف
+    "stockCost": "92.50",                 اللي راح على المخزون (1104) يوم الترحيل
+    "cogsCost": "157.50",                 اللي راح على تكلفة المبيعات (5101) يوم الترحيل
+    "byType": [                           بالبند: the enum order, only the types with an amount
+      { "type": "CUSTOMS",   "amount": "200.00" },
+      { "type": "CLEARANCE", "amount": "50.00" } ],
+    "byInvoice": [                        بالفاتورة: one row per purchase invoice, by code
+      { "purchaseInvoiceId": "...", "code": "PI-2026-000002",
+        "supplierName": "شركة النيل للأدوات", "amount": "250.00" } ]
+  }
+Every amount is a string with 2 decimals; not paginated. stockCost + cogsCost
+= totalAmount = the sum of byType = the sum of byInvoice. Nothing in the
+period -> count 0, "0.00" and empty lists.
+Without cost.view: stockCost and cogsCost are ABSENT; the rest stays.
+Errors:
+  dateFrom after dateTo                 -> 400 BAD_REQUEST field dateTo "dateTo must be on or after dateFrom"
+  a bad date                            -> 400 VALIDATION_FAILED
+  branchId missing or deleted           -> 404 NOT_FOUND "Branch with id <id> not found"
+  another branch (a scoped user)        -> 403 FORBIDDEN field branchId "You can only work on your own branch"
+  supplierId that never existed         -> 404 NOT_FOUND "Supplier with id <id> not found"
 
 
 GET /purchase-costs/:id   (purchase-costs.view)
@@ -275,6 +320,11 @@ What a purchase cost changes elsewhere
     points to it: 400 BAD_REQUEST field status "This invoice has N POSTED
     purchase cost(s): cancel them first" (cancel the purchase costs first).
     A purchase return stays allowed.
+  - The purchase invoice's answer (GET /purchase-invoices/:id and every answer
+    with one invoice) has landedCost, and on every line landedCost /
+    landedUnitCost, from its POSTED purchase costs (Task 4;
+    doc/week10/landed-cost.txt section 12).
+  - GET /accounts/integrity checks their entries (Task 4).
   - A supplier used by a POSTED or CANCELLED purchase cost: his
     openingBalance is locked and he can't be deleted ("Supplier is used by N
     purchase cost(s) and cannot be deleted"). A DRAFT one doesn't block; posting
@@ -321,3 +371,14 @@ The example of Task 3 (the big test, W10-3 ... W10-8)
          Cancel again -> 409.
   W10-8  LC-2026-000003 (loading 30 to النيل, QUANTITY: 25.71 / 4.29) DRAFT,
          deleted -> GET 404; no entry, no movement.
+
+
+The example of Task 4 (the big test, W10-9 ... W10-11)
+------------------------------------------------------
+  W10-9   GET /purchase-invoices/<PI-2> -> landedCost 250.00; paste 60.00 / 25,
+          electric 190.00 / 475.
+  W10-10  GET /purchase-costs/summary of 2026-12-07 -> the answer above.
+          supplierId النيل -> the same; السريع (the payee of LC-1) -> count 0;
+          Nasr City -> count 0; sara -> 403.
+  W10-11  the trial balance 24,414.11 = 24,414.11; integrity ok, 37 documents;
+          the VAT report of the day 293.65 / 33.60, no purchase cost in it.

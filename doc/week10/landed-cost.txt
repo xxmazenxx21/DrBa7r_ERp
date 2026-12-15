@@ -8,8 +8,10 @@ doc/week10/00-overview.txt.
 The code: src/purchase-costs/landed-cost.ts (the pure rules, no database,
 + landed-cost.spec.ts), src/stock/stock.service.ts (addCost, removeCost,
 movementsAfter, + stock.service.spec.ts), src/purchase-costs/
-purchase-costs.service.ts (post / cancel, Task 3) and
-src/journal/purchase-cost-entries.ts (the entry, + its spec, Task 3).
+purchase-costs.service.ts (post / cancel, Task 3),
+src/journal/purchase-cost-entries.ts (the entry, + its spec, Task 3),
+src/purchase-costs/invoice-landed-cost.ts and purchase-cost-summary.ts (the
+purchase invoice and the summary, pure, + their specs, Task 4).
 
 Rounding words used below:
   m2(x) = x rounded to 2 decimals, half up (money)
@@ -264,3 +266,82 @@ cancel gives back.
   W10-6  cancel PI-2      400 "This invoice has 2 POSTED purchase cost(s): cancel them first"
   W10-7  cancel LC-1      JE-2026-000045  1104 Cr 55.50, 2101 Dr 150, 5102 Cr 94.50   السريع 0.00
   W10-8  LC-2026-000003 DRAFT (loading 30 by QUANTITY: 25.71 / 4.29), deleted: no entry, no movement
+
+
+12) On the invoice (Task 4): GET /purchase-invoices/:id
+-------------------------------------------------------
+Every answer that returns ONE purchase invoice (GET /:id, create, PATCH,
+post, cancel, and "invoice" of a quotation's convert-to-invoice) has 3 new
+fields. They are COMPUTED when the invoice is read, never stored, from its
+POSTED purchase costs only (a DRAFT or a CANCELLED one doesn't count):
+
+  field                    what                                                       PI-2 of the story
+  landedCost               the sum of the costs' totalAmount                          "250.00"
+  lines[].landedCost       the sum of the line's allocations                          "60.00" / "190.00"
+  lines[].landedUnitCost   q4(stockUnitCost + landedCost / baseQuantity)              "25" / "475"
+                           = «القطعة كلفتني كام لحد ما دخلت المخزن»
+
+  paste 20 + 60 / 12 = 25 · electric 380 + 190 / 2 = 475.
+
+  - No POSTED purchase cost: landedCost "0.00" everywhere, landedUnitCost =
+    stockUnitCost.
+  - A SERVICE line: landedCost "0.00", landedUnitCost null.
+  - A DRAFT invoice: "0.00" and null (stockUnitCost is known at the post).
+  - A CANCELLED invoice: "0.00" and stockUnitCost (it can only be cancelled
+    when no POSTED purchase cost points to it).
+  - landedUnitCost is in the BASE currency, like stockUnitCost (unitCost is in
+    the invoice's currency).
+  - The 3 names are cost keys: absent without cost.view.
+  - ONE read of the purchase costs for the whole invoice, not one per line.
+    The LIST of invoices doesn't change.
+
+landedUnitCost is NOT the average. It says what a piece of THIS invoice cost.
+The average (paste 25, electric 437.5 after W10-7) is what a sale takes: it
+also mixes the older goods and depends on what was sold before the cost came.
+The paste's 25 = 25 is a coincidence of the story; the electric brush shows
+the difference: 475 against 437.5.
+
+
+13) The summary (Task 4): GET /purchase-costs/summary
+-----------------------------------------------------
+How much the purchases cost on top of their price, in a period. POSTED
+purchase costs only, by costDate (LC-1 cancelled, LC-3 deleted: not counted):
+
+  count 1 · totalAmount 250.00 = stockCost 92.50 + cogsCost 157.50
+  byType     CUSTOMS 200.00 · CLEARANCE 50.00     (the enum order, only the types with an amount)
+  byInvoice  PI-2026-000002 شركة النيل للأدوات 250.00    (one row per invoice, by code)
+
+stockCost / cogsCost = how the costs were split ON THE DAY THEY WERE POSTED
+(the stored allocations). What was on the stock then may have been sold since:
+this is not the value still in the warehouse today.
+?supplierId = the supplier of the GOODS (the purchase invoice's), owner
+decision: "how much do the goods of this supplier cost us on top", paid in
+cash or on credit. It is NOT the payee like in GET /purchase-costs?supplierId:
+what a shipping company charged on credit is in its own statement (2101).
+The API: doc/week10/purchase-costs.txt.
+
+
+14) The other reports (Task 4: checked, nothing changed in their code)
+----------------------------------------------------------------------
+  - The item card and GET /stock-movements show the 2 new types as they are
+    (quantity 0, the value in totalCost, the new avgCostAfter). The paste in
+    Maadi, the last 5 rows (W10-9): PURCHASE +12 (40 @ 23.5) · LANDED_COST
+    0 / +36.00 (24.4) · SALE -10 / -244.00 (24.4) · LANDED_COST 0 / +45.00
+    (25.9) · LANDED_COST_CANCEL 0 / -27.00 (25).
+  - The sales report: the cost of a sale is the average at its post, so the
+    cost and the profit follow the purchase costs by themselves. الأمل on
+    2026-12-07 (W10-11): paste 294.00 (10 x 24.4 of SI-10 + 2 x 25), electric
+    1,255.50 (3 x 418.5); net 2,680.00, cost 1,677.68, profit 1,002.32.
+    What a purchase cost sends DIRECTLY to 5101 (LC-2: 157.50, the goods
+    already sold) or a cancel to 5102 (LC-1: 94.50) belongs to no sale: it is
+    in the income statement, not in the profit of the sales report. A cost
+    entered before the sale is the way to see it in the profit of each sale.
+  - The VAT report doesn't see the purchase costs (decision 12: no tax on
+    them): the day's outputTax 293.65 (+ 49.00 of SI-10), inputTax 33.60 (as in
+    Week 9), matchesLedger true, no LC in its documents.
+  - GET /accounts/integrity counts them (DOCUMENTS_HAVE_ENTRIES): a POSTED one
+    has its entry, a CANCELLED one its entry + the reversal: 37 documents after
+    the story (34 + SI-10, LC-1, LC-2). INVENTORY_VALUE: Maadi 2,480.70 in the
+    books / 2,480.68 worked out (0.02), total 2,737.06 / 2,737.04 (0.02): the
+    same 0.02 as before Week 10.
+  - The trial balance (W10-11): 24,414.11 = 24,414.11, the movement 48,840.69.

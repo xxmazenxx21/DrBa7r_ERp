@@ -3,7 +3,10 @@ FRONTEND - READ THIS FIRST (Week 10 backend changes: landed cost, مصاريف �
 
 >>> Check the "Last update" line below after every pull.
 
-Last update: Week 10 Task 3 (post / cancel): the buttons «ترحيل» and «إلغاء»
+Last update: Week 10 Task 4 (the invoice, the summary, the books): 2 new
+columns on the purchase invoice screen and its print, the new report «تقرير
+مصاريف الشراء» (PART 4; PART 0 0.7, 0.8).
+Task 3 (post / cancel): the buttons «ترحيل» and «إلغاء»
 of «مصاريف الشراء» (PART 3; the API in doc/week10/purchase-costs.txt), the
 filled allocation columns, the 2 item-card rows. Old screens: the purchase
 invoice cancel has a new refusal (PART 0 0.4), the supplier delete /
@@ -22,7 +25,8 @@ HOW TO READ WEEK 10 (in this order):
      lines and what happens to the stock (with the examples).
   4. PART 1 below: the permissions.
   5. PART 2 and PART 3 below + doc/week10/purchase-costs.txt: the new screen
-     and its API (the draft, then post / cancel).
+     and its API (the draft, then post / cancel); PART 4: the purchase invoice
+     screen and the report.
   6. requests.http "WEEK 10 - THE BIG TEST" (the same steps as the e2e).
 
 Who may call every endpoint: doc/week5/permissions.txt (it lists all weeks).
@@ -44,6 +48,8 @@ THE CHECKLIST (every old screen that changes in Week 10, and its entries):
   [ ] purchase invoice screen: the cancel button ..... 0.4
   [ ] supplier screen: delete + opening balance ...... 0.5
   [ ] chart of accounts: delete a cash account ....... 0.6 (message unchanged)
+  [ ] purchase invoice screen + its print ............ 0.7 (+ PART 4)
+  [ ] books check screen (integrity) ................. 0.8 (a label)
 
 
 0.1 Roles screen - 4 new permissions in المشتريات (Task 1)
@@ -154,6 +160,39 @@ BEFORE / AFTER: a cash account (cash box / bank) used by a POSTED or
         the EXISTING refusal (like a vehicle expense):
           400 BAD_REQUEST field id "This account has journal entries and can't be deleted"
 What you must do: nothing new (the message you already show).
+
+
+0.7 Purchase invoice screen and its print - the landed cost (Task 4)
+--------------------------------------------------------------------
+Request: GET /purchase-invoices/:id, and every answer with ONE invoice: POST,
+PATCH, /:id/post, /:id/cancel, and data.invoice of
+POST /purchase-quotations/:id/convert-to-invoice (unchanged requests).
+BEFORE: { ..., "lines": [ { ..., "stockUnitCost": "20", ... } ], "taxes": [...] }
+AFTER:  the same + 3 new fields (nothing removed or renamed). PI-2026-000002:
+          { ...,
+            "lines": [
+              { ..., "product": { "name": "معجون نعناع" }, "baseQuantity": "12",
+                "stockUnitCost": "20",  "landedCost": "60.00",  "landedUnitCost": "25" },
+              { ..., "product": { "name": "فرشة كهربائية" }, "baseQuantity": "2",
+                "stockUnitCost": "380", "landedCost": "190.00", "landedUnitCost": "475" } ],
+            "taxes": [...],
+            "landedCost": "250.00" }
+        No purchase cost: landedCost "0.00", landedUnitCost = stockUnitCost. A
+        SERVICE line or a DRAFT invoice: landedUnitCost null. The LIST
+        (GET /purchase-invoices) doesn't change.
+What you must do: show the 2 columns (PART 4). Don't send the 3 fields back in
+a PATCH (400 "property landedCost should not exist").
+Suggested Arabic: «نصيب المصاريف» / «التكلفة الواصلة للقطعة».
+
+
+0.8 Books check - the purchase costs are counted (Task 4)
+---------------------------------------------------------
+Request: GET /accounts/integrity (unchanged request, the same keys).
+BEFORE: DOCUMENTS_HAVE_ENTRIES counted 13 kinds of documents.
+AFTER:  also the purchase costs (POSTED / CANCELLED): "documents" is higher by
+        their number, and a problem row may have "type": "LC".
+What you must do: add the label if you translate the type.
+Suggested Arabic: LC = «مصاريف شراء».
 
 
 =====================================================================
@@ -325,3 +364,76 @@ The errors to show
           400 DOES_NOT_EXIST field supplierId / cashAccountId «المورد / الخزنة اتمسحت»
   cancel  409 INVALID_STATUS «المستند مش مرحّل»
   both    404 NOT_FOUND «المستند غير موجود»; 403 FORBIDDEN «مالكش صلاحية»
+
+
+=====================================================================
+PART 4 - THE INVOICE SCREEN AND THE REPORT (Task 4)
+=====================================================================
+1 new endpoint (250 in all): GET /purchase-costs/summary (purchase-costs.view).
+
+The purchase invoice screen and its print
+-----------------------------------------
+2 new columns in the lines table, after «تكلفة القطعة في المخزن»:
+  الصنف | الكمية | ... | تكلفة القطعة (stockUnitCost) | نصيب المصاريف (landedCost) |
+  التكلفة الواصلة للقطعة (landedUnitCost)
+  معجون نعناع      12    20     60.00    25
+  فرشة كهربائية     2     380    190.00   475
+and under the totals: «مصاريف الشراء» = the header's landedCost (250.00), with a
+link to the «مصاريف الشراء» tab of PART 2.
+  - Don't add landedCost to the invoice's total: the supplier of the goods is
+    still owed netTotal (1,033.60); the costs were paid to others.
+  - Show the 2 columns only when the invoice is not a DRAFT. landedUnitCost
+    null (a service) -> an empty cell. landedCost "0.00" on the header -> you
+    may hide the 2 columns (the print too).
+  - Cost keys: without cost.view the 3 fields are ABSENT: hide the columns and
+    the total, on the screen and on the print. Don't put them on a copy that
+    goes to the supplier.
+  - After a purchase cost is posted or cancelled, reload the invoice (the
+    fields are computed when it is read).
+  - landedUnitCost is not the average of the warehouse. A tooltip:
+    «القطعة من الفاتورة دي كلفتني كام لحد ما دخلت المخزن. البيع بيتحسب بمتوسط
+    المخزن مش بالرقم ده».
+
+The report «تقرير مصاريف الشراء»
+--------------------------------
+GET /purchase-costs/summary?dateFrom&dateTo&branchId&supplierId (all optional)
+  الفلاتر   من / إلى (costDate) · الفرع (hide it for a user of one branch) ·
+            «مورد البضاعة» (supplierId)
+  الكروت    عدد المستندات (count) · إجمالي المصاريف (totalAmount) ·
+            على المخزون (stockCost) · على تكلفة المبيعات (cogsCost)
+  جدول 1    بالبند (byType): شحن / جمارك / تخليص / تأمين / تحميل وتفريغ / أخرى + المبلغ
+  جدول 2    بالفاتورة (byInvoice): رقم الفاتورة (a link: purchaseInvoiceId) ·
+            المورد (supplierName) · المبلغ
+The answer of the story (2026-12-07): count 1, 250.00 = 92.50 + 157.50, جمارك
+200.00, تخليص 50.00, PI-2026-000002 شركة النيل للأدوات 250.00.
+
+  !! THE SUPPLIER FILTER IS NOT THE ONE OF THE LIST:
+     the list   GET /purchase-costs?supplierId=          the PAYEE «اتدفع آجل لمين»
+                                                         (the shipping company)
+     the report GET /purchase-costs/summary?supplierId=  the supplier of the GOODS «مورد البضاعة»
+                                                         (the purchase invoice's supplier),
+                                                         whoever was paid, in cash or on credit
+     So give the two filters different labels: «المدفوع له» on the list,
+     «مورد البضاعة» on the report. What a shipping company charged us on credit
+     = its statement (GET /supplier/:id/statement).
+
+  - Only POSTED documents count: cancelling one takes it out of the report.
+  - stockCost / cogsCost = the split on the day each cost was posted, not what
+    is in the warehouse today. They are cost keys: absent without cost.view:
+    hide the 2 cards.
+  - Nothing in the period: count 0, "0.00", empty lists («مفيش مصاريف شراء في
+    الفترة دي»).
+
+The errors to show
+------------------
+  400 field dateTo  «تاريخ النهاية لازم يكون بعد البداية»
+  404 NOT_FOUND     «الفرع / المورد غير موجود»
+  403 field branchId «مسموحلك بفرعك بس»; 403 without the key «مالكش صلاحية»
+
+The sales report and the income statement
+-----------------------------------------
+Nothing to change on the screens. The cost and the profit of a sale follow the
+average, so a sale AFTER the purchase cost already carries its part. The part
+of the goods sold BEFORE it is in the income statement only (5101), not in the
+profit of the sales report: tell the user to enter the shipping and customs as
+early as possible.

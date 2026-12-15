@@ -26,6 +26,7 @@ import {
   type Json,
 } from '../app';
 import { api, ctx } from '../context';
+import { stripCost } from '../../../src/utils/permissions/cost-fields.interceptor';
 
 const post = (path: string, body?: object) =>
   api().post(path, body, ctx.w10token);
@@ -727,5 +728,225 @@ export function week10(): void {
       ['CREATE', 'LC-2026-000003'],
       ['DELETE', 'LC-2026-000003'],
     ]);
+  });
+
+  it('W10-9 GET /purchase-invoices/:pi2 -> 200: landedCost 250.00 (the POSTED LC-2 only: LC-1 is cancelled, LC-3 deleted); paste landedCost 60.00, landedUnitCost 25 (20 + 60 / 12); electric 190.00 / 475 (380 + 190 / 2); stockUnitCost still 20 / 380; none of the 3 without cost.view; a SERVICE line -> landedCost 0.00, landedUnitCost null; an invoice without costs -> 0.00; the list has no new key. The item card of the paste in Maadi, the last 5 movements: PURCHASE +12 (40 @ 23.5), LANDED_COST 0 / +36 (24.4), SALE -10 / -244 (24.4), LANDED_COST 0 / +45 (25.9), LANDED_COST_CANCEL 0 / -27 (25); GET /stock-movements?type=LANDED_COST / LANDED_COST_CANCEL -> 4 / 2', async () => {
+    const res = await api().get(
+      `/purchase-invoices/${ctx.w9pi2}`,
+      ctx.w10token,
+    );
+    expectStatus(res, 200);
+    const d = res.body.data;
+    expect([d.code, d.status, d.landedCost]).toEqual([
+      'PI-2026-000002',
+      'POSTED',
+      '250.00',
+    ]);
+    expect(
+      list(d.lines).map((l) => [
+        l.product.name,
+        l.baseQuantity,
+        l.stockUnitCost,
+        l.landedCost,
+        l.landedUnitCost,
+      ]),
+    ).toEqual([
+      ['معجون نعناع', '12', '20', '60.00', '25'],
+      ['فرشة كهربائية', '2', '380', '190.00', '475'],
+    ]);
+    // a user without cost.view: the interceptor (stripCost) removes them
+    expect(JSON.stringify(stripCost(res.body))).not.toContain('landed');
+
+    // the first invoice: no purchase cost on it
+    const all = list((await get('/purchase-invoices?pageSize=100')).items);
+    for (const item of all) {
+      expect(Object.keys(item)).not.toContain('landedCost');
+    }
+    const pi1 = all.find((i) => text(i.code) === 'PI-2026-000001')!;
+    const old = await get(`/purchase-invoices/${text(pi1.id)}`);
+    expect(old.landedCost).toBe('0.00');
+    for (const line of list(old.lines)) {
+      expect([line.landedCost, line.landedUnitCost]).toEqual([
+        '0.00',
+        line.stockUnitCost,
+      ]);
+    }
+
+    const movements = list((await card(ctx.w7paste)).movements).slice(-5);
+    expect(
+      movements.map((m) => [
+        m.type,
+        m.quantity,
+        m.totalCost,
+        m.balanceAfter,
+        m.avgCostAfter,
+      ]),
+    ).toEqual([
+      ['PURCHASE', '12', '240', '40', '23.5'],
+      ['LANDED_COST', '0', '36', '40', '24.4'],
+      ['SALE', '-10', '-244', '30', '24.4'],
+      ['LANDED_COST', '0', '45', '30', '25.9'],
+      ['LANDED_COST_CANCEL', '0', '-27', '30', '25'],
+    ]);
+    expect([
+      (await get('/stock-movements?type=LANDED_COST')).meta.total,
+      (await get('/stock-movements?type=LANDED_COST_CANCEL')).meta.total,
+    ]).toEqual([4, 2]);
+  });
+
+  it('W10-10 GET /purchase-costs/summary?dateFrom=2026-12-07&dateTo=2026-12-07 -> 200 "Purchase costs summary returned successfully": count 1, 250.00 = 92.50 stock + 157.50 COGS, CUSTOMS 200.00, CLEARANCE 50.00, PI-2026-000002 النيل 250.00 (LC-1 cancelled, LC-3 deleted: not counted). supplierId = the supplier of the GOODS: النيل -> the same, السريع (the payee of LC-1) -> count 0; Nasr City / the day before -> count 0; dateFrom after dateTo -> 400 field dateTo; an unknown branchId / supplierId -> 404; without cost.view: no stockCost / cogsCost; sara (بياع) -> 403', async () => {
+    const day = 'dateFrom=2026-12-07&dateTo=2026-12-07';
+    const path = `/purchase-costs/summary?${day}`;
+    const res = await api().get(path, ctx.w10token);
+    expectStatus(res, 200);
+    expect(res.body.message).toBe(
+      'Purchase costs summary returned successfully',
+    );
+    const summary = {
+      count: 1,
+      totalAmount: '250.00',
+      stockCost: '92.50',
+      cogsCost: '157.50',
+      byType: [
+        { type: 'CUSTOMS', amount: '200.00' },
+        { type: 'CLEARANCE', amount: '50.00' },
+      ],
+      byInvoice: [
+        {
+          purchaseInvoiceId: ctx.w9pi2,
+          code: 'PI-2026-000002',
+          supplierName: 'شركة النيل للأدوات',
+          amount: '250.00',
+        },
+      ],
+    };
+    expect(res.body.data).toEqual(summary);
+    const hidden = Object.keys(stripCost(res.body).data);
+    expect(hidden).toEqual(['count', 'totalAmount', 'byType', 'byInvoice']);
+
+    expect(await get(`${path}&supplierId=${ctx.w9supplier}`)).toEqual(summary);
+    expect(await get(`${path}&branchId=${ctx.w2branch}`)).toEqual(summary);
+    expect(await get('/purchase-costs/summary')).toEqual(summary); // no dates
+    const empty = {
+      count: 0,
+      totalAmount: '0.00',
+      stockCost: '0.00',
+      cogsCost: '0.00',
+      byType: [],
+      byInvoice: [],
+    };
+    for (const query of [
+      `${day}&supplierId=${ctx.w10shipper}`,
+      `${day}&branchId=${ctx.w3nasrBranch}`,
+      'dateTo=2026-12-06',
+    ]) {
+      expect(await get(`/purchase-costs/summary?${query}`)).toEqual(empty);
+    }
+
+    const refused = (query: string) =>
+      api().get(`/purchase-costs/summary?${query}`, ctx.w10token);
+    expectError(
+      await refused('dateFrom=2026-12-08&dateTo=2026-12-07'),
+      400,
+      'BAD_REQUEST',
+      'dateTo',
+      'dateTo must be on or after dateFrom',
+    );
+    expectError(await refused('branchId=no-such'), 404, 'NOT_FOUND');
+    expectError(await refused('supplierId=no-such'), 404, 'NOT_FOUND');
+    expectError(await api().get(path, ctx.w6sara), 403, 'FORBIDDEN');
+  });
+
+  it('W10-11 The trial balance to 2026-12-07 -> 200, 24414.11 = 24414.11 (movement 48840.69), every account of the story; GET /accounts/integrity -> ok true (37 documents with entries: + SI-10, LC-1, LC-2), the inventory Maadi 2480.70 / 2480.68 (0.02), total 2737.06 / 2737.04 (0.02); the VAT report of the day: outputTax 293.65, inputTax 33.60, matchesLedger true, no purchase cost in it; the sales report of the day for الأمل: paste 294.00 (10 x 24.4 + 2 x 25), electric 1255.50 (3 x 418.5): the cost and the profit follow the averages, net 2680.00, profit 1002.32', async () => {
+    const d = await get('/accounts/trial-balance?dateTo=2026-12-07');
+    expect(
+      Object.fromEntries(
+        list(d.accounts).map((a) => [
+          text(a.code),
+          [a.balanceDebit, a.balanceCredit],
+        ]),
+      ),
+    ).toEqual({
+      '1101': ['4492.56', '0.00'], // الخزنة الرئيسية (- 250 LC-2)
+      '110201': ['4495.00', '0.00'], // بنك مصر
+      '1103': ['4372.17', '0.00'], // العملاء (+ 2349 الأمل)
+      '1104': ['2737.06', '0.00'], // المخزون
+      '1105': ['222.60', '0.00'], // ضريبة المشتريات (as W9-11: no VAT on the costs)
+      '110601': ['0.00', '0.00'], // عهدة العربية
+      '1107': ['0.00', '0.00'], // سلف وعهد الموظفين
+      '2101': ['0.00', '1483.60'], // الموردين (السريع 0.00)
+      '2102': ['0.00', '533.05'], // ضريبة المبيعات (+ 49)
+      '3101': ['0.00', '10000.00'], // رأس المال
+      '3102': ['0.00', '4930.00'], // أرصدة افتتاحية
+      '4101': ['0.00', '7405.00'], // المبيعات (+ 2300)
+      '4102': ['1505.00', '0.00'], // مردودات المبيعات
+      '5101': ['4023.36', '0.00'], // تكلفة البضاعة المباعة (+ 1499.50 + 157.50)
+      '5102': ['0.00', '62.46'], // فروق وتسويات المخزون (32.04 Dr - 94.50)
+      '5103': ['421.36', '0.00'], // الهالك والتالف
+      '5104': ['400.00', '0.00'], // مصروفات الضمان
+      '5201': ['250.00', '0.00'], // مصروفات عامة
+      '5202': ['1040.00', '0.00'], // وقود العربيات
+      '5203': ['450.00', '0.00'], // صيانة العربيات
+      '5207': ['5.00', '0.00'], // مصروفات بنكية
+    });
+    expect([
+      d.totals.debit,
+      d.totals.credit,
+      d.totals.balanceDebit,
+      d.totals.balanceCredit,
+      d.balanced,
+    ]).toEqual(['48840.69', '48840.69', '24414.11', '24414.11', true]);
+
+    const integrity = await get('/accounts/integrity');
+    expect(integrity.ok).toBe(true);
+    const checks = list(integrity.checks);
+    expect(new Set(checks.map((c) => c.ok))).toEqual(new Set([true]));
+    const named = (name: string) =>
+      checks.find((c) => text(c.name) === name)!.details;
+    expect(named('DOCUMENTS_HAVE_ENTRIES').documents).toBe(37); // 34 + SI-10, LC-1, LC-2
+    const inventory = named('INVENTORY_VALUE');
+    const maadi = list(inventory.warehouses).find(
+      (w) => text(w.warehouseId) === ctx.w2warehouse,
+    )!;
+    expect([maadi.ledger, maadi.stockValue, maadi.difference]).toEqual([
+      '2480.70',
+      '2480.68',
+      '0.02',
+    ]);
+    expect([
+      inventory.total.ledger,
+      inventory.total.stockValue,
+      inventory.total.difference,
+    ]).toEqual(['2737.06', '2737.04', '0.02']);
+
+    // the VAT report doesn't see the purchase costs (decision 12)
+    const day = 'dateFrom=2026-12-07&dateTo=2026-12-07';
+    const vat = await get(`/reports/vat?${day}`);
+    expect([vat.outputTax, vat.inputTax, vat.matchesLedger]).toEqual([
+      '293.65',
+      '33.60',
+      true,
+    ]);
+    expect(
+      list(vat.documents).filter((x) => text(x.code).startsWith('LC')),
+    ).toEqual([]);
+
+    // the sales report: SI-10 at the averages WITH the shipping
+    const sales = await get(
+      `/reports/sales?groupBy=product&${day}&customerId=${ctx.w9customer}`,
+    );
+    const sold = (productId: string) => {
+      const row = list(sales.rows).find((r) => text(r.key) === productId)!;
+      return [row.quantity, row.netSales, row.totalCost, row.grossProfit];
+    };
+    expect([sold(ctx.w7paste), sold(ctx.w8electric)]).toEqual([
+      ['12', '416.50', '294.00', '122.50'], // 10 x 24.4 (SI-10) + 2 x 25 (SI-8 - SR-3)
+      ['3', '1950.00', '1255.50', '694.50'], // 3 x 418.5 (SI-10)
+    ]);
+    expect([
+      sales.totals.netSales,
+      sales.totals.totalCost,
+      sales.totals.grossProfit,
+    ]).toEqual(['2680.00', '1677.68', '1002.32']);
   });
 }

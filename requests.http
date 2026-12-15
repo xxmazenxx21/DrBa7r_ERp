@@ -3822,6 +3822,86 @@ Authorization: Bearer {{w10token}}
 GET {{baseUrl}}/purchase-costs/{{w10lc3.response.body.$.data.id}}
 Authorization: Bearer {{w10token}}
 
+### W10-9 The landed cost on PI-2 -> 200: landedCost "250.00" (the POSTED LC-2 only: LC-1 is cancelled, LC-3 deleted); paste landedCost "60.00", landedUnitCost "25" (20 + 60 / 12); electric "190.00", "475" (380 + 190 / 2); stockUnitCost still "20" / "380"
+GET {{baseUrl}}/purchase-invoices/{{w9pi2.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-9 The list of invoices -> 200: no landedCost key in it (as before)
+GET {{baseUrl}}/purchase-invoices?pageSize=100
+Authorization: Bearer {{w10token}}
+
+### W10-9 Item card: Maadi paste -> 200, the last 5 movements: PURCHASE "12" (40 @ 23.5), LANDED_COST "0" / "36" (24.4), SALE "-10" / "-244" (24.4), LANDED_COST "0" / "45" (25.9), LANDED_COST_CANCEL "0" / "-27" (25)
+GET {{baseUrl}}/stock-movements/item-card?productId={{w7paste.response.body.$.data.product.id}}&warehouseId={{w2warehouse.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-9 The movements of type LANDED_COST -> 200, meta.total 4 (2 products x LC-1, LC-2)
+GET {{baseUrl}}/stock-movements?type=LANDED_COST
+Authorization: Bearer {{w10token}}
+
+### W10-9 ... and LANDED_COST_CANCEL -> 200, meta.total 2 (LC-1)
+GET {{baseUrl}}/stock-movements?type=LANDED_COST_CANCEL
+Authorization: Bearer {{w10token}}
+
+### W10-10 The summary of the day -> 200 "Purchase costs summary returned successfully": count 1, totalAmount "250.00", stockCost "92.50", cogsCost "157.50", byType CUSTOMS "200.00", CLEARANCE "50.00", byInvoice PI-2026-000002 شركة النيل للأدوات "250.00" (LC-1 cancelled, LC-3 deleted: not counted)
+GET {{baseUrl}}/purchase-costs/summary?dateFrom=2026-12-07&dateTo=2026-12-07
+Authorization: Bearer {{w10token}}
+
+### W10-10 supplierId = the supplier of the GOODS (the purchase invoice's): النيل -> 200, the same numbers
+GET {{baseUrl}}/purchase-costs/summary?dateFrom=2026-12-07&dateTo=2026-12-07&supplierId={{w9supplier.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-10 ... Maadi -> 200, the same numbers
+GET {{baseUrl}}/purchase-costs/summary?dateFrom=2026-12-07&dateTo=2026-12-07&branchId={{w2branch.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-10 ... no dates -> 200, the same numbers
+GET {{baseUrl}}/purchase-costs/summary
+Authorization: Bearer {{w10token}}
+
+### W10-10 ... السريع (only the payee of LC-1, not a supplier of goods) -> 200, count 0, "0.00", empty lists
+GET {{baseUrl}}/purchase-costs/summary?dateFrom=2026-12-07&dateTo=2026-12-07&supplierId={{w10shipper.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-10 ... Nasr City -> 200, count 0
+GET {{baseUrl}}/purchase-costs/summary?dateFrom=2026-12-07&dateTo=2026-12-07&branchId={{w3nasrBranch.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
+### W10-10 ... to the day before -> 200, count 0
+GET {{baseUrl}}/purchase-costs/summary?dateTo=2026-12-06
+Authorization: Bearer {{w10token}}
+
+### W10-10 Refused: dateFrom after dateTo -> 400 BAD_REQUEST field dateTo "dateTo must be on or after dateFrom"
+GET {{baseUrl}}/purchase-costs/summary?dateFrom=2026-12-08&dateTo=2026-12-07
+Authorization: Bearer {{w10token}}
+
+### W10-10 Refused: an unknown branchId -> 404 NOT_FOUND
+GET {{baseUrl}}/purchase-costs/summary?branchId=no-such
+Authorization: Bearer {{w10token}}
+
+### W10-10 Refused: an unknown supplierId -> 404 NOT_FOUND
+GET {{baseUrl}}/purchase-costs/summary?supplierId=no-such
+Authorization: Bearer {{w10token}}
+
+### W10-10 sara (بياع: no purchase-costs key) -> 403 FORBIDDEN
+GET {{baseUrl}}/purchase-costs/summary?dateFrom=2026-12-07&dateTo=2026-12-07
+Authorization: Bearer {{w6sara}}
+
+### W10-11 The trial balance -> 200, 24414.11 = 24414.11 (movement 48840.69): 1101 4492.56, 1103 4372.17, 1104 2737.06, 1105 222.60 (as W9-11: no VAT on the costs), 2101 1483.60, 2102 533.05, 4101 7405.00, 5101 4023.36, 5102 62.46 CREDIT (32.04 debit before, - 94.50 of the cancel of LC-1)
+GET {{baseUrl}}/accounts/trial-balance?dateTo=2026-12-07
+Authorization: Bearer {{w10token}}
+
+### W10-11 The books -> 200, ok true: DOCUMENTS_HAVE_ENTRIES 37 documents (34 + SI-10, LC-1, LC-2), INVENTORY_VALUE Maadi 2480.70 / 2480.68 (0.02), total 2737.06 / 2737.04 (0.02)
+GET {{baseUrl}}/accounts/integrity
+Authorization: Bearer {{w10token}}
+
+### W10-11 The VAT report of the day -> 200: outputTax "293.65", inputTax "33.60", matchesLedger true; no purchase cost in documents (decision 12)
+GET {{baseUrl}}/reports/vat?dateFrom=2026-12-07&dateTo=2026-12-07
+Authorization: Bearer {{w10token}}
+
+### W10-11 The sales report of الأمل by product -> 200: paste totalCost "294.00" (10 x 24.4 + 2 x 25), grossProfit "122.50"; electric "1255.50" (3 x 418.5), "694.50"; totals netSales "2680.00", totalCost "1677.68", grossProfit "1002.32" (the cost follows the averages)
+GET {{baseUrl}}/reports/sales?groupBy=product&dateFrom=2026-12-07&dateTo=2026-12-07&customerId={{w9customer.response.body.$.data.id}}
+Authorization: Bearer {{w10token}}
+
 ### =====================================================================
 ### WEEK 2 - MORE EXAMPLES (after all the big tests; same data)
 ### =====================================================================

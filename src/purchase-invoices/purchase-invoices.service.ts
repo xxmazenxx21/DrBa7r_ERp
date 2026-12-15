@@ -46,6 +46,7 @@ import {
   toDate,
 } from '../utils/document/document-lines';
 import { resolveCurrency } from '../utils/document/document-currency';
+import { withLandedCost } from '../purchase-costs/invoice-landed-cost';
 import { CreatePurchaseInvoiceDto } from './dto/create-purchase-invoice.dto';
 import { UpdatePurchaseInvoiceDto } from './dto/update-purchase-invoice.dto';
 import { PurchaseInvoiceQueryDto } from './dto/purchase-invoice-query.dto';
@@ -198,14 +199,35 @@ export class PurchaseInvoicesService {
     return invoice;
   }
 
-  /** The answer of ONE invoice: + taxes (Week 9, never stored). */
+  /** The stored invoice with everything its answer shows. */
+  private loadDetail(id: string) {
+    return this.prisma.purchaseInvoice.findFirstOrThrow({
+      where: { id, deletedAt: null },
+      include: detailInclude,
+    });
+  }
+
+  /**
+   * The answer of ONE invoice: + taxes (Week 9) + landedCost / landedUnitCost
+   * (Week 10 Task 4, from its POSTED purchase costs: ONE read for all the
+   * lines). Both are computed here, never stored.
+   */
   private async getDetail(id: string) {
-    return withTaxes(
-      await this.prisma.purchaseInvoice.findFirstOrThrow({
-        where: { id, deletedAt: null },
-        include: detailInclude,
-      }),
-    );
+    const invoice = await this.loadDetail(id);
+    const costs = await this.prisma.purchaseCost.findMany({
+      where: {
+        purchaseInvoiceId: id,
+        status: DocumentStatus.POSTED,
+        deletedAt: null,
+      },
+      select: {
+        totalAmount: true,
+        allocations: {
+          select: { purchaseInvoiceLineId: true, landedCost: true },
+        },
+      },
+    });
+    return withLandedCost(withTaxes(invoice), costs);
   }
 
   /** 400 for a line without expiryDate whose product has hasExpiryDate. */
@@ -1016,7 +1038,7 @@ export class PurchaseInvoicesService {
    */
   async returnable(id: string, user: AuthUser) {
     await this.getActive(id, user);
-    const invoice = await this.getDetail(id);
+    const invoice = await this.loadDetail(id);
     const rows = await this.prisma.purchaseReturnLine.groupBy({
       by: ['purchaseInvoiceLineId'],
       where: {

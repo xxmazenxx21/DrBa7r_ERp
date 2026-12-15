@@ -19,7 +19,7 @@ Last column = which DEFAULT role passes (a role edited later on the roles screen
 may differ): A = role-admin (مدير), C = role-accountant (محاسب),
 S = role-sales (بياع), K = role-storekeeper (أمين مخزن), V = role-viewer (عرض فقط).
 
-Endpoints: 249 (@Permissions 223, @PermissionsAny 8, @AnyUser 15, @Public 3)
+Endpoints: 250 (@Permissions 224, @PermissionsAny 8, @AnyUser 15, @Public 3)
 
 AppController   (src/app.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
@@ -396,6 +396,7 @@ PurchaseCostsController   (src/purchase-costs/purchase-costs.controller.ts)
   Method  Path                                         Access                                                                     A C S K V
   POST    /purchase-costs                              purchase-costs.create                                                      A C . . .
   GET     /purchase-costs                              purchase-costs.view                                                        A C . . .
+  GET     /purchase-costs/summary                      purchase-costs.view                                                        A C . . .
   GET     /purchase-costs/:id                          purchase-costs.view                                                        A C . . .
   PATCH   /purchase-costs/:id                          purchase-costs.create                                                      A C . . .
   DELETE  /purchase-costs/:id                          purchase-costs.create                                                      A C . . .

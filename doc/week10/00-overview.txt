@@ -279,4 +279,21 @@ Task 3 (done): what it made
   5101 Dr 157.50 / 1101 Cr 250), the invoice cancel refused, JE-2026-000045
   (the cancel of LC-1: 1104 Cr 55.50, 2101 Dr 150, 5102 Cr 94.50); Maadi
   paste 30 @ 25, electric 1 @ 437.5; LC-2026-000003 made and deleted.
-- Next: the owner reviews Task 3 before Task 4.
+
+
+Task 4 (done): what it made
+---------------------------
+- GET /purchase-invoices/:id (and every answer with one invoice): landedCost,
+  lines[].landedCost, lines[].landedUnitCost, computed when read from the
+  POSTED purchase costs, never stored (landed-cost.txt section 12).
+- GET /purchase-costs/summary (purchase-costs.view): count, the total, its
+  stock / COGS parts, by type, by invoice (section 13). 250 endpoints in all.
+  Owner decision: ?supplierId = the purchase INVOICE's supplier (the goods),
+  not the payee like in GET /purchase-costs.
+- GET /accounts/integrity: DOCUMENTS_HAVE_ENTRIES counts the purchase costs.
+- Checked, no code: the item card / stock movements, the sales report and the
+  VAT report (section 14).
+- e2e W10-9 (PI-2: 250.00, paste 60.00 / 25, electric 190.00 / 475), W10-10
+  (250.00 = 92.50 + 157.50), W10-11 (trial balance 24,414.11, integrity ok with
+  37 documents, VAT 293.65 / 33.60).
+- Next: Task 5 (docs + week10flow.txt + the whole big test).

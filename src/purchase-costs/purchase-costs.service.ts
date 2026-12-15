@@ -54,6 +54,13 @@ import {
 import { CreatePurchaseCostDto } from './dto/create-purchase-cost.dto';
 import { UpdatePurchaseCostDto } from './dto/update-purchase-cost.dto';
 import { PurchaseCostQueryDto } from './dto/purchase-cost-query.dto';
+import { PurchaseCostSummaryQueryDto } from './dto/purchase-cost-summary-query.dto';
+import { summarizeCosts } from './purchase-cost-summary';
+import {
+  assertHistoryId,
+  reportBranch,
+  reportPeriod,
+} from '../reports/report-query';
 
 type Tx = Prisma.TransactionClient;
 
@@ -179,8 +186,8 @@ const detailInclude = {
  * removeCost, the ONLY code that changes an average without a quantity)
  * and the entry (JournalService.recordDocument / reverseDocument 'LC'), in
  * ONE transaction each. Every status change is ONE conditional updateMany
- * (409 INVALID_STATUS). Branch scope by the document's branchId (= the
- * invoice's).
+ * (409 INVALID_STATUS). Task 4 = summary(), the report (reads only). Branch
+ * scope by the document's branchId (= the invoice's).
  */
 @Injectable()
 export class PurchaseCostsService {
@@ -387,6 +394,48 @@ export class PurchaseCostsService {
     return ok(
       'Purchase costs returned successfully',
       paginated(items, total, query),
+    );
+  }
+
+  /**
+   * GET /summary (تقرير مصاريف الشراء, Week 10 Task 4): the POSTED purchase
+   * costs of the period, by costDate. Reads only; the checks and the branch
+   * scope of the Week 6 reports (reportPeriod, reportBranch,
+   * assertHistoryId). supplierId = the purchase INVOICE's supplier (owner
+   * decision: what the goods of this supplier cost us on top, paid in cash or
+   * on credit), not the payee like in findAll(). The numbers:
+   * summarizeCosts().
+   */
+  async summary(query: PurchaseCostSummaryQueryDto, authUser: AuthUser) {
+    reportPeriod(query); // dateFrom after dateTo -> 400
+    const branchId = await reportBranch(this.prisma, authUser, query.branchId);
+    await assertHistoryId(this.prisma.supplier, 'Supplier', query.supplierId);
+    const costs = await this.prisma.purchaseCost.findMany({
+      where: {
+        status: DocumentStatus.POSTED,
+        deletedAt: null,
+        costDate: dateFilter(query.dateFrom, query.dateTo),
+        ...(branchId && { branchId }),
+        ...(query.supplierId && {
+          purchaseInvoice: { supplierId: query.supplierId },
+        }),
+      },
+      select: {
+        totalAmount: true,
+        lines: { select: { type: true, amount: true } },
+        allocations: { select: { stockCost: true, cogsCost: true } },
+        purchaseInvoice: {
+          select: {
+            id: true,
+            code: true,
+            supplier: { select: { name: true } },
+          },
+        },
+      },
+    });
+    return ok(
+      'Purchase costs summary returned successfully',
+      summarizeCosts(costs),
     );
   }
 

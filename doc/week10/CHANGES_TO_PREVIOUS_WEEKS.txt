@@ -22,7 +22,7 @@ One section per task. Each entry says:
 Every Week 10 task updates this file in the same commit. The files of Weeks 4 -
 9 stay as they are.
 
-Last update: Week 10 Task 3 (purchase costs: post and cancel).
+Last update: Week 10 Task 4 (the landed cost on the invoice, the summary, the books).
 
 
 =====================================================================
@@ -287,5 +287,67 @@ skipped after: W10-3 ... W10-8 added; every W2 ... W10-2 step unchanged).
                     /:id/cancel); CLAUDE.md "Week 10 progress"; ARCHITECTURE
                     §3.5.41 (post / cancel), the LC entry in the journal
                     section, movementsAfter's lock; the Task 3 log.
+    Why           : the docs follow the code.
+    Frontend      : not affected.
+
+
+=====================================================================
+Task 4 - the landed cost on the invoice, the summary report, the books
+=====================================================================
+Old expected values changed: NONE (e2e 223 + 1 skipped before, 226 + 1
+skipped after: W10-9 ... W10-11 added; every W2 ... W10-8 step unchanged).
+
+4.1 File / module : src/purchase-invoices/purchase-invoices.service.ts,
+                    doc/week2/purchase-invoices.txt
+    Week          : Week 2 (the purchase invoice)
+    Change        : every answer with ONE invoice (create, get, PATCH, post,
+                    cancel; also data.invoice of a purchase quotation's
+                    convert-to-invoice) has + landedCost, and on each line +
+                    landedCost and landedUnitCost: computed when read from the
+                    POSTED purchase costs (one read for the whole invoice),
+                    never stored; null landedUnitCost for a SERVICE line / a
+                    DRAFT. Nothing removed; the list and GET /:id/returnable
+                    unchanged. The 3 names are in COST_FIELDS (Task 1).
+    Why           : Task 4 point 1, decision 10.
+    Frontend      : yes, see PART 0 entry 0.7.
+
+4.2 File / module : src/accounts/account-reports.service.ts (GET
+                    /accounts/integrity), doc/week4/statements.txt,
+                    doc/week6/accounting-reports.txt
+    Week          : Week 4 (Task 8), Week 6 (the doc)
+    Change        : DOCUMENTS_HAVE_ENTRIES counts the purchase costs (LC)
+                    too: POSTED -> its entry, CANCELLED -> the original + the
+                    reversal, with buildDocumentEntry like the others. Same
+                    keys. 37 documents after W10-11 (34 at W9-11).
+                    accounting-reports.txt: the purchase costs are not in the
+                    VAT report (checked, no code), the note on the books check.
+    Why           : Task 4 points 3 and 4.
+    Frontend      : yes, a label only, see PART 0 entry 0.8.
+
+4.3 File / module : the item card, GET /stock-movements, the sales report, the
+                    VAT report (NOT changed)
+    Week          : Weeks 2, 6, 9
+    Change        : none in the code. Checked with the story (W10-9, W10-11):
+                    the 2 new movement types show as they are, the cost and the
+                    profit of the sales report follow the averages, the VAT
+                    report has no purchase cost (293.65 / 33.60).
+    Why           : Task 4 point 4.
+    Frontend      : not affected.
+
+4.4 File / module : requests.http
+    Week          : Week 2
+    Change        : "WEEK 10 - THE BIG TEST" + W10-9 ... W10-11 (before "WEEK
+                    2 - MORE EXAMPLES", whose comments still give the numbers
+                    after W9-11 until Task 5).
+    Why           : the Task 4 steps.
+    Frontend      : not affected.
+
+4.5 File / module : doc/week5/permissions.txt (generated), CLAUDE.md,
+                    README.md, doc/ARCHITECTURE.md, doc/PROJECT_HISTORY.md
+    Week          : Week 5, all
+    Change        : 249 -> 250 endpoints (GET /purchase-costs/summary);
+                    CLAUDE.md "Week 10 progress"; README.md: the line of
+                    purchase-costs.txt; ARCHITECTURE 3.5.17, 3.5.24, 3.5.41;
+                    the Task 4 log.
     Why           : the docs follow the code.
     Frontend      : not affected.

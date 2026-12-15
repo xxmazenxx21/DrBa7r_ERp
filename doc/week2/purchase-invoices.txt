@@ -28,7 +28,8 @@ The role needs the permission; the system administrator (role-superadmin) passes
     without cost.view (the system administrator passes) the keys unitCost and stockUnitCost (every line; unitCost is
     the purchase price, which is a cost)
     are REMOVED from every response of these endpoints (absent, not null); everything else is
-    the same. The request bodies are unchanged.
+    the same. The request bodies are unchanged. Since Week 10 Task 4 also landedCost (header and
+    lines) and landedUnitCost (lines).
 
 Response shape: every success is { "message": "...", "data": ... }
 Every error has { statusCode, message, error, code, field } (see doc/week1/00-overview.txt)
@@ -105,6 +106,21 @@ How the server computes the stock cost (when posting)
   Example: 1500 x (1 - 150/1500) x 1 / 120 = 11.25   (saved as stockUnitCost)
   SERVICE products have no stock: their lines are skipped (stockUnitCost 0).
 
+The landed cost (التكلفة الواصلة, Week 10 Task 4)
+------------------------------------------------
+  The shipping, customs ... of a POSTED invoice are entered in /purchase-costs
+  (مصاريف الشراء, doc/week10/purchase-costs.txt). The answer of ONE invoice
+  (create, get one, update, post, cancel, convert) shows them, computed when it
+  is read from the POSTED purchase costs only, never stored:
+    landedCost              the sum of the purchase costs of the invoice ("0.00" when none)
+    lines[].landedCost      the line's share ("0.00" when none, or a SERVICE line)
+    lines[].landedUnitCost  stockUnitCost + landedCost / baseQuantity, 4 decimals, in the
+                            base currency; null for a SERVICE line and on a DRAFT invoice
+  Example (PI-2026-000002 with customs + clearance 250): landedCost "250.00",
+  paste "60.00" / "25" (20 + 60 / 12), electric "190.00" / "475" (380 + 190 / 2).
+  stockUnitCost, the totals and the entry of the invoice don't change. It is not
+  the average of the warehouse (the one a sale takes). The LIST has none of them.
+
 Payment rules
 -------------
   CASH   -> paidAmount = netTotal (whatever you send), remainingAmount = 0
@@ -170,6 +186,8 @@ Line fields (البنود)
   taxPercent       نسبة الضريبة %           user, optional    Week 9: 0-100, 2 decimals; not sent / null -> the
                                                             header's sent, else the product's (see "Week 9" above)
   stockUnitCost    تكلفة القطعة في المخزن    server            set when POSTED (11.25), 0 before
+  landedCost       نصيب البند من المصاريف    server, computed  Week 10: "0.00" without purchase costs
+  landedUnitCost   التكلفة الواصلة للقطعة    server, computed  Week 10: null for a SERVICE / a DRAFT invoice
   batchNumber      رقم التشغيلة             user, optional    max 50
   expiryDate       تاريخ الصلاحية           user              "2027-01-31"; REQUIRED if the product has
                                                             hasExpiryDate = true
@@ -237,10 +255,13 @@ Invoice object (create / update / get one / post / cancel)
       "expiryDate": null,
       "notes": null,
       "product": { "id": "cmx1prod01", "code": "PRD-123456", "name": "فرشة", "itemType": "STOCK", "hasExpiryDate": false },
-      "itemUnit": { "id": "cmx1unitcarton", "code": "unit-482913", "name": "كرتونة" }
+      "itemUnit": { "id": "cmx1unitcarton", "code": "unit-482913", "name": "كرتونة" },
+      "landedCost": "0.00",                  <-- Week 10: the line's share of the purchase costs
+      "landedUnitCost": "11.25"              <-- Week 10: stockUnitCost + landedCost / baseQuantity
     }
   ],
-  "taxes": [ { "taxPercent": "14", "taxableAmount": "1350.00", "taxValue": "189.00" } ]   <-- Week 9
+  "taxes": [ { "taxPercent": "14", "taxableAmount": "1350.00", "taxValue": "189.00" } ],  <-- Week 9
+  "landedCost": "0.00"                       <-- Week 10: its POSTED purchase costs (مصاريف الشراء)
 }
 
 ---------------------------------------------------------
