@@ -2,7 +2,12 @@ Tax per line (الضريبة لكل صنف) - the rules and the calculator (Week
 =====================================================================
 
 The plan, the 12 decisions and the story: doc/week9/00-overview.txt.
+The whole story with the real answers: doc/week9/week9flow.txt.
 The product's rate and the bulk edit: doc/week1/products.txt.
+Checked against the code in Task 5 (every rule below = the code of
+src/utils/document/document-tax.ts, the 6 document services and
+src/reports/; a temporary script recomputed taxBreakdown for every posted /
+cancelled document and every quotation of the story: 0 mismatches).
 
 Where the rate lives
 --------------------
@@ -113,6 +118,10 @@ The worked examples (the story of Week 9; all in the unit tests)
      tax 25.20 · netTotal 855.20
 4. PI-2026-000002: paste 12 x 20 = 240 @14 + electric 2 x 380 = 760 @0
      subTotal 1,000.00 · 0% 760.00 / 14% 240.00 -> tax 33.60 · netTotal 1,033.60
+5. A PATCH of only the discount (requests.http "WEEK 9 - MORE EXAMPLES" 5):
+   brush 180 @14 + electric 650 @0, { "discountPercent": 10 } -> the stored
+   line rates: discount 83.00, net 747.00; 0% m2(747 x 650 / 830) = 585.00;
+   14% the rest 162.00 -> 22.68; netTotal 769.68; header null.
 
 The calculator (src/utils/document/document-tax.ts, PURE: no database)
 ---------------------------------------------------------------------
@@ -142,8 +151,8 @@ The calculator (src/utils/document/document-tax.ts, PURE: no database)
           "lines.N.taxPercent" "taxPercent must be between 0 and 100"
           (N = the line's index, from 0).
   calcTotals (document-totals.ts) stays as the reference of the old formula
-  (the property test compares with it); no document uses it since Task 3. **Rule of Week 9: only calcDocumentTotals computes a
-  document's totals** (once Tasks 2 and 3 are done).
+  (the property test compares with it); no document uses it since Task 3.
+  Rule of Week 9: only calcDocumentTotals computes a document's totals.
 
 The sales returns (Task 2)
 -------------------------

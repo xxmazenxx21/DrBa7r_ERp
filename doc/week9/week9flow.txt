@@ -1,0 +1,842 @@
+DrBa7r ERP - WEEK 9 FLOW (the tax per product and per document line / الضريبة لكل صنف), start to finish
+=====================================================================================================
+
+This file is SELF-CONTAINED: you can understand and build the Week 9 screen
+changes from it alone (section 1.1 is a short primer). Every term has its
+Arabic screen label next to it, e.g. Tax rate (نسبة الضريبة). Every request,
+field, rule and error below was checked against the backend code, and every
+answer in section 5 is a REAL answer: an empty database, then requests.http
+from W2-0 to W9-11 (the Week 2 ... 9 big tests, in order) over HTTP, with the
+server's clock on 2026-12-07. The same steps pass in npm run test:e2e
+(test/e2e/steps/week9.ts, one it() per step, the same names).
+
+Two readers:
+  - the frontend developer (paste this file into a Claude chat and ask), and
+  - Claude Code on the frontend repo (change the screens module by module
+    from section 11, using sections 5 - 10 for the exact requests, keys and
+    errors).
+
+Week 9 has NO new module and NO new screen of its own (one small screen: the
+bulk edit). It changes OLD screens: the product form, the 6 document forms
+and their prints, the VAT report. What changed on OLD screens:
+doc/FRONTEND_WEEK9_READ_FIRST.txt PART 0 (read it first). The rules and the
+calculator: doc/week9/tax-per-line.txt. The APIs: doc/week1/products.txt,
+doc/week2/purchase-*.txt, doc/week3/sales-*.txt (section "Week 9"),
+doc/week6/accounting-reports.txt (3) VAT REPORT), doc/week6/reports.txt.
+
+Backend: run it locally with Docker (git pull origin main, then
+docker compose up -d --build). Base URL: http://localhost:3000
+Login: POST /auth/login { "username": "admin", "password": "admin123" }
+-> data.access_token. Send it on EVERY request:  Authorization: Bearer <token>
+
+General API rules (they apply to everything below):
+  - Every success response is   { "message": "...", "data": ... }
+  - Every error response is     { "statusCode", "message", "error", "code", "field" }
+    Translate errors with "code" (+ "field"), never by reading "message".
+    "message" is a string, or an ARRAY of strings for validation errors.
+  - An unknown body or query key -> 400 "property X should not exist".
+  - Every POST answers 201 (also /post, /cancel, /status, /convert-to-invoice);
+    GET, PATCH, PUT and DELETE answer 200.
+  - Dates are SENT as "YYYY-MM-DD". A document RETURNS them as
+    "2026-12-07T00:00:00.000Z" (take the first 10 characters, don't convert
+    the time zone); a REPORT returns "2026-12-07".
+  - Decimals are STRINGS. A saved column has no trailing zeros ("14", "116.2",
+    "1106.56"); a computed amount has 2 decimals ("760.00", "42.56"). Use
+    Number(value) before any math. A rate is a string too: "14", "0", "12.5".
+  - Weeks 2 - 8 are in doc/week2/week2flow.txt ... doc/week8/week8flow.txt.
+
+
+=====================================================================
+1. WHAT WEEK 9 IS
+=====================================================================
+The client asked: «ليه مقدرش أحط ضريبة على صنف وصنف لأ في عرض السعر؟».
+Until Week 8 the tax was ONE rate on the whole document (the box «نسبة
+الضريبة» on the header). He sells taxed products (14%) and exempt ones (0%)
+on the same invoice. Week 9:
+  - every PRODUCT has its own rate (Product.taxPercent, default 0 = معفي)
+    + a bulk edit (تعديل الضريبة لمجموعة أصناف) (Task 1, 1 endpoint),
+  - every LINE of the 6 documents (sales quotation, invoice, return; purchase
+    quotation, invoice, return) has its own rate, a snapshot taken when the
+    line is written; the header's rate = the common rate, or null when the
+    lines differ; one-document answers have a "taxes" table per rate
+    (Tasks 2 and 3, no new endpoint),
+  - the reports: the sales / purchases reports give the tax to the taxed
+    lines only; the VAT report has the exempt part and a table per rate
+    (Task 4, no new endpoint).
+1 new endpoint (242 in all), 0 new permissions (92, 11 groups), 0 new
+accounts (35 in the default chart). No old number changed: every step of
+Weeks 2 - 8 gives the same answers.
+
+1.1 The tax per line in 5 minutes (الضريبة لكل صنف باختصار)
+---------------------------------------------------------------------
+THE IDEA: the rate moves from the document header to the PRODUCT, and from
+the product to every LINE when the line is written.
+
+  the product «فرشة» 14%  ──picked on a line──>  line.taxPercent "14"
+  the product «فرشة كهربائية» 0%  ──────────────>  line.taxPercent "0"
+  a rate typed on the line (e.g. the fee at 0%) wins over the product's.
+
+THE TOTALS: the lines are grouped by rate. The net after the header discount
+is shared between the groups (by the sum of each group's line totals; the
+LAST group, the highest rate, takes the rest so nothing is lost to
+rounding). Each group's tax = its share x its rate. The document's tax = the
+sum. One rate on all the lines = exactly the old formula (proved by a test
+on 20,000 random documents).
+
+THE EXAMPLE OF THE WEEK (the quotation of W9-3, then the invoice SI-8):
+  brush carton 180 @14% + 4 paste x 35 = 140 @14% + electric 650 @0% + fee
+  150 @0% (typed 0 on its line), 5% off:
+    subTotal 1,120.00   discount 56.00   net 1,064.00
+    0%  group: 650 + 150 = 800 -> 1,064 x 800 / 1,120 = 760.00 -> tax  0.00
+    14% group: 180 + 140 = 320 -> the rest 1,064 - 760 = 304.00 -> tax 42.56
+    taxValue 42.56   netTotal 1,106.56   header taxPercent null («متعددة»)
+
+WHAT DOES NOT CHANGE: the entries (2102 / 1105 = the document's taxValue),
+the credit limit, the cash box, the refunds, paid / remaining, the daily
+report, the Dashboard, the statements, the stock cost (never with the tax).
+They all read the document's stored totals, as before.
+
+OLD SCREENS STILL WORK: a screen that sends the header taxPercent (14) on
+create gets exactly the old numbers (every line 14). Only a screen that
+sends NO rate at all now gets the products' rates (before: 0%).
+
+1.2 What is NOT in Week 9 (decided; don't build screens for it)
+---------------------------------------------------------------------
+a price that includes the tax (السعر شامل الضريبة) · more than one tax on a
+line (ضريبة الجدول) · a fully exempt customer (use 0% lines) · the e-invoice
+(ETA) tax type / code per line.
+
+
+=====================================================================
+2. THE BIG PICTURE
+=====================================================================
+  THE PRODUCTS
+    PATCH /products/tax-percent { productIds: [brush, paste, fee], 14 }
+        -> 3 products 0 -> 14 (3 audit lines); the electric brush stays 0
+
+  THE SALES STORY (صيدلية الأمل, Maadi, everything on 2026-12-07)
+    SQ-2  brush 180 @14 + paste 140 @14 + electric 650 @0 + fee 150 @0, 5% off
+          = 1,120 / 56 / 42.56 / 1,106.56, header null
+          ── SENT ── ACCEPTED ── convert ──>
+    SI-8  the same lines and rates, CREDIT        JE-39  1103 Dr 1,106.56
+          posted: Maadi brush 46 -> 34,                  4101 Cr 1,064.00
+          paste 30 -> 26, electric 2 -> 1                2102 Cr    42.56
+                                                         5101 Dr   628.18 / 1104 Cr 628.18
+    SR-3  2 paste @14 + 1 electric @0 back         JE-40  4102 Dr 684.00, 2102 Dr 9.31
+          = 720 / 36 / 9.31 / 693.31                     1103 Cr 693.31
+          (each line = its invoice line's rate)          1104 Dr 450 / 5101 Cr 450
+                                                  الأمل 1,106.56 - 693.31 = 413.25
+    SI-9  an OLD screen (header 14 sent): 830 x 14% = 116.20 (the old number)
+          3 PATCH forms, then DELETED (no entry)
+
+  THE PURCHASE STORY (شركة النيل للأدوات, Maadi)
+    PI-2  12 paste x 20 @14 + 2 electric x 380 @0  JE-41  1104 Dr 1,000.00
+          = 1,000 / 33.60 / 1,033.60, CREDIT              1105 Dr    33.60
+          Maadi paste 23.5 (40), electric 390 (4)         2101 Cr 1,033.60
+          (the cost never includes the tax)
+    PR-2  a DRAFT return (linked, then unlinked, then 0%), DELETED (no entry)
+
+  THE REPORTS
+    /reports/sales?groupBy=product   the 42.56 goes to the 14% lines only:
+                                     brush 23.94, paste 18.62 - 9.31 returned
+    /reports/vat                     + exemptAmount per document, exemptSales,
+                                     exemptPurchases, byRate (0% and 14%)
+    /accounts/trial-balance          22,002.65 = 22,002.65
+
+  Every request -> AuthGuard (401) -> PermissionsGuard (403) -> validation
+                (400) -> branch scope (404 / 403) -> the rules (400 / 409)
+                -> one transaction: document + stock + entry + audit line
+
+
+=====================================================================
+3. GLOSSARY
+=====================================================================
+3.1 The terms
+  taxPercent (نسبة الضريبة)       a rate 0 - 100 with up to 2 decimals, sent
+                                  as a number (14), returned as a string ("14")
+  Product.taxPercent (ضريبة الصنف) the product's rate; ONE rate for selling
+                                  and buying; default 0; never null
+  line taxPercent (ضريبة السطر)    the rate of ONE document line, saved with the
+                                  line (a snapshot: a later change of the
+                                  product's rate doesn't move it)
+  header taxPercent               the rate shared by ALL the lines, or null
+    (ضريبة المستند)                («متعددة») when they differ; computed by the
+                                  server; still accepted in a request (the
+                                  old screens)
+  معفي (exempt)                   a rate of 0: the line is in the 0% group,
+                                  its tax is 0.00
+  taxes (جدول الضريبة)             [{ taxPercent, taxableAmount, taxValue }], one
+                                  row per rate of the document, ascending, 0%
+                                  included; in the answer of ONE document only
+                                  (never in a list); computed, never saved
+  taxableAmount (الخاضع)           the part of the net that belongs to a rate
+  exemptAmount (المعفي)            in the VAT report: the 0% part of a document
+  byRate (حسب النسبة)              in the VAT report: one row per rate
+  the bulk edit (تعديل الضريبة)     PATCH /products/tax-percent: one rate for a
+                                  list of products or a whole category
+
+3.2 The enum values: none new.
+
+3.3 Accounts: none new (2102 ضريبة المبيعات (مخرجات) = acc-2102, 1105
+    ضريبة المشتريات (مدخلات) = acc-1105, as before; use the ids).
+
+3.4 Permissions: none new. The bulk edit needs products.manage (البيانات
+    الأساسية); everything else keeps its permission.
+
+3.5 The 1 new endpoint
+  PATCH /products/tax-percent    products.manage
+      body { "productIds": [..1 - 500 ids..] } OR { "categoryId": "..." }
+           + "taxPercent": 0 - 100 (2 decimals)
+      -> 200 "Products tax updated successfully", data { "updated": N }
+  (242 endpoints in all; who may call each one: doc/week5/permissions.txt)
+
+3.6 Changed answers / requests (no new route): the product (taxPercent), the
+    6 documents (lines[].taxPercent, header taxPercent nullable, "taxes"),
+    GET /reports/vat (exemptAmount, exemptSales, exemptPurchases, byRate),
+    GET /reports/sales and /reports/purchases (the tax of each line), the
+    products Excel import (an optional last column «الضريبة %»).
+
+
+=====================================================================
+4. THE DECISIONS AND THE RULES OF THE WEEK (and what they mean for the UI)
+=====================================================================
+The 12 decisions (taken by the owner; the full text: doc/week9/00-overview.txt)
+  1. Product.taxPercent 0 - 100, 2 decimals, default 0; one rate for selling
+     and buying.                     UI: a field «نسبة الضريبة %» on the product.
+  2. Every line keeps its rate (a snapshot).
+                                     UI: «تغيير النسبة بيأثر على المستندات الجديدة بس».
+  3. A line's rate = the rate sent on the line -> else the header rate sent
+     in the SAME request -> else the product's rate.
+                                     UI: fill the line's rate from the product,
+                                     let the user change it, ALWAYS send it.
+  4. The header's rate = the common rate, or null.
+                                     UI: «متعددة» when null; stop sending it.
+  5. The formula: the net is spread over the rate groups (ascending, the last
+     takes the rest); a group's tax = m2(share x rate / 100).
+                                     UI: an optional live preview (section 9).
+  6. Returns: each line = its invoice line's rate; the return's share of the
+     invoice discount as before. A purchase return without an invoice = like
+     an invoice.                     UI: read-only rate on a linked return.
+  7. Convert a quotation: the invoice lines = the quotation LINES' rates.
+                                     UI: nothing to send.
+  8. The entries don't change (2102 / 1105 = taxValue).
+  9. The reports: the tax to the taxed lines only; the VAT report's exempt
+     part + byRate.                  UI: new columns / rows on the VAT screen.
+ 10. settings.defaultTaxPercent = the rate the frontend puts in a NEW
+     product's form; the server never reads it.
+                                     UI: the settings label changes (PART 0 0.4).
+ 11. The migration: old products got the settings' default rate; every old
+     line got its document's rate (no old number moves).
+ 12. The bulk edit (products.manage): a list of products or a whole category.
+
+The owner's PATCH rule (Task 2; it corrected the task list, for the 6
+documents):
+  - PATCH with "lines": line's rate -> header sent now -> the STORED header
+    rate (if not null) -> the product's;
+  - PATCH without "lines" but with "taxPercent": every stored line takes it;
+  - PATCH with neither (e.g. only a discount or notes): the stored line rates.
+
+The rules of the week (on top of Weeks 2 - 8; CLAUDE.md "Tax per line")
+  - Only calcDocumentTotals (src/utils/document/document-tax.ts) computes a
+    document's totals; every line keeps its own taxPercent; the header's =
+    the common rate or null; "taxes" is computed when a document is read,
+    never stored.
+  - ONE rate = exactly the old numbers (all 6 documents).
+  - The reports split a document's tax / base by its line rate groups
+    (spreadTax in src/reports/trade-grouping.ts, src/reports/vat-report.ts).
+  - No old number changes (not even a count: permissions 92, accounts 35).
+
+
+=====================================================================
+5. THE FULL FLOW, STEP BY STEP (W9-0 ... W9-11)
+=====================================================================
+These are exactly the requests of requests.http, section "WEEK 9 - THE BIG
+TEST", right after "WEEK 8 - THE BIG TEST" on the same database (EMPTY before
+W2-0: a database you can throw away).
+Names from the earlier weeks: <maadiBranchId> (فرع المعادي), <maadiId> (مخزن
+المعادي), <brushId> (فرشة), <cartonId> (كرتونة), <pieceId> (قطعة),
+<categoryId> (أدوات العناية), <pasteId> (معجون نعناع, W7 import), <electricId>
+(فرشة كهربائية, W8), <feeId> (أجرة صيانة, W8, a SERVICE), <si6Id>
+(SI-2026-000006, W8), <saraToken> (sara, بياع in Nasr City, products.view but
+no products.manage).
+Ids and codes like PRD-... / CUS-... change on every run; document numbers
+(SQ, SI, SR, PI, PR, JE) are always these.
+Where Week 8 ended: JE-2026-000038, SQ-2026-000001, SI-2026-000007,
+SR-2026-000002, PI-2026-000001, PR-2026-000001; cash 1101 4,742.56, بنك مصر
+4,495.00, النور 1,050.40, الشفاء 559.52; Maadi فرشة 46 @ 10.6818, معجون نعناع
+30 @ 25, فرشة كهربائية 2 @ 400; trial balance 19,871.80 = 19,871.80; every
+product taxPercent "0" (they were all made after the migration, on an empty
+database, without a rate; the server never reads settings.defaultTaxPercent,
+"14" since W5-1: only the frontend puts it in a NEW product's form).
+In the answers below "..." = keys left out (the audit columns createdBy,
+createdDate, deletedAt ...; a nested object already shown above).
+
+-------------------------- A. THE PRODUCTS --------------------------
+STEP W9-0 - The admin logs in; the numbers BEFORE
+---------------------------------------------------------------------
+  POST /auth/login  { "username": "admin", "password": "admin123" }
+Response 201 "Logged in successfully": data.access_token, data.user.role
+{ id "role-superadmin", isSuperAdmin true }, permissions [ 92 keys A-Z ]
+(the same 92 as Week 8: Week 9 adds none).
+
+  GET /reports/vat?dateFrom=2026-12-07&dateTo=2026-12-07   (kept: W9-10 compares)
+Response 200 "VAT report returned successfully":
+  data = { dateFrom "2026-12-07", dateTo "2026-12-07",
+           outputTax "211.40", inputTax "0.00", netVat "211.40",
+           taxableSales "1510.00", taxablePurchases "0.00",
+           exemptSales "0.00", exemptPurchases "0.00",                 (Task 4)
+           byRate [ { taxPercent "14", taxableSales "1510.00", salesTax "211.40",
+                      taxablePurchases "0.00", purchasesTax "0.00" } ], (Task 4)
+           documents [
+             { type "SI", code "SI-2026-000005", date "2026-12-07", taxableAmount "710.00",  exemptAmount "0.00", taxValue "99.40" },
+             { type "SI", code "SI-2026-000006", ...,                taxableAmount "1300.00", exemptAmount "0.00", taxValue "182.00" },
+             { type "SI", code "SI-2026-000007", ...,                taxableAmount "150.00",  exemptAmount "0.00", taxValue "21.00" },
+             { type "SR", code "SR-2026-000002", ...,                taxableAmount "-650.00", exemptAmount "0.00", taxValue "-91.00" } ],
+           matchesLedger true }
+  (the keys of Week 6 have the values of Week 6: one-rate documents)
+
+  GET /products/<electricId>   -> 200: ..., "taxPercent": "0", "warrantyMonths": 12
+  GET /sales-invoices/<si6Id>  -> 200 (a Week 8 invoice):
+     "taxPercent": "14", "taxValue": "182", "netTotal": "1482",
+     "lines": [ { ..., "quantity": "2", "unitPrice": "650", "lineTotal": "1300",
+                  "taxPercent": "14", ... } ],
+     "taxes": [ { "taxPercent": "14", "taxableAmount": "1300.00", "taxValue": "182.00" } ]
+  (the migration gave every old line its document's rate; "taxes" is computed
+  on every read of ONE document)
+
+---------------------------------------------------------------------
+STEP W9-1 - The bulk edit: 14% for 3 products (تعديل الضريبة لمجموعة أصناف)
+---------------------------------------------------------------------
+Screen: الأصناف -> «تعديل الضريبة» (products.manage).
+  PATCH /products/tax-percent
+  { "productIds": ["<brushId>", "<pasteId>", "<feeId>"], "taxPercent": 14 }
+Response 200: { "message": "Products tax updated successfully", "data": { "updated": 3 } }
+  GET /products/<brushId>    -> "taxPercent": "14" (the paste and the fee too)
+  GET /products/<electricId> -> "taxPercent": "0" (not in the list: exempt)
+  GET /audit-logs?entityType=Product&action=UPDATE&pageSize=3 -> the 3 newest:
+     { action "UPDATE", entityType "Product", entityCode "PRD-...",
+       changes { "taxPercent": { "from": "0", "to": "14" } } } x 3
+     (ONE audit line per product that changed; a product that already had
+     the rate is neither written nor counted: "updated" may be 0)
+The refusals (all or nothing: after each one the 3 products are still "14"
+and there is no new audit line):
+  { "taxPercent": 5 }                                (neither)
+    -> 400 { "statusCode": 400, "message": ["send productIds or categoryId (exactly one of the two)"],
+             "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "productIds" }
+  { "productIds": ["<brushId>"], "categoryId": "<categoryId>", "taxPercent": 5 }   (both)
+    -> 400, the same body
+  { "productIds": ["<brushId>", "no-such-product"], "taxPercent": 5 }
+    -> 400 { "message": "productIds does not exist", "code": "DOES_NOT_EXIST", "field": "productIds" }
+  { "categoryId": "no-such-category", "taxPercent": 5 }
+    -> 400 { "message": "categoryId does not exist", "code": "DOES_NOT_EXIST", "field": "categoryId" }
+  { "productIds": ["<brushId>"], "taxPercent": 100.5 }
+    -> 400 { "message": ["taxPercent must not be greater than 100"],
+             "code": "VALIDATION_FAILED", "field": "taxPercent" }
+  sara (<saraToken>): { "productIds": ["<brushId>"], "taxPercent": 5 }
+    -> 403 { "message": "You do not have permission to do this", "code": "FORBIDDEN", "field": null }
+  Arabic: «اختار أصناف أو قسم (واحد بس)» · «صنف من المختارين مش موجود أو اتمسح» ·
+          «القسم مش موجود أو اتمسح» · «النسبة لازم تكون من 0 لـ 100» ·
+          «مش مسموح لك تعمل كده»
+
+--------------------------- B. THE SALES ----------------------------
+STEP W9-2 - A new customer صيدلية الأمل
+---------------------------------------------------------------------
+  POST /customer { "name": "صيدلية الأمل" }
+Response 201 "customer created successfully": data = { id "<amalId>", code
+"CUS-...", name "صيدلية الأمل", creditLimit "0", openingBalance "0", ... }
+
+---------------------------------------------------------------------
+STEP W9-3 - The quotation of the example (عرض سعر بيع بنسب مختلفة)
+---------------------------------------------------------------------
+Screen: المبيعات -> عرض سعر جديد. The refusals first (nothing saved, no SQ
+number used):
+  a line with "taxPercent": 101
+    -> 400 { "message": ["lines.0.taxPercent must not be greater than 100"],
+             "error": "Bad Request", "code": "VALIDATION_FAILED", "field": "lines.0.taxPercent" }
+  a line with "taxPercent": 14.555
+    -> 400 { "message": ["lines.0.taxPercent must have at most 2 decimal places"],
+             "code": "VALIDATION_FAILED", "field": "lines.0.taxPercent" }
+  Arabic: «نسبة الضريبة في السطر لازم تكون من 0 لـ 100 (رقمين عشريين بالكتير)»
+
+  POST /sales-quotations
+  {
+    "quotationDate": "2026-12-07",
+    "customerId": "<amalId>", "branchId": "<maadiBranchId>", "warehouseId": "<maadiId>",
+    "discountPercent": 5,
+    "lines": [
+      { "productId": "<brushId>",    "itemUnitId": "<cartonId>", "quantity": 1, "unitPrice": 180 },
+      { "productId": "<pasteId>",    "itemUnitId": "<pieceId>",  "quantity": 4, "unitPrice": 35 },
+      { "productId": "<electricId>", "itemUnitId": "<pieceId>",  "quantity": 1, "unitPrice": 650 },
+      { "productId": "<feeId>",      "itemUnitId": "<pieceId>",  "quantity": 1, "unitPrice": 150, "taxPercent": 0 }
+    ]
+  }
+  (no header taxPercent; the first three lines take their product's rate,
+  the fee's line sends 0 although its product is 14 now)
+Response 201 "Sales quotation created successfully":
+  data = { id "<sqId>", code "SQ-2026-000002", quotationDate "2026-12-07T00:00:00.000Z",
+           status "DRAFT", subTotal "1120", discountPercent "5", discountValue "56",
+           taxPercent null, taxValue "42.56", netTotal "1106.56", ...,
+           lines [
+             { ..., product { name "فرشة" },          unitFactor "12", quantity "1", unitPrice "180", lineTotal "180", taxPercent "14" },
+             { ..., product { name "معجون نعناع" },   unitFactor "1",  quantity "4", unitPrice "35",  lineTotal "140", taxPercent "14" },
+             { ..., product { name "فرشة كهربائية" }, unitFactor "1",  quantity "1", unitPrice "650", lineTotal "650", taxPercent "0" },
+             { ..., product { name "أجرة صيانة", itemType "SERVICE" }, quantity "1", unitPrice "150", lineTotal "150", taxPercent "0" } ],
+           isExpired false,
+           taxes [ { "taxPercent": "0",  "taxableAmount": "760.00", "taxValue": "0.00" },
+                   { "taxPercent": "14", "taxableAmount": "304.00", "taxValue": "42.56" } ] }
+  How: net 1,120 - 56 = 1,064; 0% = m2(1,064 x 800 / 1,120) = 760.00;
+       14% (the last) = 1,064 - 760 = 304.00 -> m2(304 x 14%) = 42.56.
+  GET /sales-quotations?customerId=<amalId> -> items [ { code "SQ-2026-000002",
+       taxPercent null, taxValue "42.56", netTotal "1106.56", _count { lines 4 } } ]
+       (a list: no "taxes", no lines)
+  PATCH /sales-quotations/<sqId>/status { "status": "SENT" }     -> 200, status "SENT"
+  PATCH /sales-quotations/<sqId>/status { "status": "ACCEPTED" } -> 200, status "ACCEPTED"
+  (both answers carry the same lines and taxes)
+
+---------------------------------------------------------------------
+STEP W9-4 - Convert to an invoice and post (تحويل لفاتورة + ترحيل)
+---------------------------------------------------------------------
+  POST /sales-quotations/<sqId>/convert-to-invoice
+  { "paymentType": "CREDIT", "invoiceDate": "2026-12-07" }
+Response 201 "Sales quotation converted to invoice successfully":
+  data.quotation = { code "SQ-2026-000002", status "CONVERTED", convertedToInvoiceId "<si8Id>", ..., taxes [the same] }
+  data.invoice   = { id "<si8Id>", code "SI-2026-000008", status "DRAFT", paymentType "CREDIT",
+                     subTotal "1120", discountPercent "5", discountValue "56", taxPercent null,
+                     taxValue "42.56", netTotal "1106.56", paidAmount "0", remainingAmount "1106.56",
+                     convertedFromQuotation { code "SQ-2026-000002" },
+                     lines [ brush "14", paste "14", electric "0", fee "0" ]   (the QUOTATION LINES' rates)
+                     taxes [ { "0", "760.00", "0.00" }, { "14", "304.00", "42.56" } ] }
+  Converting again:
+    -> 409 { "message": "This quotation is CONVERTED: only an ACCEPTED quotation can be converted to an invoice",
+             "error": "Conflict", "code": "INVALID_STATUS", "field": "status" }
+
+  POST /sales-invoices/<si8Id>/post
+Response 201 "Sales invoice posted successfully": status "POSTED", the same
+totals, totalCost "628.18", grossProfit "435.82" (1,064 - 628.18), lines:
+  فرشة          1 carton  lineTotal 180  taxPercent "14"  stockUnitCost "10.6818"  lineCost "128.18"
+  معجون نعناع   4         lineTotal 140  taxPercent "14"  stockUnitCost "25"       lineCost "100"
+  فرشة كهربائية 1         lineTotal 650  taxPercent "0"   stockUnitCost "400"      lineCost "400"
+  أجرة صيانة    1         lineTotal 150  taxPercent "0"   (a service: no stock)    lineCost "0"
+THE ENTRY (GET /journal-entries?sourceCode=SI-2026-000008 -> one entry):
+  JE-2026-000039  SI  «فاتورة بيع SI-2026-000008 - صيدلية الأمل»  1,734.74 = 1,734.74
+    1103 العملاء                   Dr 1,106.56   customer صيدلية الأمل
+    4101 المبيعات                             Cr 1,064.00
+    2102 ضريبة المبيعات (مخرجات)               Cr    42.56   (= taxValue: the entries don't change)
+    5101 تكلفة البضاعة المباعة     Dr   628.18
+    1104 المخزون                              Cr   628.18   warehouse مخزن المعادي
+Balances after: الأمل 1,106.56 · Maadi فرشة 34, معجون نعناع 26, فرشة كهربائية 1
+(item cards: SALE -12 / -4 / -1, sourceCode SI-2026-000008) · 1103 2,716.48 ·
+2102 493.36 · 4101 5,105.00 · trial balance 20,978.36 = 20,978.36.
+
+---------------------------------------------------------------------
+STEP W9-5 - The return (مرتجع بيع: each line = its invoice line's rate)
+---------------------------------------------------------------------
+Screen: المبيعات -> مرتجع جديد from SI-2026-000008. The rate column is
+read-only. The refusal first:
+  POST /sales-returns { ..., "lines": [ { "salesInvoiceLineId": "<pasteLineId>", "quantity": 2, "taxPercent": 0 } ] }
+    -> 400 { "message": ["lines.0.property taxPercent should not exist"],
+             "code": "VALIDATION_FAILED", "field": "lines.0.taxPercent" }
+  Arabic: «نسبة الضريبة في المرتجع بتيجي من الفاتورة»
+
+  POST /sales-returns
+  {
+    "returnDate": "2026-12-07", "salesInvoiceId": "<si8Id>", "refundAmount": 0,
+    "lines": [ { "salesInvoiceLineId": "<pasteLineId>",    "quantity": 2 },
+               { "salesInvoiceLineId": "<electricLineId>", "quantity": 1 } ]
+  }
+Response 201 "Sales return created successfully":
+  data = { code "SR-2026-000003", status "DRAFT", condition "SOUND",
+           subTotal "720", discountPercent "5", discountValue "36",
+           taxPercent null, taxValue "9.31", netTotal "693.31", refundAmount "0",
+           salesInvoice { code "SI-2026-000008", status "POSTED" },
+           lines [ { product «فرشة كهربائية», quantity "1", unitPrice "650", lineTotal "650", taxPercent "0",  stockUnitCost "400" },
+                   { product «معجون نعناع»,   quantity "2", unitPrice "35",  lineTotal "70",  taxPercent "14", stockUnitCost "25" } ],
+           taxes [ { "taxPercent": "0",  "taxableAmount": "617.50", "taxValue": "0.00" },
+                   { "taxPercent": "14", "taxableAmount": "66.50",  "taxValue": "9.31" } ] }
+  How: the return's share of the invoice discount = m2(720 x 56 / 1,120) =
+       36.00 (as before Week 9); net 684.00; 0% = m2(684 x 650 / 720) = 617.50;
+       14% = the rest 66.50 -> 9.31.
+  POST /sales-returns/<sr3Id>/post -> 201 POSTED, totalCost "450", the same taxes
+THE ENTRY:
+  JE-2026-000040  SR  «مرتجع بيع SR-2026-000003 - صيدلية الأمل»  1,143.31 = 1,143.31
+    4102 مردودات المبيعات          Dr   684.00
+    2102 ضريبة المبيعات (مخرجات)   Dr     9.31
+    1103 العملاء                              Cr   693.31   customer صيدلية الأمل
+    1104 المخزون                   Dr   450.00              warehouse مخزن المعادي (400 + 2 x 25)
+    5101 تكلفة البضاعة المباعة                Cr   450.00
+Balances after: GET /customer/<amalId> -> "balance": "413.25" (1,106.56 -
+693.31) · Maadi معجون نعناع 28, فرشة كهربائية 2 (SALE_RETURN +2 @ 25, +1 @ 400:
+the cost they left with) · 1103 2,023.17 · 2102 484.05 · 4102 1,505.00 ·
+trial balance 20,969.05 = 20,969.05.
+
+---------------------------------------------------------------------
+STEP W9-6 - An OLD screen and the 3 PATCH forms (شاشة قديمة)
+---------------------------------------------------------------------
+An old invoice screen sends ONE rate on the header, no line rates:
+  POST /sales-invoices
+  {
+    "invoiceDate": "2026-12-07", "paymentType": "CREDIT",
+    "customerId": "<amalId>", "branchId": "<maadiBranchId>", "warehouseId": "<maadiId>",
+    "taxPercent": 14,
+    "lines": [ { "productId": "<brushId>",    "itemUnitId": "<cartonId>", "quantity": 1, "unitPrice": 180 },
+               { "productId": "<electricId>", "itemUnitId": "<pieceId>",  "quantity": 1, "unitPrice": 650 } ]
+  }
+Response 201: code "SI-2026-000009", status "DRAFT", subTotal "830",
+  taxPercent "14", taxValue "116.2", netTotal "946.2", remainingAmount "946.2",
+  lines brush "14", electric "14" (the header sent wins over the electric
+  brush's 0), taxes [ { "14", "830.00", "116.20" } ]   = the old formula exactly
+PATCH /sales-invoices/<si9Id> (every answer 200 "Sales invoice updated successfully"):
+  1. { "lines": [ the same 2 lines, no rate ] }
+     -> taxPercent "14", 116.2 / 946.2, lines 14 / 14 (the STORED header rate
+        stays: an old screen keeps its document's rate)
+  2. { "taxPercent": 0 }   (no lines)
+     -> taxPercent "0", taxValue "0", netTotal "830", lines 0 / 0,
+        taxes [ { "0", "830.00", "0.00" } ] (every stored line takes it)
+  3. { "lines": [ brush with "taxPercent": 14, electric with "taxPercent": 0 ] }
+     -> taxPercent null, taxValue "25.2", netTotal "855.2", lines 14 / 0,
+        taxes [ { "0", "650.00", "0.00" }, { "14", "180.00", "25.20" } ]
+  4. { "notes": "شاشة قديمة" }   (neither lines nor a rate)
+     -> the stored line rates: 25.2 / 855.2 again, header null
+  DELETE /sales-invoices/<si9Id> -> 200 "Sales invoice deleted successfully", data null
+  GET /journal-entries?sourceCode=SI-2026-000009 -> items [] (a draft never had an entry)
+Nothing moved: الأمل 413.25, Maadi unchanged.
+
+------------------------- C. THE PURCHASES --------------------------
+STEP W9-7 - A purchase with 14% and 0% (فاتورة شراء بنسب مختلفة)
+---------------------------------------------------------------------
+  POST /supplier { "name": "شركة النيل للأدوات" } -> 201 "supplier created successfully" (<nileToolsId>)
+The refusal first (nothing saved, no PI number used):
+  a line with "taxPercent": 100.5
+    -> 400 { "message": ["lines.0.taxPercent must not be greater than 100"],
+             "code": "VALIDATION_FAILED", "field": "lines.0.taxPercent" }
+  POST /purchase-invoices
+  {
+    "invoiceDate": "2026-12-07", "paymentType": "CREDIT",
+    "supplierId": "<nileToolsId>", "branchId": "<maadiBranchId>", "warehouseId": "<maadiId>",
+    "lines": [ { "productId": "<pasteId>",    "itemUnitId": "<pieceId>", "quantity": 12, "unitCost": 20 },
+               { "productId": "<electricId>", "itemUnitId": "<pieceId>", "quantity": 2,  "unitCost": 380 } ]
+  }
+Response 201 "Purchase invoice created successfully":
+  data = { code "PI-2026-000002", status "DRAFT", subTotal "1000", discountValue "0",
+           taxPercent null, taxValue "33.6", netTotal "1033.6", remainingAmount "1033.6",
+           lines [ paste 12 x 20 = "240" taxPercent "14", electric 2 x 380 = "760" taxPercent "0" ]
+                                                        (the products' rates: none sent)
+           taxes [ { "0", "760.00", "0.00" }, { "14", "240.00", "33.60" } ] }
+  GET /purchase-invoices?supplierId=<nileToolsId> -> items [ { code "PI-2026-000002",
+       taxPercent null, taxValue "33.6", netTotal "1033.6" } ] (no taxes in a list)
+  POST /purchase-invoices/<pi2Id>/post -> 201 POSTED; lines stockUnitCost "20" / "380"
+THE ENTRY:
+  JE-2026-000041  PI  «فاتورة شراء PI-2026-000002 - شركة النيل للأدوات»  1,033.60 = 1,033.60
+    1104 المخزون                    Dr 1,000.00   warehouse مخزن المعادي (WITHOUT the tax)
+    1105 ضريبة المشتريات (مدخلات)   Dr    33.60   (= taxValue)
+    2101 الموردين                              Cr 1,033.60   supplier شركة النيل للأدوات
+Balances after: GET /supplier/<nileToolsId> -> "balance": "1033.60" ·
+item cards Maadi: معجون نعناع quantity "40", avgCost "23.5" (= (28 x 25 + 12 x
+20) / 40), last movement PURCHASE +12 @ 20; فرشة كهربائية "4", avgCost "390" (=
+(2 x 400 + 2 x 380) / 4) · 1104 4,049.56 · 1105 222.60 · 2101 1,483.60 ·
+trial balance 22,002.65 = 22,002.65.
+
+---------------------------------------------------------------------
+STEP W9-8 - A draft purchase return: linked, then not linked (مرتجع شراء)
+---------------------------------------------------------------------
+  POST /purchase-returns
+  { "returnDate": "2026-12-07", "purchaseInvoiceId": "<pi2Id>",
+    "lines": [ { "purchaseInvoiceLineId": "<pasteLineId>",    "quantity": 2 },
+               { "purchaseInvoiceLineId": "<electricLineId>", "quantity": 1 } ] }
+Response 201 "Purchase return created successfully": code "PR-2026-000002",
+  DRAFT, subTotal "420", taxPercent null, taxValue "5.6", netTotal "425.6",
+  lines electric 380 "0", paste 40 "14" (their invoice lines' rates),
+  taxes [ { "0", "380.00", "0.00" }, { "14", "40.00", "5.60" } ]
+PATCH /purchase-returns/<pr2Id> (every answer 200 "Purchase return updated successfully"):
+  1. the same linked lines, the paste with "taxPercent": 0
+     -> IGNORED on a linked line (like its productId / unitCost): paste still
+        "14", 420 / 5.6 / 425.6
+  2. { "purchaseInvoiceId": null, "supplierId": "<nileToolsId>", "branchId": "<maadiBranchId>",
+       "warehouseId": "<maadiId>",
+       "lines": [ { "productId": "<pasteId>", "itemUnitId": "<pieceId>", "quantity": 2, "unitCost": 20 },
+                  { "productId": "<electricId>", "itemUnitId": "<pieceId>", "quantity": 1, "unitCost": 380 } ] }
+     -> purchaseInvoiceId null; NOT linked = like an invoice: no rate sent ->
+        the products' rates (14 / 0), 420 / 5.6 / 425.6, header null
+  3. { "taxPercent": 0 }   (no lines)
+     -> every line "0": taxValue "0", netTotal "420", header "0",
+        taxes [ { "0", "420.00", "0.00" } ]
+  DELETE /purchase-returns/<pr2Id> -> 200 "Purchase return deleted successfully"
+  GET /journal-entries?sourceCode=PR-2026-000002 -> items []
+Nothing moved: the Maadi averages stay 23.5 / 390.
+
+-------------------------- D. THE REPORTS ---------------------------
+STEP W9-9 - Sales / purchases by product: the tax of each line
+---------------------------------------------------------------------
+Screen: التقارير -> المبيعات والأرباح (reports.sales).
+  GET /reports/sales?groupBy=product&customerId=<amalId>&dateFrom=2026-12-07&dateTo=2026-12-07
+Response 200 "Sales report returned successfully": rows (by netSales):
+  name           inv ret quantity salesAmount returnsAmount netSales taxValue totalWithTax totalCost grossProfit grossMargin
+  فرشة            1   0   "12"     171.00       0.00         171.00   23.94    194.94       128.18    42.82       25.04
+  أجرة صيانة      1   0   "1"      142.50       0.00         142.50    0.00    142.50         0.00   142.50      100.00
+  معجون نعناع     1   1   "2"      133.00      66.50          66.50    9.31     75.81        50.00    16.50       24.81
+  فرشة كهربائية   1   1   "0"      617.50     617.50           0.00    0.00      0.00         0.00     0.00        0.00
+  totals: invoicesCount 1, returnsCount 1, salesAmount 1064.00, returnsAmount
+  684.00, netSales 380.00, taxValue 33.25, totalWithTax 413.25, totalCost
+  178.18, grossProfit 201.82, grossMargin 53.11
+  The tax: SI-8's 42.56 goes to its 14% lines only: brush m2(42.56 x 180 /
+  320) = 23.94, paste the rest 18.62; SR-3's 9.31 to the paste: 18.62 - 9.31 =
+  9.31. The exempt lines get 0.00. taxValue 33.25 = 42.56 - 9.31 = the 2102
+  of JE-39 / JE-40. (Before Task 4 the 42.56 went over all 4 lines.)
+  GET /reports/purchases?groupBy=product&supplierId=<nileToolsId>&dateFrom=2026-12-07&dateTo=2026-12-07
+Response 200: فرشة كهربائية quantity "2", netPurchases 760.00, taxValue 0.00,
+  totalWithTax 760.00 · معجون نعناع "12", 240.00, 33.60, 273.60; totals
+  1000.00 / 33.60 / 1033.60 (= 1105 of JE-41)
+
+---------------------------------------------------------------------
+STEP W9-10 - The VAT report AFTER (تقرير الضريبة: المعفي وحسب النسبة)
+---------------------------------------------------------------------
+Screen: الحسابات -> تقرير الضريبة (reports.accounts).
+  GET /reports/vat?dateFrom=2026-12-07&dateTo=2026-12-07
+Response 200 "VAT report returned successfully":
+  data = { dateFrom "2026-12-07", dateTo "2026-12-07",
+           outputTax "244.65", inputTax "33.60", netVat "211.05",
+           taxableSales "1747.50", taxablePurchases "240.00",
+           exemptSales "142.50", exemptPurchases "760.00",
+           byRate [ { taxPercent "0",  taxableSales "142.50",  salesTax "0.00",
+                      taxablePurchases "760.00", purchasesTax "0.00" },
+                    { taxPercent "14", taxableSales "1747.50", salesTax "244.65",
+                      taxablePurchases "240.00", purchasesTax "33.60" } ],
+           documents [
+             { type "PI", code "PI-2026-000002", date "2026-12-07", taxableAmount "240.00",  exemptAmount "760.00",  taxValue "33.60" },
+             { type "SI", code "SI-2026-000005", ..., taxableAmount "710.00",   exemptAmount "0.00",     taxValue "99.40" },
+             { type "SI", code "SI-2026-000006", ..., taxableAmount "1300.00",  exemptAmount "0.00",     taxValue "182.00" },
+             { type "SI", code "SI-2026-000007", ..., taxableAmount "150.00",   exemptAmount "0.00",     taxValue "21.00" },
+             { type "SI", code "SI-2026-000008", ..., taxableAmount "304.00",   exemptAmount "760.00",   taxValue "42.56" },
+             { type "SR", code "SR-2026-000002", ..., taxableAmount "-650.00",  exemptAmount "0.00",     taxValue "-91.00" },
+             { type "SR", code "SR-2026-000003", ..., taxableAmount "-66.50",   exemptAmount "-617.50",  taxValue "-9.31" } ],
+           matchesLedger true }
+  Compared with W9-0: outputTax +33.25 (42.56 - 9.31), inputTax +33.60, netVat
+  -0.35, taxableSales +237.50 (304.00 - 66.50), taxablePurchases +240.00,
+  exemptSales +142.50 (760.00 - 617.50), exemptPurchases +760.00. The 4 old
+  documents keep their numbers (exemptAmount "0.00").
+
+---------------------------------------------------------------------
+STEP W9-11 - The books (ميزان المراجعة وسلامة الدفاتر)
+---------------------------------------------------------------------
+  GET /accounts/trial-balance?dateTo=2026-12-07 -> 200, balanced true,
+  totals debit "44442.19" = credit "44442.19", balanceDebit "22002.65" =
+  balanceCredit "22002.65"; the accounts (balance):
+    1101 الخزنة الرئيسية        4,742.56 Dr     2101 الموردين                1,483.60 Cr
+    110201 بنك مصر               4,495.00 Dr     2102 ضريبة المبيعات (مخرجات)   484.05 Cr
+    1103 العملاء                 2,023.17 Dr     3101 رأس المال              10,000.00 Cr
+    1104 المخزون                 4,049.56 Dr     3102 أرصدة افتتاحية          4,930.00 Cr
+    1105 ضريبة المشتريات           222.60 Dr     4101 المبيعات               5,105.00 Cr
+    110601 عهدة عربية ن ص ر 1234     0.00         4102 مردودات المبيعات        1,505.00 Dr
+    1107 سلف وعهد الموظفين           0.00         5101 تكلفة البضاعة المباعة   2,366.36 Dr
+    5102 فروق وتسويات المخزون       32.04 Dr     5103 الهالك والتالف            421.36 Dr
+    5104 مصروفات الضمان            400.00 Dr     5201 مصروفات عامة              250.00 Dr
+    5202 وقود العربيات           1,040.00 Dr     5203 صيانة العربيات            450.00 Dr
+    5207 مصروفات بنكية               5.00 Dr     (21 accounts with lines)
+  GET /accounts/integrity -> 200 "Integrity check done", ok true:
+    ENTRIES_BALANCED unbalanced 0 · LEDGER_BALANCED 44442.19 = 44442.19 ·
+    DOCUMENTS_HAVE_ENTRIES documents 34 (31 + SI-8, SR-3, PI-2), noEntryOnPurpose 1,
+      problemCount 0 · PARTY_LINES all 0 ·
+    INVENTORY_VALUE: مخزن المعادي ledger "3793.20" / stockValue "3793.18" /
+      difference "0.02"; مخزن مدينة نصر 256.36 / 256.36; the van and «تالف»
+      0.00; total "4049.56" / "4049.54" / "0.02" (the rounding of the average
+      costs; it was 0.01 after W8-23)
+  Item cards, Maadi: فرشة "34" @ "10.6818" (last SALE -12), معجون نعناع "40" @
+  "23.5" (last PURCHASE +12), فرشة كهربائية "4" @ "390" (last PURCHASE +2).
+
+THE STORY ENDS AT: SQ-2 CONVERTED · SI-8 1,106.56 (tax 42.56) · SR-3 693.31
+(tax 9.31) · الأمل 413.25 · PI-2 1,033.60 (tax 33.60) · النيل للأدوات 1,033.60
+· cash 4,742.56 · trial balance 22,002.65 = 22,002.65 · last entry
+JE-2026-000041.
+
+5.1 More examples ("WEEK 9 - MORE EXAMPLES", the same data; real answers)
+---------------------------------------------------------------------
+At the very end of requests.http, after every other MORE EXAMPLES (their
+codes below are the ones of that order). One login (@ex9token). Every change
+is undone, so the numbers above stay.
+ 1) THE BULK EDIT BY CATEGORY AND BACK: a category «ex9 فئة تجربة» with 2
+    products (one without a rate -> "0", one with "taxPercent": 5 -> "5");
+      PATCH /products/tax-percent { categoryId, 14 } -> { "updated": 2 }
+        (audit: "0" -> "14" and "5" -> "14")
+      the same again -> { "updated": 0 } (already 14: not written, no audit line)
+      the story's products did not move (another category): electric "0"
+      back: { categoryId, 0 } -> 2; { productIds: [product 2], 5 } -> 1;
+      then both products and the category deleted.
+ 2) A PURCHASE QUOTATION 14 + 0 CONVERTED: PQ-2026-000002 for النيل للأدوات,
+    6 paste x 20 + 1 electric x 380, no rates -> 500 / 16.8 / 516.8, header
+    null, lines 14 / 0, taxes [ 0%: 380.00 / 0.00, 14%: 120.00 / 16.80 ];
+    SENT, ACCEPTED, convert -> PI-2026-000006 DRAFT with the SAME line rates
+    14 / 0 and the same taxes; the draft invoice deleted (the quotation stays
+    CONVERTED).
+ 3) A PURCHASE RETURN WITHOUT AN INVOICE, WITH LINE RATES: PR-2026-000004,
+    2 paste x 20 "taxPercent": 14 + 1 electric x 380 "taxPercent": 0 -> 420 /
+    5.6 / 425.6, header null; post -> JE-2026-000095 (442.60): 2101 Dr 425.60,
+    1105 Cr 5.60, 1104 Cr 437.00 (the goods leave at their average: 2 x 23.5
+    + 390), 5102 Dr 17.00 (437 - 420); النيل للأدوات "608.00"; cancel ->
+    PURCHASE_RETURN_CANCEL at the same costs, reversal JE-2026-000096.
+ 4) A RETURN OF AN OLD ONE-RATE INVOICE: SR-2026-000006, 1 carton of
+    SI-2026-000001 (Week 3, 14%, 5% off) -> 180 / 9 / 23.94 / 194.94, header
+    "14", lines[0] "14", taxes [ 14%: 171.00 / 23.94 ] = the numbers of the
+    Week 3 sample before Week 9; post -> JE-2026-000097: 4102 Dr 171, 2102 Dr
+    23.94, 1103 Cr 194.94, 1104 Dr 128.18, 5101 Cr 128.18; cancel ->
+    JE-2026-000098; Maadi brush 34 again.
+ 5) A PATCH THAT ONLY CHANGES THE DISCOUNT OF A MIXED DRAFT: SI-2026-000015
+    (brush carton 180 @14 + electric 650 @0) 830 / 0 / 25.2 / 855.2;
+    PATCH { "discountPercent": 10 } -> the line rates stay 14 / 0: discount
+    83.00, 0% m2(747 x 650 / 830) = 585.00, 14% the rest 162.00 -> 22.68;
+    netTotal 769.68; header null; deleted.
+ 6) A LINE RATE OF 100.01 -> 400 VALIDATION_FAILED field lines.0.taxPercent
+    "lines.0.taxPercent must not be greater than 100"; 100 itself is allowed
+    (SI-2026-000016: 180 / 180 / 360, header "100"; deleted).
+ 7) THE FINAL CHECK: trial balance 22,002.65 = 22,002.65; النيل للأدوات
+    1,033.60; Maadi paste 40 @ 23.5, electric 4 @ 390, brush 34 @ 10.6818; the
+    VAT report with no dates = the Week 6 MORE EXAMPLES "VAT with no dates"
+    (outputTax 484.05, inputTax 222.60, netVat 261.45, exemptSales 142.50,
+    exemptPurchases 760.00); integrity ok (difference 0.02).
+
+
+=====================================================================
+6. STATES
+=====================================================================
+No new state and no state change in Week 9. The 6 documents keep theirs
+(quotations DRAFT -> SENT -> ACCEPTED / REJECTED -> CONVERTED; invoices and
+returns DRAFT -> POSTED -> CANCELLED). The rate of a line can change only
+while its document is a DRAFT (or a quotation that is not CONVERTED), like
+any other field of the line.
+
+
+=====================================================================
+7. LINKS BETWEEN RECORDS AND THE BLOCKS
+=====================================================================
+7.1 Where a line's rate comes from (from -> to)
+  Product.taxPercent            -> a new line of a quotation / invoice / an
+                                   unlinked purchase return (when no rate is
+                                   sent on the line or the header)
+  quotation line.taxPercent     -> the invoice line made by convert-to-invoice
+  invoice line.taxPercent       -> the return line (sales return; linked
+                                   purchase return)
+  the lines' rates              -> the header taxPercent (common or null)
+  the stored lines              -> "taxes" (on every read of ONE document)
+  the document's taxValue       -> 2102 / 1105 of its entry (unchanged)
+
+7.2 The blocks (what the server refuses, and the error)
+  a rate < 0, > 100 or with 3 decimals on a line (sales / purchase quotation,
+  invoice, unlinked purchase return; also the products and the bulk edit)
+      -> 400 VALIDATION_FAILED field lines.N.taxPercent (or taxPercent)
+         "lines.0.taxPercent must not be greater than 100"
+         "lines.0.taxPercent must not be less than 0"
+         "lines.0.taxPercent must have at most 2 decimal places"
+  a rate on a sales return line
+      -> 400 VALIDATION_FAILED field lines.N.taxPercent
+         "lines.0.property taxPercent should not exist"
+  a rate on a LINKED purchase return line   -> ignored (no error)
+  the header taxPercent sent as null       -> 400 VALIDATION_FAILED field
+                                              taxPercent (as before)
+  the bulk edit: neither / both of productIds and categoryId -> 400
+      VALIDATION_FAILED field productIds; an unknown or deleted id -> 400
+      DOES_NOT_EXIST field productIds / categoryId; empty list, more than
+      500, an id twice -> 400 VALIDATION_FAILED field productIds; without
+      products.manage -> 403 FORBIDDEN
+  The old blocks are unchanged (discount 0 - 100, credit limit, stock,
+  status ...).
+
+
+=====================================================================
+8. DROPDOWNS AND LOOKUPS (which GET fills each field)
+=====================================================================
+  the rate of a new line      the picked product's taxPercent: from the
+                              product search / GET /products/:id /
+                              GET /products/barcode/:barcode (data.product)
+  the rate of a return line   the invoice line's taxPercent:
+                              GET /sales-invoices/:id or
+                              GET /purchase-invoices/:id (lines[].taxPercent)
+  a new product's rate        GET /settings -> data.defaultTaxPercent
+  the bulk edit               products: GET /products (multi-select);
+                              category: GET /categories (a dropdown)
+
+
+=====================================================================
+9. HOW THE SERVER DECIDES
+=====================================================================
+A line's rate (decision 3; create and convert):
+  the line's taxPercent -> else the header taxPercent sent in the same
+  request -> else the product's taxPercent.
+  A PATCH: with lines -> line -> header sent now -> the STORED header (if not
+  null) -> product; without lines -> the stored line rates (a header rate
+  sent: every line takes it).
+  Returns: the invoice line's rate (sales: never sent; purchases linked: a
+  sent one is ignored; purchases not linked: like an invoice).
+
+The totals (calcDocumentTotals; the same for the 6 documents). Use it for an
+optional LIVE PREVIEW; the server's answer is always the truth:
+  lineTotal     = qty x price - line discount
+  subTotal      = round2(Σ lineTotal)
+  discountValue = round2(subTotal x discountPercent / 100) (or the value sent)
+  net           = subTotal - discountValue
+  for every distinct rate, ASCENDING:
+    weight      = Σ lineTotal of its lines
+    taxable     = round2(net x weight / Σ all weights); the LAST rate takes
+                  net - the others
+    tax         = round2(taxable x rate / 100)
+  taxValue      = Σ tax;  netTotal = net + taxValue
+  header rate   = the rate if only one, else null
+  round2 = half up on 2 decimals. In JavaScript use integers in piasters or a
+  decimal library: never plain floats for the halves.
+  A return's discount = round2(return subTotal x invoice discountValue /
+  invoice subTotal) (as before), then the same steps.
+
+The reports (read only):
+  sales / purchases by anything: the amount of a line as before; the tax of
+  a mixed-rate document goes to its taxed lines only (one rate = as before).
+  VAT: per document, the 0% part = exemptAmount, the rest = taxableAmount;
+  byRate sums all the posted documents of the period per rate.
+
+
+=====================================================================
+10. LISTS
+=====================================================================
+No new list. The lists of the 6 documents show the header taxPercent ("14"
+or null) and the totals; they have no lines and no "taxes" (open the
+document for them). The products list shows taxPercent on every product.
+
+
+=====================================================================
+11. BUILD ORDER FOR THE FRONTEND, MODULE BY MODULE
+=====================================================================
+11.0 FIRST: PART 0 of doc/FRONTEND_WEEK9_READ_FIRST.txt (the old screens).
+11.1 Products: the field «نسبة الضريبة %» (filled from settings
+     defaultTaxPercent for a new product), the column in the list, the
+     "تعديل الضريبة" screen (PATCH /products/tax-percent, products.manage).
+11.2 Settings: the label of defaultTaxPercent becomes «الضريبة الافتراضية
+     للصنف الجديد %».
+11.3 Sales quotation / invoice forms: the column «الضريبة %» on each line
+     (from the product, editable), ALWAYS sent; the header tax box removed;
+     header «متعددة» when null; the "taxes" table under the totals; the
+     print with the same table. Check the preview with W9-3 (1,106.56).
+11.4 Sales return: the rate column read-only (from the invoice lines), never
+     sent; the taxes table (W9-5: 693.31).
+11.5 Purchase quotation / invoice forms: like 11.3 (W9-7: 1,033.60).
+11.6 Purchase return: linked -> read-only rates; not linked -> editable like
+     11.5 (W9-8, MORE EXAMPLES 3).
+11.7 The VAT report: the «معفي» column, the two summary rows, the «حسب
+     النسبة» table (W9-10).
+11.8 Test it end to end: requests.http "WEEK 9 - THE BIG TEST" on a database
+     you can throw away, then compare your screens with section 5.
+
+
+=====================================================================
+12. BREAKING CHANGES FROM WEEKS 1 - 8 (short)
+=====================================================================
+  - A document created WITHOUT any rate (no header, no line rate) now takes
+    the products' rates (before: 0%). Send the rate on every line.
+  - The header taxPercent of a document may be null (lines with different
+    rates): never send that null back (400).
+  - A return line takes its invoice LINE's rate (not the invoice header's).
+  - A converted invoice takes the quotation LINES' rates.
+  - settings.defaultTaxPercent is the default of a NEW PRODUCT, no longer of
+    a new document.
+  - The VAT report: taxableAmount of a mixed-rate document = the taxed part
+    only (+ exemptAmount); new keys exemptSales, exemptPurchases, byRate.
+  - The sales / purchases reports: the tax of a mixed-rate document only on
+    its taxed lines.
+  Everything is in PART 0 of doc/FRONTEND_WEEK9_READ_FIRST.txt (0.1 - 0.15),
+  with the exact BEFORE / AFTER.

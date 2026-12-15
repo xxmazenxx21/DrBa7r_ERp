@@ -12,6 +12,8 @@ The Week 9 files:
                                             the tasks
   doc/week9/tax-per-line.txt                the rules of the tax per line + the calculator
                                             (calcDocumentTotals) with the worked examples
+  doc/week9/week9flow.txt                   the whole story W9-0 ... W9-11 with the real
+                                            answers, the entries, the balances, the refusals
   doc/week9/CHANGES_TO_PREVIOUS_WEEKS.txt   every change to Weeks 1 - 8
   doc/week1/products.txt                    the product's taxPercent + PATCH /products/tax-percent
   doc/week5/permissions.txt                 who may call EVERY endpoint (generated from the
@@ -267,3 +269,32 @@ Task 4 (done) - the reports
     9.31, electric / fee 0.00, total 33.25), W9-10 (VAT deltas from W9-0),
     W9-11 (trial balance 22,002.65 = 22,002.65, integrity ok, 34
     documents); no old number changed.
+
+
+Task 5 (done) - docs + week9flow + the big test
+-----------------------------------------------
+  - No code change, no API change. doc/week9/week9flow.txt (the story with
+    the real answers of a run from W2-0); FRONTEND PART 0 complete (the
+    checklist, 0.15 the prints) + PART 5 (the 1,106.56 example for the live
+    preview); this file, tax-per-line.txt and CHANGES checked against the
+    code.
+  - requests.http: "WEEK 9 - THE BIG TEST" = exactly the steps of
+    test/e2e/steps/week9.ts; every comment of the MORE EXAMPLES of Weeks 2 -
+    8 rewritten for a run after W9-11 (the codes and numbers moved with the
+    Week 9 documents); a new "WEEK 9 - MORE EXAMPLES" (the bulk edit by
+    category and back, a purchase quotation 14 + 0 converted, a purchase
+    return without an invoice with line rates, a return of an old one-rate
+    invoice, a PATCH of only the discount, a rate 100.01 refused), all
+    undone. Run on a copy: 899 requests, every status as its comment.
+  - A temporary script (not committed) on a copy after the big test: for
+    every POSTED / CANCELLED invoice and return and every quotation of the 6
+    types, taxBreakdown of the stored lines = the stored taxValue and the
+    header taxPercent = the common rate or null: 16 documents (4 with mixed
+    rates), 0 mismatches; after all the MORE EXAMPLES: 26 (6 mixed), 0.
+  - Checks: build, lint, npm test 242, e2e 214 + 1 skipped twice (the same),
+    list-permissions 92 keys / 242 endpoints, an empty database migrate +
+    seed -> 35 accounts, roles 90 / 59 / 14 / 15 / 11. Old expected values
+    changed: none.
+
+Week 9 is done. Next: the owner's review, then dev is merged into main.
+

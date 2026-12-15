@@ -22,7 +22,7 @@ One section per task. Each entry says:
 Every Week 9 task updates this file in the same commit. The files of Weeks 4 -
 8 stay as they are.
 
-Last update: Week 9 Task 4 (reports - tax per line, exempt and by rate).
+Last update: Week 9 Task 5 (docs + week9flow + the big test; Week 9 is done).
 
 
 =====================================================================
@@ -412,3 +412,98 @@ before, 214 + 1 skipped after: W9-9 ... W9-11 added; npm test 225 -> 242.)
                     section (3.5.30) gets the Week 9 Task 4 bullet.
     Why           : the project rules.
     Frontend      : no.
+
+
+=====================================================================
+Task 5 - docs + week9flow + the big test (no code change)
+=====================================================================
+(No source file, no test expectation and no API changed: docs and
+requests.http only. Old expected values changed: none. e2e 214 + 1 skipped,
+twice in a row, the same; npm test 242.)
+
+5.1 File / module : requests.http, the MORE EXAMPLES of Weeks 2 - 8
+    Week          : Weeks 2 - 8 (the file)
+    Change        : every comment checked against a real run after W9-11 (an
+                    empty database, W2-0 ... W9-11, then every MORE EXAMPLES
+                    in order; the answers compared with a run WITHOUT the
+                    Week 9 steps). The Week 9 big test moved the data, so:
+                    - the document numbers of the samples move on (SQ +1, SI
+                      +2, SR +1, PI +1, PR +1, JE +3; e.g. the W3 sample sale
+                      SI-2026-000010 -> SI-2026-000012, the costPrice entry
+                      JE-2026-000053 -> JE-2026-000056); 72 codes;
+                    - the numbers of the end of Week 8 -> those of W9-11:
+                      trial balance 19871.80 -> 22002.65; 1103 1609.92 ->
+                      2023.17; 1104 3227.74 -> 4049.56; 1105 189.00 ->
+                      222.60; 2101 450.00 -> 1483.60; 2102 450.80 -> 484.05;
+                      4101 4041 -> 5105; 4102 821 -> 1505; Maadi فرشة 46 ->
+                      34 (and every "Maadi 45 / 22" in between); the
+                      electric brush 2 @ 400 -> 4 @ 390 (the warranty part
+                      of the Week 8 samples costs 390: 5104 "790.00" while it
+                      is delivered); the integrity counts +3 documents, the
+                      inventory difference total "0.01" -> "0.02";
+                    - the reports of the Week 6 samples (sales by product,
+                      purchases by product, VAT of December / no dates, the
+                      Dashboard) and the scrap rate of the Week 8 samples get
+                      the Week 9 sales and purchases (e.g. the brush's
+                      soldQty 48 -> 60, scrapRate 2.08 -> 1.67);
+                    - the first note of the MORE EXAMPLES: they run after
+                      W9-11; the numbers and the next document codes there.
+                    No request body changed. Before Week 9 Task 2 the same
+                    comments were right (the old run still gives them).
+    Why           : the MORE EXAMPLES run after ALL the big tests; Week 9 is
+                    the last one now.
+    Frontend      : no.
+
+5.2 File / module : requests.http, "WEEK 9 - THE BIG TEST"
+    Week          : Week 9 (listed here because the file is older)
+    Change        : the section = exactly the steps of test/e2e/steps/week9.ts:
+                    added the 14.555 refusal (W9-3), "convert again -> 409"
+                    as its own request (W9-4), the linked-line rate PATCH
+                    (W9-8: ignored), and the reads the e2e checks (the
+                    products after W9-1, the entries of SI-8 / SR-3 / PI-2,
+                    "no entry" of SI-9 / PR-2, الأمل / النيل balances, the
+                    item cards, the purchase invoices list). Fixed a Task 4
+                    error: the W9-11 paste item card used
+                    {{w7paste...data.id}} (the import row, not the product):
+                    now {{w7paste...data.product.id}}.
+    Why           : Task 5: the file = the e2e.
+    Frontend      : no.
+
+5.3 File / module : requests.http, "WEEK 9 - MORE EXAMPLES" (new, at the end)
+    Week          : Week 9
+    Change        : one login (@ex9token), names ex9*: the bulk edit by
+                    categoryId and back; a purchase quotation 14 + 0
+                    converted (PQ-2026-000002 -> PI-2026-000006, the rates
+                    follow); a purchase return WITHOUT an invoice with line
+                    rates (PR-2026-000004, posted and cancelled); a return
+                    of the OLD one-rate SI-2026-000001 (SR-2026-000006: the
+                    numbers before Week 9); a PATCH of only the discount of
+                    a mixed draft (SI-2026-000015); a line rate 100.01
+                    refused (100 allowed: SI-2026-000016). Everything
+                    undone; the last part reads the W9-11 numbers again.
+    Why           : Task 5.
+    Frontend      : no.
+
+5.4 File / module : README.md
+    Week          : all
+    Change        : the Week 9 line (done, waiting for the review) + the
+                    link to doc/week9/week9flow.txt; the requests.http
+                    paragraph gets "WEEK 9 - THE BIG TEST" and "MORE
+                    EXAMPLES (Weeks 2 - 9), after W9-11".
+    Why           : the project rules.
+    Frontend      : no.
+
+5.5 File / module : CLAUDE.md, doc/ARCHITECTURE.md, doc/PROJECT_HISTORY.md
+    Week          : all
+    Change        : "Week 9 progress" -> all done (short); the e2e /
+                    MORE EXAMPLES lines (after W9-11); the Week 9 summary in
+                    ARCHITECTURE; the task log.
+    Why           : the project rules.
+    Frontend      : no.
+
+5.6 Not changed (on purpose): the "MORE EXAMPLES" lines quoted in the docs
+    of earlier weeks (e.g. doc/week6/accounting-reports.txt, dashboard.txt,
+    doc/week8/week8flow.txt 5.1) keep the codes and numbers of the run of
+    THEIR week, as every earlier week did; requests.http has the comments of
+    a run today.
+

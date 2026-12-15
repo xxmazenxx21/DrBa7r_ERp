@@ -3,13 +3,15 @@ FRONTEND - READ THIS FIRST (Week 9 backend changes: the tax per product and per 
 
 >>> Check the "Last update" line below after every pull.
 
-Last update: Week 9 Task 4 (the REPORTS): the sales / purchases reports give
-the tax only to the taxed lines; the VAT report has the exempt part
-(exemptAmount per document, exemptSales / exemptPurchases) and a table per
-rate (byRate) (PART 0 entries 0.13, 0.14, PART 4). No old number changes.
+Last update: Week 9 Task 5 (FINAL: Week 9 is complete): docs only, no API
+change. PART 0 is complete (the checklist at its top + a new entry 0.15 for
+the prints), PART 5 = the worked example (the 1,106.56 quotation) to check
+your live preview against, doc/week9/week9flow.txt = the whole story with
+the real answers. No old number changes.
 (Task 1: the product's rate, PART 1 + entries 0.1 - 0.4. Task 2: the sales
 documents, PART 2 + entries 0.5 - 0.9. Task 3: the purchase documents,
-PART 3 + entries 0.10 - 0.12.)
+PART 3 + entries 0.10 - 0.12. Task 4: the reports, PART 4 + entries 0.13,
+0.14.)
 
 HOW TO READ WEEK 9 (in this order):
   1. PART 0 below: the changes to the screens you already built (Weeks 1 - 8).
@@ -21,7 +23,11 @@ HOW TO READ WEEK 9 (in this order):
      PART 2 below: the sales documents (a tax % column on every line).
      PART 3 below: the purchase documents (the same column).
      PART 4 below: the reports (the VAT report's exempt part and rates).
-  5. requests.http "WEEK 9 - THE BIG TEST" (the same steps as the e2e).
+     PART 5 below: the worked example, step by step (check your preview).
+  5. doc/week9/week9flow.txt: the whole story W9-0 ... W9-11 with the real
+     answers, the entries, the balances and every refusal.
+  6. requests.http "WEEK 9 - THE BIG TEST" (the same steps as the e2e) and
+     "WEEK 9 - MORE EXAMPLES" (at the very end of the file).
 
 The APIs in detail: doc/week1/products.txt (the product's taxPercent + 7)
 PATCH /products/tax-percent); doc/week3/sales-quotations.txt,
@@ -40,6 +46,24 @@ Every Week 9 task that changes an OLD behavior adds ONE entry here, numbered
 0.N, newest last: the screen, the request, BEFORE / AFTER with the exact
 body, what you must do and a suggested Arabic message.
 
+THE CHECKLIST (every old screen that changes in Week 9, and its entries):
+  [ ] product form + products list .............. 0.1 (+ PART 1 A)
+  [ ] products Excel import ..................... 0.3 (nothing to do)
+  [ ] company settings: the label of the default rate .... 0.4
+  [ ] sales quotation form ...................... 0.2, 0.5, 0.6, 0.7, 0.8 (PART 2)
+  [ ] sales invoice form ........................ 0.2, 0.5, 0.6, 0.7 (PART 2)
+  [ ] sales return form ......................... 0.2, 0.9 (PART 2 C)
+  [ ] purchase quotation form ................... 0.2, 0.10, 0.11 (PART 3)
+  [ ] purchase invoice form ..................... 0.2, 0.10, 0.11 (PART 3)
+  [ ] purchase return form ...................... 0.2, 0.12 (PART 3 C)
+  [ ] the prints of the 6 documents ............. 0.15
+  [ ] the lists of the 6 documents .............. 0.7, 0.11 (header «متعددة»)
+  [ ] VAT report screen ......................... 0.13 (PART 4 A)
+  [ ] sales / purchases reports ................. 0.14 (nothing to do)
+  NEW (not an old screen): the bulk edit «تعديل الضريبة» (PART 1 B).
+  Nothing else changes: entries, vouchers, statements, the Dashboard, the
+  daily report, the fleet and the maintenance screens read the same keys.
+
 0.1 Products screens - a new key taxPercent (Task 1)
     Requests: GET /products, GET /products/:id, GET /products/barcode/:barcode
               (in data.product), POST /products, PATCH /products/:id
@@ -57,13 +81,15 @@ body, what you must do and a suggested Arabic message.
               /sales-quotations, /sales-invoices, /sales-returns,
               /purchase-quotations, /purchase-invoices, /purchase-returns
     BEFORE: lines[] had no rate; the rate was the header's taxPercent only.
-    AFTER:  every line has "taxPercent" (a string, e.g. "14"). For now (until
-            Tasks 2 / 3) it is ALWAYS the header's taxPercent: no number
-            changes, the requests are the same. A PATCH that changes only the
-            header's taxPercent changes every stored line's rate too.
-    You must: nothing yet. Coming in Tasks 2 / 3 (a new PART 0 entry each):
-            a rate per line in the requests, the header's taxPercent may be
-            null (the lines differ), and a "taxes" breakdown per rate.
+    AFTER:  every line has "taxPercent" (a string, e.g. "14"): the line's own
+            rate, saved with it (a snapshot). How it is chosen: 0.5 / 0.6
+            (sales), 0.9 (sales returns), 0.10 (purchases), 0.12 (purchase
+            returns). The OLD documents: every line got its document's rate
+            (the migration), so their numbers don't move. A PATCH that sends
+            only the header's taxPercent still gives it to every stored line.
+            (Task 1 wrote the header's rate on every line; Tasks 2 / 3 added
+            the rate per line, the nullable header and "taxes": 0.5 - 0.12.)
+    You must: show the rate column on every line (PARTS 2, 3).
 
 0.3 Excel import of products - an optional last column (Task 1)
     Request: GET /import/templates/products, POST /import/products
@@ -79,8 +105,9 @@ body, what you must do and a suggested Arabic message.
     Request: GET /settings, PATCH /settings (no change in the API)
     BEFORE: the suggested tax box of a new invoice / quotation.
     AFTER:  the default rate of a NEW PRODUCT: fill the product form's
-            taxPercent with it (PART 1). The server never reads it. (Until
-            Tasks 2 / 3 the document screens still have their tax box.)
+            taxPercent with it (PART 1). The server never reads it. The
+            document screens lose their header tax box (0.5, 0.10): the rate
+            comes from the product onto each line.
     You must: on "new product", put GET /settings data.defaultTaxPercent in
             the taxPercent field (the user can change it).
     Arabic label: «الضريبة الافتراضية للصنف الجديد %».
@@ -236,6 +263,29 @@ body, what you must do and a suggested Arabic message.
             23.94, أجرة صيانة 142.50 / 0.00, معجون نعناع 66.50 / 9.31, فرشة
             كهربائية 0.00 / 0.00; totals taxValue 33.25.
     You must: nothing (the screens read the same keys).
+
+0.15 The prints of the 6 documents (طباعة عرض السعر / الفاتورة / المرتجع) (Tasks 2, 3)
+    Requests: GET /sales-quotations/:id, /sales-invoices/:id, /sales-returns/:id,
+              /purchase-quotations/:id, /purchase-invoices/:id,
+              /purchase-returns/:id (what the print reads; no new request)
+    BEFORE: one rate per document: the print could only show the header
+            taxPercent next to taxValue (e.g. «الضريبة 14%»).
+    AFTER:  the header taxPercent may be null; print instead:
+              - a column «الضريبة %» on every line (lines[].taxPercent; "0" ->
+                «0%» or «معفي»),
+              - under the totals the table from "taxes" (one row per rate):
+                  «النسبة» | «الخاضع للضريبة» | «قيمة الضريبة»
+                     0%    |       760.00      |      0.00
+                    14%    |       304.00      |     42.56
+              - the totals as before: الإجمالي subTotal, الخصم discountValue,
+                الضريبة taxValue, الصافي netTotal.
+            A one-rate document: one row, the same numbers as before (e.g.
+            SI-2026-000006: 14% | 1300.00 | 182.00). For an e-invoice style
+            print, the rows of "taxes" ARE the tax summary per rate.
+    You must: change the 6 print templates (the same table as on the screen,
+            PART 2 B / PART 3 B). Never compute the tax on the print yourself:
+            use "taxes" and taxValue of the answer.
+    Arabic: «النسبة» · «الخاضع للضريبة» · «قيمة الضريبة» · «معفي».
 
 =====================================================================
 PART 1 - PRODUCTS: THE TAX RATE (نسبة الضريبة) + THE BULK EDIT (Task 1)
@@ -463,3 +513,86 @@ B) Sales / purchases reports: the same keys as before. Only the tax of a
    document with different line rates moved to its taxed lines (0.14): e.g.
    by product, the exempt products now show taxValue 0.00 and the
    totalWithTax of their row = netSales. Nothing to change on the screen.
+
+
+=====================================================================
+PART 5 - THE WORKED EXAMPLE: CHECK YOUR LIVE PREVIEW (Task 5)
+=====================================================================
+The quotation of W9-3 (SQ-2026-000002, then the invoice SI-2026-000008).
+If the form shows a preview of the totals while the user types, it must give
+EXACTLY these numbers. The server's answer is always the truth (show it
+after save), but the preview should never differ from it.
+
+The form (صيدلية الأمل, Maadi, خصم 5%):
+  line  product          unit     qty  price   lineTotal  rate (from)
+  1     فرشة             كرتونة    1    180      180.00     14 (the product)
+  2     معجون نعناع      قطعة      4     35      140.00     14 (the product)
+  3     فرشة كهربائية    قطعة      1    650      650.00      0 (the product)
+  4     أجرة صيانة       قطعة      1    150      150.00      0 (typed on the line;
+                                                                the product is 14)
+
+Step by step (round2 = 2 decimals, half up):
+  1. subTotal       = round2(180 + 140 + 650 + 150)                 = 1120.00
+  2. discountValue  = round2(1120 x 5 / 100)                        =   56.00
+  3. net            = 1120.00 - 56.00                               = 1064.00
+  4. the groups by rate, ASCENDING:
+       0%:  lines 3 + 4, weight 650 + 150 = 800
+       14%: lines 1 + 2, weight 180 + 140 = 320          (Σ weights 1120)
+  5. every group but the LAST: taxable = round2(net x weight / Σ weights)
+       0%:  round2(1064 x 800 / 1120) = round2(760)             =  760.00
+     the LAST group takes the rest:
+       14%: 1064.00 - 760.00                                    =  304.00
+  6. tax of a group = round2(taxable x rate / 100)
+       0%:  0.00
+       14%: round2(304 x 14 / 100) = round2(42.56)              =   42.56
+  7. taxValue = 0.00 + 42.56 = 42.56;  netTotal = 1064.00 + 42.56 = 1106.56
+  8. header rate: two different rates -> null («متعددة»)
+The server's answer: "subTotal": "1120", "discountValue": "56",
+"taxValue": "42.56", "netTotal": "1106.56", "taxPercent": null,
+"taxes": [ { "taxPercent": "0",  "taxableAmount": "760.00", "taxValue": "0.00" },
+           { "taxPercent": "14", "taxableAmount": "304.00", "taxValue": "42.56" } ]
+
+More cases to test the preview with (all real answers, week9flow.txt):
+  - ONE rate (W9-6, header 14 sent): 180 + 650 = 830 at 14% -> one group,
+    tax round2(830 x 14%) = 116.20, net 946.20, header "14" (the old formula).
+  - the same two lines at 14 / 0 (W9-6): 0% 650.00, 14% 180.00 -> 25.20;
+    netTotal 855.20.
+  - only the discount changed (MORE EXAMPLES 5): those lines + 10% off ->
+    discount 83.00, net 747.00; 0% round2(747 x 650 / 830) = 585.00; 14% the
+    rest 162.00 -> 22.68; netTotal 769.68.
+  - a sales return (W9-5): its discount = round2(720 x 56 / 1120) = 36.00
+    (the share of the invoice's discount), net 684.00; 0% round2(684 x 650 /
+    720) = 617.50; 14% 66.50 -> 9.31; netTotal 693.31.
+  - a purchase (W9-7): 240 @14 + 760 @0, no discount -> 0% 760.00, 14% 240.00
+    -> 33.60; netTotal 1033.60.
+
+A preview in JavaScript (amounts as strings from the API; no floats for the
+halves: work in integer piasters):
+  const p = (s) => Math.round(Number(s) * 100);           // "180" -> 18000
+  const r2 = (x) => Math.sign(x) * Math.round(Math.abs(x)); // half up on piasters
+  function preview(lines, discountPercent) {              // lines: [{ lineTotal, taxPercent }]
+    const sub = lines.reduce((s, l) => s + p(l.lineTotal), 0);
+    const disc = r2(sub * discountPercent / 100);
+    const net = sub - disc;
+    const groups = {};
+    for (const l of lines) groups[l.taxPercent] = (groups[l.taxPercent] || 0) + p(l.lineTotal);
+    const rates = Object.keys(groups).map(Number).sort((a, b) => a - b);
+    let left = net, tax = 0;
+    const taxes = rates.map((rate, i) => {
+      const part = i === rates.length - 1 ? left : r2(net * groups[rate] / sub);
+      left -= part;
+      const t = r2(part * rate / 100);
+      tax += t;
+      return { taxPercent: rate, taxableAmount: part / 100, taxValue: t / 100 };
+    });
+    return { subTotal: sub / 100, discountValue: disc / 100, taxValue: tax / 100,
+             netTotal: (net + tax) / 100, taxPercent: rates.length === 1 ? rates[0] : null, taxes };
+  }
+  preview([{ lineTotal: 180, taxPercent: 14 }, { lineTotal: 140, taxPercent: 14 },
+           { lineTotal: 650, taxPercent: 0 }, { lineTotal: 150, taxPercent: 0 }], 5)
+  // -> subTotal 1120, discountValue 56, taxValue 42.56, netTotal 1106.56, taxPercent null
+  (lineTotal = qty x price - the line's discount, as before. This snippet
+  rounds every lineTotal to piasters for the weights; the server weighs the
+  exact lineTotal (up to 4 decimals), so with prices / quantities of more
+  than 2 decimals a share may differ by 0.01: show the server's answer after
+  save, always.)
